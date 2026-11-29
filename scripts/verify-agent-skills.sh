@@ -57,7 +57,8 @@ PLUGIN_CACHE="${HOME}/.claude/plugins/cache/${PLUGIN_ID#*@}/${PLUGIN_ID%@*}"
 # Not `mapfile`: it is a bash-4 builtin and macOS /bin/bash is 3.2, so the
 # system bash would produce empty lists and pass everything.
 CLAUDE_HIDDEN=(); PLUGIN_PROVIDED=(); EXCLUDED=()
-LOCAL_SKILLS=(); DENIED=(); TARGET_DIRS=()
+LOCAL_SKILLS=(); DENIED=(); TARGET_DIRS=(); PLUGIN_SHIPPED=()
+while IFS= read -r item; do [ -n "$item" ] && PLUGIN_SHIPPED+=("$item"); done < <(manifest_query '.claudePluginShipped[]?')
 while IFS= read -r item; do [ -n "$item" ] && CLAUDE_HIDDEN+=("$item"); done < <(manifest_query '.claudeHidden[]')
 while IFS= read -r item; do [ -n "$item" ] && PLUGIN_PROVIDED+=("$item"); done < <(manifest_query '.pluginProvided[]')
 while IFS= read -r item; do [ -n "$item" ] && EXCLUDED+=("$item"); done < <(manifest_query '.excluded[]')
@@ -91,7 +92,17 @@ for id in ${CLAUDE_HIDDEN[@]+"${CLAUDE_HIDDEN[@]}"}; do
   fi
 done
 
-section "2. Hidden ids are actually replaced by the plugin"
+section "1b. Plugin-shipped ids stay out of ~/.claude/skills"
+shadowed=0
+for id in ${PLUGIN_SHIPPED[@]+"${PLUGIN_SHIPPED[@]}"}; do
+  if [ -e "$CLAUDE_SKILLS/$id" ]; then
+    bad "$id is in $CLAUDE_SKILLS -- it shadows the plugin copy, so a bare name in Claude stops reaching the plugin"
+    shadowed=$((shadowed + 1))
+  fi
+done
+[ "$shadowed" -eq 0 ] && ok "none of ${#PLUGIN_SHIPPED[@]} plugin-shipped ids has a copy in $CLAUDE_SKILLS"
+
+section "2. Plugin-provided ids are actually served by the plugin"
 # The failure mode of deriving the hidden set from the flake pin: if the pin
 # runs AHEAD of the plugin, an id gets hidden with nothing to replace it.
 if jq -e --arg id "$PLUGIN_ID" '.enabledPlugins[$id] == true' "$SETTINGS" >/dev/null 2>&1; then
@@ -106,14 +117,14 @@ if [ -d "$PLUGIN_CACHE" ]; then
     if printf '%s\n' "$declared" | grep -qx "$id"; then
       ok "$id is declared by the enabled plugin"
     else
-      bad "$id is hidden from Claude but the plugin does not declare it -- the flake pin is ahead of the plugin, so this skill is now invisible"
+      bad "$id is left out of $CLAUDE_SKILLS but the plugin does not declare it -- the flake pin is ahead of the plugin, so this skill is now invisible"
     fi
   done
   # Claude reads the plugin copy, every other agent the bundle copy. Different
   # cadences (plugin release vs flake pin) make drift expected, not a failure.
   drift=0
   for id in ${PLUGIN_PROVIDED[@]+"${PLUGIN_PROVIDED[@]}"}; do
-    bundle="$CLAUDE_SKILLS/$id/SKILL.md"
+    bundle="$AGENTS_SKILLS/$id/SKILL.md"
     plugin=$(find "$PLUGIN_CACHE" -path "*/skills/*/$id/SKILL.md" -print -quit 2>/dev/null)
     if [ -f "$bundle" ] && [ -n "$plugin" ] && ! cmp -s "$bundle" "$plugin"; then
       drift=$((drift + 1))

@@ -55,7 +55,7 @@ let
 
   inherit (import ./claude/skill-curation.nix)
     disabledMattpocockSkills leanExcludedMattpocockSkills
-    removedSkillIds harnessProvidedSkillIds convexPluginProvidedSkillIds interfacesSkillNames
+    removedSkillIds harnessProvidedSkillIds
     coworkSyncedSkills;
   excludedSkillIds = disabledMattpocockSkills ++ leanExcludedMattpocockSkills;
   # Park here (off but installed) to keep a plugin's cache and config.
@@ -276,9 +276,6 @@ let
   # plugin copy wins, so skillOverrides hides the bundle copy in Claude only;
   # other agents keep the bundle. verify-agent-skills.sh checks the plugin has each.
   pluginProvidedSkillIds = config.martin.agentSurface.bundleSkills.pluginProvidedIds;
-  pstackPluginSkillIds = builtins.attrNames pstackDrvs;
-  claudeHiddenSkillIds = pluginProvidedSkillIds ++ pstackPluginSkillIds ++ harnessProvidedSkillIds
-    ++ convexPluginProvidedSkillIds ++ interfacesSkillNames;
   claudeOffSkillIds = config.martin.agentSurface.skillPlacement.offIds.claude;
 
   # Plugin skills to block outright. skillOverrides ignores plugin skills, so
@@ -460,9 +457,9 @@ in
   # churn so macOS TCC and editor integrations don't re-prompt every switch.
   martin.agentSurface.skills =
     lib.genAttrs localSkillIds (id: { source = ./skills + "/${id}"; audience = "pickers"; })
-    // lib.mapAttrs (_: drv: { source = drv; audience = "pickers"; }) pstackDrvs;
+    // lib.mapAttrs (_: drv: { source = drv; audience = "pickers-outside-claude"; }) pstackDrvs;
 
-  martin.agentSurface.skillsOff.claude = claudeHiddenSkillIds;
+  martin.agentSurface.skillsOff.claude = harnessProvidedSkillIds;
 
   home.file =
     {
@@ -475,6 +472,9 @@ in
           localSkills = localSkillIds;
           claudeHidden = claudeOffSkillIds;
           pluginProvided = pluginProvidedSkillIds;
+          claudePluginShipped = config.martin.agentSurface.bundleSkills.claudePluginIds
+            ++ builtins.attrNames pstackDrvs
+            ++ (import ./claude/skill-curation.nix).convexPluginProvidedSkillIds;
           excluded = lib.unique (excludedSkillIds ++ removedSkillIds);
           deniedPluginSkills = disabledMattpocockSkills;
           pluginId = mattpocockPluginId;

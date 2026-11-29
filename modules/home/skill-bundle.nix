@@ -35,13 +35,20 @@ let
       // lib.optionalAttrs (row ? nameRegex) { inherit (row) nameRegex; };
   };
 
-  explicitSkills = lib.listToAttrs (lib.concatMap
-    (row: map
-      (id: lib.nameValuePair id { from = row.name; path = id; packages = [ ]; })
-      (row.explicitIds or [ ]))
-    sourceRows);
-
   enabledIds = mattpocock.enabledIds ++ lib.concatMap (row: row.ids or [ ]) sourceRows;
+
+  claudePluginIds = mattpocock.enabledIds ++ curation.interfacesSkillNames;
+  targetsOutsideClaude = lib.attrNames (removeAttrs config.martin.agentSurface.skillPlacement.pickerDirs [ "claude" ]);
+  outsideClaude = from: id: { inherit from; path = id; packages = [ ]; agents = targetsOutsideClaude; };
+
+  explicitSkills = lib.listToAttrs
+    (lib.concatMap
+      (row: map
+        (id: lib.nameValuePair id { from = row.name; path = id; packages = [ ]; })
+        (row.explicitIds or [ ]))
+      sourceRows)
+  // lib.concatMapAttrs (bucket: ids: lib.genAttrs ids (outsideClaude "mp-${bucket}")) mattpocock.enabledByBucket
+  // lib.genAttrs curation.interfacesSkillNames (outsideClaude "interfaces");
 
   # `link` points every target at the same store SKILL.md files. Pi de-dupes
   # skills by realpath, so the shared store paths collapse across picker dirs.
@@ -57,11 +64,19 @@ in
     description = "Bundle skill ids that the mattpocock Claude plugin also ships.";
   };
 
+  options.martin.agentSurface.bundleSkills.claudePluginIds = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    readOnly = true;
+    internal = true;
+    description = "Bundle skill ids that a Claude plugin ships. The bundle links them into every picker dir except Claude's, so a bare name in Claude reaches the plugin copy.";
+  };
+
   config = {
     martin.agentSurface.bundleSkills = {
-      ids = enabledIds ++ builtins.attrNames explicitSkills;
+      ids = lib.unique (enabledIds ++ builtins.attrNames explicitSkills);
       audience = "pickers";
       pluginProvidedIds = mattpocock.enabledIds;
+      inherit claudePluginIds;
     };
 
     programs.agent-skills = {
@@ -70,7 +85,7 @@ in
       sources = lib.listToAttrs (map (row: lib.nameValuePair row.name (rowSource row)) sourceRows);
 
       skills = {
-        enable = enabledIds;
+        enable = lib.subtractLists claudePluginIds enabledIds;
         enableAll = [ ];
         explicit = explicitSkills;
       };

@@ -192,8 +192,8 @@ in
         enabled = homePrograms.agent-skills.skills.enable;
         explicit = homePrograms.agent-skills.skills.explicit;
       in
-      builtins.elem "grill-with-docs" enabled
-      && !(builtins.hasAttr "grill-with-docs" explicit)
+      (explicit.grill-with-docs.from or null) == "mp-engineering"
+      && !(builtins.elem "grill-with-docs" enabled)
       && !(builtins.elem "grill-me" enabled)
       && !(builtins.hasAttr "grill-me" explicit)
     )
@@ -241,11 +241,13 @@ in
 
   (helpers.assertTest "${prefix}-agent-skills-full-set-on-non-claude-targets"
     (
-      let cfg = homePrograms.agent-skills;
+      let
+        cfg = homePrograms.agent-skills;
+        outsideClaude = id: lib.all (t: builtins.elem t (cfg.skills.explicit.${id}.agents or [ ])) [ "agents" "codex" "cursor" ];
       in
-      builtins.elem "grilling" cfg.skills.enable
-      && builtins.elem "grill-with-docs" cfg.skills.enable
-      && builtins.elem "improve-codebase-architecture" cfg.skills.enable
+      outsideClaude "grilling"
+      && outsideClaude "grill-with-docs"
+      && outsideClaude "improve-codebase-architecture"
       && cfg.targets.agents.enable
       && cfg.targets.codex.enable
     )
