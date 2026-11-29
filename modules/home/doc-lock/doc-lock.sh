@@ -41,6 +41,7 @@ language() {
     css) echo css ;;
     html | htm) echo html ;;
     tf | hcl) echo hcl ;;
+    zig) [ -n "${DOC_LOCK_SGCONFIG:-}" ] && echo zig ;;
     *) return 1 ;;
   esac
 }
@@ -81,7 +82,8 @@ def report($lines):
 scan() {
   local lang=$1
   shift
-  local -a kinds
+  local -a kinds config=()
+  [ "$lang" = zig ] && config=(-c "$DOC_LOCK_SGCONFIG" --custom-languages allow)
   case $lang in
     rust | java) kinds=(line_comment block_comment) ;;
     kotlin) kinds=(line_comment multiline_comment) ;;
@@ -89,7 +91,7 @@ scan() {
     scala) kinds=(comment block_comment) ;;
     *) kinds=(comment) ;;
   esac
-  ast-grep scan "${@:---stdin}" --json=compact --inline-rules "id: comment
+  ast-grep scan "${config[@]}" "${@:---stdin}" --json=compact --inline-rules "id: comment
 language: $lang
 rule: { any: [$(printf '{kind: %s},' "${kinds[@]}")] }"
 }
