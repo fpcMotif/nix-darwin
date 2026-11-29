@@ -31,7 +31,14 @@ let
     jq
     gh
     just
-    nh
+    # iets shadows nix on the Mac and falls back on nh's flags (--verbose),
+    # so nh runs the plain nix.
+    (symlinkJoin {
+      name = "nh";
+      paths = [ nh ];
+      nativeBuildInputs = [ makeWrapper ];
+      postBuild = "wrapProgram $out/bin/nh --prefix PATH : ${lib.makeBinPath [ nix ]}";
+    })
     dix
     rom
     # Omit nixpkgs bun here because martin.bun-canary-bin provides bin/bun on
