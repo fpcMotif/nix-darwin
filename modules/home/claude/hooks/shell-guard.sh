@@ -161,6 +161,22 @@ while IFS= read -r seg; do
       [ -z "${TOOL_GUARD_OFF:-}" ] && read_too_long "$seg" \
         && deny "shell-guard: $long_file has $long_lines lines, and a whole-file read was 19% of Bash output in past sessions. Read a span: 'bat -pp -r A:B $long_file', or the Read tool with offset and limit. Find the span first with 'rg -n PAT $long_file'. A pipe ('cat FILE | head') or a file of 300 lines or fewer is allowed." ;;
   esac
+  if [ -z "${TOOL_GUARD_OFF:-}" ]; then
+    js_tool=$seg
+    case $js_tool in
+      bunx[[:space:]]*|npx[[:space:]]*|pnpx[[:space:]]*) js_tool=${js_tool#*[[:space:]]} ;;
+      'bun x '*|'pnpm exec '*|'pnpm dlx '*|'yarn dlx '*) js_tool=${js_tool#*[[:space:]]}; js_tool=${js_tool#*[[:space:]]} ;;
+    esac
+    js_tool=${js_tool#"${js_tool%%[![:space:]]*}"}; js_tool=${js_tool#--bun }
+    case "${js_tool%%[[:space:]]*}" in
+      tsc|*/tsc|vue-tsc|*/vue-tsc)
+        deny "shell-guard: tsc is denied. Type-check with 'bun check -b'. It follows tsconfig references like 'tsc -b' and reports the same errors. One project: 'bun check -p DIR'. A file and its imports: 'bun check FILE'. A repo with a typecheck script: 'bun run typecheck'." ;;
+      eslint|*/eslint|oxlint|*/oxlint)
+        deny "shell-guard: eslint and oxlint are denied. Lint with 'bun lint --type-aware', and add --fix to apply fixes. A repo with a lint script: 'bun run lint'." ;;
+      prettier|*/prettier|oxfmt|*/oxfmt)
+        deny "shell-guard: prettier and oxfmt are denied. Format with 'bun fmt', or check with 'bun fmt --check'. A repo with a format script: 'bun run format' or 'bun run format:check'." ;;
+    esac
+  fi
   [ -n "${JJ_GUARD_OFF:-}" ] && continue
   read -r -a words <<<"$seg"
   case "${words[0]}" in
