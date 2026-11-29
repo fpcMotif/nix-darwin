@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1794456227,
-        "narHash": "sha256-qu7S1arVl+Q6H/yZhJ2VdeDY/kBxY8mK8m6U49M0alk=",
+        "lastModified": 1795905462,
+        "narHash": "sha256-oclABsy5ng/iVA4OHtdxQVVN2ooVNBniWINnybJDJd4=",
         "owner": "Kyure-A",
         "repo": "agent-skills-nix",
-        "rev": "93a02cb60eda167de8c5baa085e4a2bcfc71b885",
+        "rev": "6286dc27cb0dc3eb8eb3eea50d750efd54bdfc07",
         "type": "github"
       },
       "original": {
@@ -185,11 +185,11 @@
     "impeccable": {
       "flake": false,
       "locked": {
-        "lastModified": 1795656235,
-        "narHash": "sha256-E8WX7pDygLZ7IOJ/4iargSxQP0UMR886xv4ghTBSVyM=",
+        "lastModified": 1795902045,
+        "narHash": "sha256-yMm1mF37wylkAVxwTASKbimgk1pCkMjIy8NCs3QTFDI=",
         "owner": "pbakaus",
         "repo": "impeccable",
-        "rev": "2fc5e1459efbbf06d92c7306517c286bf12490cf",
+        "rev": "89dd7ea1627fa5a68fc528212293fa9e46ee8972",
         "type": "github"
       },
       "original": {
@@ -267,11 +267,11 @@
     "pstack-claude": {
       "flake": false,
       "locked": {
-        "lastModified": 1795812417,
-        "narHash": "sha256-EJwkNeiuCG6fvugAsI/jiUKGfSVkz+vi3+B+1QAauUQ=",
+        "lastModified": 1795884257,
+        "narHash": "sha256-OaKzTNZX6yGE0DhTVVkcGKApDJYiPoBhNsiyq8oZ6Tw=",
         "owner": "michael-denyer",
         "repo": "pstack-claude",
-        "rev": "b15f9d8cc5400f12a9cd1d7756894eccff7532f9",
+        "rev": "8ac3143faf3da52a79b79c1193735f2008d3f36e",
         "type": "github"
       },
       "original": {

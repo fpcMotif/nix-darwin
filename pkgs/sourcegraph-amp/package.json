@@ -3,6 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "dependencies": {
-    "@sourcegraph/amp": "0.0.1795852840-ga90fca"
+    "@sourcegraph/amp": "0.0.1795910453-g12810b"
   }
 }
