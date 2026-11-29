@@ -12,8 +12,10 @@ let
 
   upstreamIds = lib.unique (lib.concatMap bucketIds curation.mattpocockBuckets);
   excludedIds = curation.disabledMattpocockSkills ++ curation.leanExcludedMattpocockSkills;
+  enabledIn = ids: builtins.filter (id: !(builtins.elem id excludedIds)) ids;
 in
 {
   inherit upstreamIds;
-  enabledIds = builtins.filter (id: !(builtins.elem id excludedIds)) upstreamIds;
+  enabledIds = enabledIn upstreamIds;
+  enabledByBucket = lib.genAttrs curation.mattpocockBuckets (bucket: enabledIn (bucketIds bucket));
 }

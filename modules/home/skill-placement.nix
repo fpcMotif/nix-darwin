@@ -17,6 +17,7 @@ let
     # Droid scans both ~/.factory/skills and ~/.agents/skills and flags
     # duplicate names, so pickers skip factory.
     pickers = lib.attrNames (removeAttrs skillTargetDirs [ "factory" ]);
+    pickers-outside-claude = lib.attrNames (removeAttrs skillTargetDirs [ "factory" "claude" ]);
     everywhere = [ "agents" "claude" "codex" "gemini" "skillshub" "omp" ];
     outside-claude = [ "agents" "gemini" "omp" ];
     codex-family = [ "agents" "codex" "gemini" ];
@@ -42,6 +43,13 @@ let
         (audience: ids: lib.genAttrs ids (id: { source = personalRoot + "/${id}"; inherit audience; }))
         personalAudienceIds
       // lib.mapAttrs (id: hosts: { source = personalRoot + "/${id}"; audience = hosts; }) personalPlacement.hosts);
+  claudePluginPersonalIds = (import ./claude/skill-curation.nix).convexPluginProvidedSkillIds;
+  personalSkillsOutsideClaudePlugins = lib.mapAttrs
+    (id: skill:
+      if builtins.elem id claudePluginPersonalIds
+      then skill // { audience = lib.remove "claude" (hostsOf id skill.audience); }
+      else skill)
+    personalSkills;
 
   needsStandardCopy = source:
     builtins.isPath source
@@ -74,7 +82,8 @@ let
   bundleHosts = hostsOf "bundle" cfg.bundleSkills.audience;
   idsInHost = host:
     lib.attrNames (lib.filterAttrs (_: dirsByHost: dirsByHost ? ${host}) placed)
-    ++ lib.optionals (builtins.elem host bundleHosts) cfg.bundleSkills.ids
+    ++ lib.optionals (builtins.elem host bundleHosts)
+      (if host == "claude" then lib.subtractLists cfg.bundleSkills.claudePluginIds cfg.bundleSkills.ids else cfg.bundleSkills.ids)
     ++ cfg.foreignSkills.${host} or [ ];
   hostIds = lib.genAttrs (lib.attrNames hostDirs) idsInHost;
   knownIds = lib.unique (lib.concatLists (lib.attrValues hostIds));
@@ -157,7 +166,7 @@ in
   };
 
   config = {
-    martin.agentSurface.skills = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin personalSkills;
+    martin.agentSurface.skills = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin personalSkillsOutsideClaudePlugins;
 
     martin.agentSurface.skillPlacement = {
       inherit hostDirs links harnessReads visibility offLinks;

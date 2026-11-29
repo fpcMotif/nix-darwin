@@ -77,14 +77,17 @@ in
   (helpers.assertTest "darwin-skill-bundle-no-mattpocock-transform"
     (
       let
-        inherit (darwinHome.martin.agentSurface.bundleSkills) pluginProvidedIds;
         explicit = darwinHome.programs.agent-skills.skills.explicit;
+        mattpocockIds = lib.filter (id: lib.hasPrefix "mp-" explicit.${id}.from) (builtins.attrNames explicit);
       in
-      lib.all
-        (id: !(builtins.elem id pluginProvidedIds) && !(lib.hasPrefix "mp-" explicit.${id}.from))
-        (builtins.attrNames explicit)
+      mattpocockIds != [ ]
+      && lib.all
+        (id: (explicit.${id}.transform or null) == null
+        && (explicit.${id}.agents or null) != null
+        && !(builtins.elem "claude" explicit.${id}.agents))
+        mattpocockIds
     )
-    "a mattpocock skill became an explicit skill, the only place a Nix `transform` can attach; forks shadow the plugin copy and list the skill twice")
+    "a mattpocock explicit skill carries a Nix `transform` or lists the claude target; a fork in ~/.claude/skills shadows the plugin copy, so a bare name stops reaching it")
 
   (helpers.assertTest "darwin-skill-bundle-no-in-progress-source"
     (!(darwinHome.programs.agent-skills.sources ? mp-in-progress))
@@ -93,13 +96,18 @@ in
   (helpers.assertTest "darwin-skill-bundle-dedup-is-claude-only"
     (
       let
-        inherit (darwinHome.martin.agentSurface) bundleSkills skillsOff;
-        inherit (bundleSkills) pluginProvidedIds;
+        inherit (darwinHome.martin.agentSurface) bundleSkills skillPlacement;
+        inherit (skillPlacement) idsByHost;
+        pluginShipped = bundleSkills.claudePluginIds ++ [ "poteto-mode" "pstack-principles" "design" ];
       in
-      pluginProvidedIds != [ ]
-      && lib.all (id: builtins.elem id bundleSkills.ids && builtins.elem id skillsOff.claude) pluginProvidedIds
+      builtins.elem "codebase-design" bundleSkills.claudePluginIds
+      && builtins.elem "better-ui" bundleSkills.claudePluginIds
+      && lib.all (id: builtins.elem id bundleSkills.ids) bundleSkills.claudePluginIds
+      && lib.all (id: !(builtins.elem id idsByHost.claude) && builtins.elem id idsByHost.agents) pluginShipped
+      && !(lib.any (link: lib.hasPrefix ".claude/skills/" link && builtins.elem (baseNameOf link) pluginShipped)
+        (builtins.attrNames skillPlacement.links))
     )
-    "every plugin-provided skill must stay in the shared bundle and be turned off for Claude only; dropping it from the bundle strips Codex, Droid, OpenCode, and Crush")
+    "every skill a Claude plugin ships must stay out of ~/.claude/skills, so a bare name reaches the plugin copy, and stay in ~/.agents/skills for Codex, Droid, OpenCode, and Crush")
 
   (helpers.assertTest "darwin-guide-pointers-resolve"
     (
@@ -107,7 +115,7 @@ in
         placement = darwinHome.martin.agentSurface.skillPlacement;
         manifest = builtins.fromJSON darwinHome.home.file.".config/agent-skills/manifest.json".source.text;
         installed = lib.attrNames darwinHome.home.file;
-        userOwned = [ "devv" "nix-config" ".codex/config.toml" ];
+        userOwned = [ "devv" "nix-config" ".codex/config.toml" ".claude/plugins" ];
         readers = {
           claude = "claude";
           codex = "codex";
