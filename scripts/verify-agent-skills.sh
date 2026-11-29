@@ -239,6 +239,109 @@ else
   na "$CLAUDE_MD does not exist"
 fi
 
+section "10. Skill references resolve to a skill the model can call"
+# A skill body that names a skill Claude cannot reach sends the agent nowhere.
+# `/x` and **x** are user-facing, so a user-only (disable-model-invocation) target
+# is fine there; Skill tool with "x" is the model's own call and needs a callable x.
+# Bold refs are checked only when x is a known skill name, since bold is also prose.
+INSTALLED="${HOME}/.claude/plugins/installed_plugins.json"
+# Built-in Claude Code commands, plus `/x` tokens that are paths or API endpoints.
+NOT_SKILLS="clear compact config help init loop mcp model permissions review security-review settings simplify run schedule tmp comments files reviews"
+if [ -f "$INSTALLED" ] && [ -f "$SETTINGS" ] && command -v rg >/dev/null 2>&1; then
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  override_files=("$SETTINGS")
+  [ -f "$LOCAL_SETTINGS" ] && override_files+=("$LOCAL_SETTINGS")
+  jq -r '.skillOverrides // {} | to_entries[] | select(.value == "off") | .key' \
+    "${override_files[@]}" 2>/dev/null | sort -u >"$work/off"
+  jq -r '.permissions.deny[]? | select(startswith("Skill(")) | ltrimstr("Skill(") | rtrimstr(")")' \
+    "$SETTINGS" | sort -u >"$work/denied"
+  jq -r '.enabledPlugins // {} | to_entries[] | select(.value == true) | .key' "$SETTINGS" >"$work/enabled"
+
+  model_status() {
+    if rg -q -m1 '^disable-model-invocation: true' "$1/SKILL.md" 2>/dev/null; then
+      printf 'model-off'
+    else
+      printf 'ok'
+    fi
+  }
+
+  # idx.tsv: bare name, qualified name, status, skill dir.
+  : >"$work/idx.tsv"
+  for d in "$CLAUDE_SKILLS"/*/; do
+    d=${d%/}; id=$(basename "$d")
+    [ -f "$d/SKILL.md" ] || continue
+    if grep -qx "$id" "$work/off"; then st=off; else st=$(model_status "$d"); fi
+    printf '%s\t%s\t%s\t%s\n' "$id" "$id" "$st" "$d" >>"$work/idx.tsv"
+  done
+  while IFS=$'\t' read -r key path; do
+    [ -d "$path" ] || continue
+    plugin=${key%@*}
+    grep -qx "$key" "$work/enabled" && penabled=1 || penabled=0
+    manifest="$path/.claude-plugin/plugin.json"
+    if [ -f "$manifest" ] && jq -e '.skills | type == "array"' "$manifest" >/dev/null 2>&1; then
+      dirs=$(jq -r '.skills[]' "$manifest" | while IFS= read -r s; do printf '%s\n' "$path/${s#./}"; done)
+    else
+      dirs=$(find "$path/skills" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)
+    fi
+    disabled=$(find "$path/skills-disabled" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)
+    for d in $dirs; do
+      d=${d%/}; id=$(basename "$d")
+      [ -f "$d/SKILL.md" ] || continue
+      if [ "$penabled" -eq 0 ]; then st="plugin-off"
+      elif grep -qx "$plugin:$id" "$work/denied"; then st=denied
+      else st=$(model_status "$d"); fi
+      printf '%s\t%s:%s\t%s\t%s\n' "$id" "$plugin" "$id" "$st" "$d" >>"$work/idx.tsv"
+    done
+    for d in $disabled; do
+      id=$(basename "$d")
+      printf '%s\t%s:%s\t%s\t%s\n' "$id" "$plugin" "$id" disabled "$d" >>"$work/idx.tsv"
+    done
+  done < <(jq -r '.plugins | to_entries[] | "\(.key)\t\(.value[0].installPath)"' "$INSTALLED")
+  # Section 3 prunes denied ids from plugin.json, so they need their own rows.
+  awk -F: '{ printf "%s\t%s\tdenied\t-\n", $2, $0 }' "$work/denied" >>"$work/idx.tsv"
+
+  # refs.tsv: referring skill, ref kind, referenced name. Only skills Claude loads are scanned.
+  : >"$work/refs.tsv"
+  while IFS=$'\t' read -r _ qual st dir; do
+    case "$st" in ok|model-off) ;; *) continue ;; esac
+    {
+      rg -L -o --no-filename -g '*.md' '`/([a-z][a-z0-9:-]+)`' --replace 'slash	$1' "$dir"
+      rg -L -o --no-filename -g '*.md' 'Skill tool with "([a-z][a-z0-9:-]+)"' --replace 'tool	$1' "$dir"
+      rg -L -o --no-filename -g '*.md' '\*\*([a-z]+-[a-z0-9-]+)\*\*' --replace 'bold	$1' "$dir"
+    } 2>/dev/null | sort -u | while IFS= read -r ref; do printf '%s\t%s\n' "$qual" "$ref"; done >>"$work/refs.tsv"
+  done <"$work/idx.tsv"
+
+  broken=$(awk -F'\t' -v notskills="$NOT_SKILLS" '
+    BEGIN { n = split(notskills, b, " "); for (i = 1; i <= n; i++) notskill[b[i]] = 1 }
+    FNR == NR {
+      known[$1] = 1; known[$2] = 1
+      if ($3 == "ok") { callable[$1] = 1; callable[$2] = 1 }
+      if ($3 == "ok" || $3 == "model-off") { reachable[$1] = 1; reachable[$2] = 1 }
+      if (!($1 in why) || why[$1] != "ok") why[$1] = $3
+      why[$2] = $3
+      next
+    }
+    {
+      name = $3; self = $1; sub(/^.*:/, "", self)
+      if (name == $1 || name == self || name in notskill) next
+      if ($2 == "tool" && name in callable) next
+      if ($2 != "tool" && name in reachable) next
+      if ($2 == "bold" && !(name in known)) next
+      reason = (name in why) ? why[name] : "missing"
+      line = $1 ": " name " (" reason ")"
+      if (!(line in seen)) { seen[line] = 1; print line }
+    }' "$work/idx.tsv" "$work/refs.tsv" | sort)
+
+  if [ -z "$broken" ]; then
+    ok "every skill reference in $(cut -f2 "$work/idx.tsv" | wc -l | tr -d ' ') indexed skills resolves to a callable skill"
+  else
+    while IFS= read -r line; do bad "$line"; done <<<"$broken"
+  fi
+else
+  na "needs $INSTALLED, $SETTINGS, and rg"
+fi
+
 printf '\n%s: %d passed, %d failed, %d skipped\n' \
   "$(basename "$0")" "$pass" "$fail" "$skip"
 [ "$fail" -eq 0 ]
