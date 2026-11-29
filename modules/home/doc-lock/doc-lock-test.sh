@@ -92,6 +92,8 @@ edit_case deny  "adds a Zig doc comment"       s0 "$repo/s.zig" '{"old_string":"
 edit_case deny  "adds a Zig line comment"      s0 "$repo/s.zig" '{"old_string":"    a: bool = false,","new_string":"    a: bool = false, // why"}'
 edit_case allow "changes Zig code only"        s0 "$repo/s.zig" '{"old_string":"    a: bool = false,","new_string":"    a: bool = true,\n    b: []const u8 = \"// no\","}'
 edit_case allow "deletes a Zig comment"        s0 "$repo/s.zig" '{"old_string":"    // keep\n","new_string":""}'
+seven=$(jq -cn --arg p "$repo/d.ts" '{session_id: "s0", tool_input: {file_path: $p, content: ([range(7)] | map("// c\(.)\nconst v\(.) = 1;") | join("\n"))}}' | (cd "$repo" && "$LOCK" edit) 2>&1)
+report "edit lists every new comment" 7 "$(grep -c '^  line ' <<<"$seven")" "$seven"
 DOC_LOCK_OFF=1 edit_case allow "DOC_LOCK_OFF"  s0 "$repo/notes.md" '{"content":"# x\n"}'
 
 patch_case deny  "adds a comment"        s0 $'*** Begin Patch\n*** Update File: a.ts\n@@\n-const a = 1;\n+// new\n+const a = 1;\n*** End Patch'
@@ -223,6 +225,40 @@ printf '// keep\n// abs\nconst a = 1;\n// dup\n' >"$repo/a.ts"
 report "strip absolute path" $'// keep\nconst a = 1;\n// dup\n.' "$(cat "$repo/a.ts"; printf .)" ""
 
 report "parse code comments" '["# keep"]' "$(DOC_LOCK_OFF=1 "$LOCK" parse "$repo/flake.nix" | jq -c '[.comments[].text]')" ""
+
+jjrepo="$tmp/jj"
+export JJ_CONFIG="$tmp/jj.toml"
+printf '[user]\nname = "t"\nemail = "t@t"\n' >"$JJ_CONFIG"
+mkdir -p "$jjrepo/sub dir"
+jj() { command jj --no-pager --color=never -R "$jjrepo" "$@" >/dev/null 2>&1; }
+command jj git init "$jjrepo" >/dev/null 2>&1
+printf 'const a = 1;\n// keep\n' >"$jjrepo/a.ts"
+printf '// gone\nconst g = 1;\n' >"$jjrepo/g.ts"
+printf 'const s = 1;\n' >"$jjrepo/sub dir/s.ts"
+printf '# Notes\n' >"$jjrepo/notes.md"
+jj commit -m base
+range_base=$(command jj --no-pager -R "$jjrepo" log -r @- --no-graph -T commit_id)
+
+range_case() {
+  local want=$1 name=$2 change=$3 out rc got=pass
+  shift 3
+  jj new "$range_base"
+  (cd "$jjrepo" && eval "$change")
+  jj commit -m change
+  out=$(cd "$jjrepo/sub dir" && env "$@" "$LOCK" range "$range_base" @- 2>&1)
+  rc=$?
+  [ "$rc" -ne 0 ] && got="error($rc)"
+  [ "$rc" -eq 1 ] && grep -q '^doc-lock: .*\(comments\|Markdown\)' <<<"$out" && got=fail
+  report "range $name" "$want" "$got" "$out"
+}
+
+range_case pass "human adds a comment"        'printf "// new\n" >>a.ts'          CLAUDECODE=
+range_case fail "agent adds a comment"        'printf "// new\n" >>a.ts'          CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=s1
+range_case pass "agent with a grant"          'printf "// new\n" >>a.ts'          CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=s2
+range_case pass "agent changes code only"     'printf "const b = 2;\n" >>a.ts'    CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=s1
+range_case pass "agent deletes a file"        'rm g.ts'                           CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=s1
+range_case fail "agent edits Markdown"        'printf "more\n" >>notes.md'        CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=s1
+range_case fail "comment in a spaced path"    'printf "// new\n" >>"sub dir/s.ts"' CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=s1
 
 echo "doc-lock: $((n - fail))/$n passed"
 [ "$fail" -eq 0 ]

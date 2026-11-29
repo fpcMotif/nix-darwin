@@ -75,8 +75,8 @@ def new_comments:
       | if (.counts[$t] // 0) > 0 then .counts[$t] -= 1 else .new += [$c] end)
   | .new;
 def report($lines):
-  (.[:5][] | "  \(if $lines then "line \(.range.start.line + 1): " else "" end)\(.text | norm | .[:160])"),
-  (select(length > 5) | "  and \(length - 5) more");
+  (.[:20][] | "  \(if $lines then "line \(.range.start.line + 1): " else "" end)\(.text | norm | .[:160])"),
+  (select(length > 20) | "  and \(length - 20) more");
 '
 
 scan() {
@@ -279,24 +279,49 @@ agent_session() {
   fi
 }
 
+doc_change() {
+  local path=$1 deleted=$2 before=$3 after=$4 lang added
+  if is_markdown "$path"; then
+    refuse_markdown "$path"
+    return 1
+  fi
+  [ "$deleted" = false ] && lang=$(language "$path") || return 0
+  added=$(added_comments "$lang" "$before" "$after")
+  [ -z "$added" ] && return 0
+  refuse_comments "$path" "$added"
+  return 1
+}
+
 staged() {
-  local session status path lang added found=0
+  local session status path found=0
   session=$(agent_session) || return 0
   is_open "$session" && return 0
   while IFS= read -r -d '' status && IFS= read -r -d '' path; do
-    if is_markdown "$path"; then
-      refuse_markdown "$path"
-      found=1
-    elif [ "$status" != D ] && lang=$(language "$path"); then
-      added=$(added_comments "$lang" <(git show "HEAD:$path" 2>/dev/null || true) <(git show ":$path"))
-      if [ -n "$added" ]; then
-        refuse_comments "$path" "$added"
-        found=1
-      fi
-    fi
+    doc_change "$path" "$([ "$status" = D ] && echo true || echo false)" \
+      <(git show "HEAD:$path" 2>/dev/null || true) <(git show ":$path" 2>/dev/null || true) || found=1
   done < <(git diff --cached --name-status --no-renames -z)
   [ "$found" = 0 ] && return 0
   echo "Undo these doc changes: \`doc-lock strip FILE...\` deletes the comments each file gained since HEAD. Comments and Markdown change only in docs work. If the user made a change, keep it and ask them to commit it. $unlock_hint" >&2
+  return 1
+}
+
+jj_file() {
+  local rev=$1 path=${2//\\/\\\\}
+  jj --no-pager file show -r "$rev" "root-file:\"${path//\"/\\\"}\"" 2>/dev/null
+}
+
+range() {
+  local from=$1 to=$2 session path deleted found=0
+  session=$(agent_session) || return 0
+  is_open "$session" && return 0
+  cd "$(jj root)"
+  while IFS= read -r path; do
+    deleted=false
+    jj_file "$to" "$path" >/dev/null || deleted=true
+    doc_change "$path" "$deleted" <(jj_file "$from" "$path" || true) <(jj_file "$to" "$path" || true) || found=1
+  done < <(jj --no-pager --color=never diff --from "$from" --to "$to" --name-only)
+  [ "$found" = 0 ] && return 0
+  echo "Take these doc changes out of the commits between $from and $to (jj edit REV, then delete them), and rerun. Comments and Markdown change only in docs work. If the user made a change, keep it and ask them to land it. $unlock_hint" >&2
   return 1
 }
 
@@ -364,6 +389,10 @@ case "${1:-}" in
   grant) grant ;;
   edit) edit ;;
   staged) staged ;;
+  range)
+    [ "$#" -eq 3 ] || { echo "usage: doc-lock range FROM TO" >&2; exit 64; }
+    range "$2" "$3"
+    ;;
   parse)
     shift
     parse "$@"
@@ -373,7 +402,7 @@ case "${1:-}" in
     strip "$@"
     ;;
   *)
-    echo "usage: doc-lock grant|edit|staged|strip|parse FILE..." >&2
+    echo "usage: doc-lock grant|edit|staged|range FROM TO|strip|parse FILE..." >&2
     exit 64
     ;;
 esac
