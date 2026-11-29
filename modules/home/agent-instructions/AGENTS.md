@@ -4,16 +4,19 @@ User: f.
 
 ## Search
 
-Search with FFF and CodeDB first: one call returns a ranked, bounded answer. Without the servers, the `codedb` CLI answers the same: `codedb <repo> file NAME`, `explain SYM`, `callpath FROM TO`, `context --local TASK`.
+Search with FFF, CodeDB, and Vesalius first: one call returns a ranked, bounded answer. Without the servers, the `codedb` and `vesalius` CLIs answer the same: `codedb <repo> file NAME`, `outline FILE`, `explain SYM`, `callpath FROM TO`, `context --local TASK`, `vesalius usages SYM --repo DIR`, `vesalius feature-map "QUESTION" --repo DIR`.
 
+- **Recon**: Start a codebase survey or audit with `codedb <repo> tree` (or `vesalius architecture --repo DIR` for TS/Swift) before reading source files.
+- **Long file**: Run `codedb <repo> outline FILE` (Zig, Rust, Go, C, TS, Python) or `vesalius outline FILE` (TS, Swift) before reading a code file over 300 lines, then read only the needed span.
 - **Known path**: Read the needed span directly.
 - **File name**: FFF `find_files` with one or two terms.
 - **Identifier**: FFF `grep`; batch spellings in one `multi_grep`.
-- **Symbol**: CodeDB `codedb_explain` with `project=<repo>`.
+- **Symbol**: CodeDB `codedb_explain` with `project=<repo>`, or `vesalius` `usages` for TS/Swift callers and imports.
+- **Feature**: Vesalius `feature_map` (TS/Swift) or CodeDB `codedb_context` with `semantic=local`.
 - **Call chain**: CodeDB `codedb_callpath`.
 - **Task**: CodeDB `codedb_context` with `semantic=local`.
 - **Folder**: CodeDB `codedb_list_dir` or `eza --tree -L 2 DIR`.
-- **Other repo**: Pass its path as `project`; confirm the checkout before editing.
+- **Other repo**: Pass its path as `project` (CodeDB) or `--repo DIR` (Vesalius); confirm the checkout before editing.
 - **Fallback**: After the servers and the CLI fail, use scoped `rg`, `fd`, or direct reads, and name the failure.
 
 ## Shell

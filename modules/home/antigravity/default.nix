@@ -1,27 +1,84 @@
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
+  inherit (pkgs.stdenv.hostPlatform) isDarwin;
+  homeDir = config.home.homeDirectory;
   guards = lib.concatMapStringsSep " " (p: "${p}") [
     ../claude/hooks/search-guard.sh
     ../claude/hooks/shell-guard.sh
   ];
+  mcpSeed = {
+    fff = {
+      command = "${homeDir}/.nix-profile/bin/fff-mcp";
+      args = [ "--no-update-check" ];
+    };
+    codedb = {
+      command = "${homeDir}/bin/codedb";
+      args = [ "mcp" ];
+    };
+  } // lib.optionalAttrs isDarwin {
+    vesalius = {
+      command = "/etc/profiles/per-user/${config.home.username}/bin/vesalius";
+      args = [ "mcp" ];
+    };
+    drafts = {
+      command = "/etc/profiles/per-user/${config.home.username}/bin/drafts-mcp-server";
+      args = [ ];
+    };
+  };
+  mcpSeedJson = builtins.toJSON (
+    mcpSeed // {
+      fff.command = "/etc/profiles/per-user/${config.home.username}/bin/fff-mcp";
+    }
+  );
 in
 {
   home.file = {
     ".gemini/config/hooks/agy-guard.sh" = { source = ./agy-guard.sh; executable = true; };
     ".gemini/config/hooks.json".source = pkgs.writeText "antigravity-hooks.json" (builtins.toJSON {
-      shell-guards.PreToolUse = [
-        {
-          matcher = "run_command";
-          hooks = [
-            {
-              type = "command";
-              command = "~/.gemini/config/hooks/agy-guard.sh ${guards}";
-              timeout = 10;
-            }
-          ];
-        }
-      ];
+      shell-guards = {
+        SessionStart = [
+          {
+            type = "command";
+            command = "~/.gemini/config/hooks/agy-guard.sh";
+            timeout = 5;
+          }
+        ];
+        PreToolUse = [
+          {
+            matcher = "run_command|read_file";
+            hooks = [
+              {
+                type = "command";
+                command = "~/.gemini/config/hooks/agy-guard.sh ${guards}";
+                timeout = 10;
+              }
+            ];
+          }
+        ];
+      };
     });
   };
+
+  home.activation.antigravityMcp = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    jqBin="${pkgs.jq}/bin/jq"
+    seed=${lib.escapeShellArg mcpSeedJson}
+    for target in "${homeDir}/.gemini/config/mcp_config.json" "${homeDir}/.gemini/antigravity/mcp_config.json"; do
+      if [ -n "''${DRY_RUN:-}" ]; then
+        echo "antigravity-mcp: would reconcile $target" >&2
+      else
+        mkdir -p "$(dirname "$target")"
+        current="{}"
+        if [ -f "$target" ]; then
+          current=$("$jqBin" -c '.' "$target" 2>/dev/null || echo "{}")
+        fi
+        next=$("$jqBin" --argjson s "$seed" '.mcpServers = ((.mcpServers // {}) + $s)' <<<"$current")
+        if [ "$("$jqBin" -c '.' <<<"$next")" != "$current" ]; then
+          tmp=$(mktemp)
+          printf '%s\n' "$next" > "$tmp" && mv "$tmp" "$target"
+          echo "antigravity-mcp: updated $target" >&2
+        fi
+      fi
+    done
+  '';
 }
