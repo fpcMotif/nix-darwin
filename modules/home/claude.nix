@@ -365,6 +365,7 @@ let
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/shell-guard.sh"; }
     { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard.sh"; }
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/pr-body-guard.sh"; }
+    { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard.sh"; }
     { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff.sh save"; }
     { event = "SessionStart"; matcher = "clear|compact"; command = "$HOME/.claude/hooks/context-handoff.sh resume"; }
     { event = "SessionStart"; matcher = "startup|clear|compact"; command = "$HOME/.claude/hooks/shell-routing.sh"; }
@@ -491,6 +492,7 @@ in
       ".claude/hooks/shell-guard.sh" = { source = ./claude/hooks/shell-guard.sh; executable = true; };
       ".claude/hooks/browser-file-guard.sh" = { source = ./claude/hooks/browser-file-guard.sh; executable = true; };
       ".claude/hooks/pr-body-guard.sh" = { source = ./claude/hooks/pr-body-guard.sh; executable = true; };
+      ".claude/hooks/vesalius-language-guard.sh" = { source = ./claude/hooks/vesalius-language-guard.sh; executable = true; };
       ".claude/hooks/context-handoff.sh" = { source = ./claude/hooks/context-handoff.sh; executable = true; };
       ".claude/hooks/shell-routing.sh" = { source = ./claude/hooks/shell-routing.sh; executable = true; };
       ".claude/mods/jev-traits".source = ./claude/mods/jev-traits;

@@ -21,7 +21,7 @@ Search with fff, codedb, and vesalius first: one call returns a ranked, bounded 
 
 - **Users**: `mcp__vesalius__usages` for who calls, imports, or depends on a symbol or file. Add `change` before a rename, signature change, or removal.
 - **Feature**: `mcp__vesalius__feature_map` with the question, for where a behaviour is implemented.
-- **Long file**: `mcp__vesalius__outline` before Read on a file over 300 lines.
+- **Long file**: Outline a file over 300 lines before Read. Use `mcp__vesalius__outline` for TypeScript and Swift, and `codedb <repo> outline FILE` for other languages.
 - **Known path**: Read the needed span with offset and limit.
 - **File name**: `mcp__fff__find_files` with one or two terms.
 - **Identifier**: `mcp__fff__grep`; batch spellings in one `mcp__fff__multi_grep`.
