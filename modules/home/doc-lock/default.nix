@@ -47,6 +47,7 @@ in
         command = "${docLockExe} edit"
       '';
 
+      home.packages = [ pkgs.martin.doc-lock ];
       home.file.".claude/hooks/doc-lock.sh".source = docLockExe;
       home.file.".pi/agent/extensions/doc-lock.ts".source = pkgs.martin.doc-lock-extension;
       home.file.".omp/agent/hooks/pre/doc-lock.ts".source = pkgs.martin.doc-lock-extension;

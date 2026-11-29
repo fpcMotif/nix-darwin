@@ -232,6 +232,9 @@ if [ -z "$pr_url" ]; then
   [ -n "$body" ] || die "opening a PR needs a body: -F FILE"
   [ -n "$title" ] || die "the PR has $count commits; pass -t TITLE"
 fi
+if command -v doc-lock >/dev/null; then
+  doc-lock range "$base_id" "$head_id" || die "doc-lock refused the changes above; nothing was pushed"
+fi
 
 if [ "$action" = move ]; then
   j bookmark move "exact:$name" --to "$head_id"

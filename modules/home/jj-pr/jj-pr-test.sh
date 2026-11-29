@@ -84,6 +84,12 @@ esac
 EOF
 } >"$work/bin/gh"
 chmod +x "$work/bin/gh"
+{
+  printf '#!%s\n' "$BASH"
+  printf '%s\n' 'printf "%s\n" "$*" >>"$GH_STATE/doc-lock.log"' \
+    '[ ! -f "$GH_STATE/doc-lock-refuse" ] || { echo "doc-lock: a.txt gains new or reworded comments:" >&2; exit 1; }'
+} >"$work/bin/doc-lock"
+chmod +x "$work/bin/doc-lock"
 export PATH=$work/bin:$PATH
 
 fail() {
@@ -143,7 +149,16 @@ expect_output "$work/out" "note     @ has changes outside this PR" "dry run note
 if grep -qv '^pr list' "$GH_LOG"; then fail "dry run called more than gh pr list"; fi
 pass "dry run prints the plan and pushes nothing"
 
+touch "$GH_STATE/doc-lock-refuse"
+expect_failure "$work/out" "$jj_pr" feat/a -F "$body"
+rm "$GH_STATE/doc-lock-refuse"
+expect_output "$work/out" "gains new or reworded comments" "the doc-lock refusal is not shown"
+expect_output "$work/out" "nothing was pushed" "the doc-lock refusal does not say the push stopped"
+[ -z "$(remote_at feat/a)" ] || fail "pushed past a doc-lock refusal"
+pass "a doc-lock refusal stops the push"
+
 "$jj_pr" feat/a -F "$body" >"$work/out" 2>&1
+expect_output "$GH_STATE/doc-lock.log" "range $(commit_id main) $(commit_id feat/a)" "doc-lock did not check main..feat/a"
 [ "$(remote_at feat/a)" = "$(commit_id feat/a)" ] || fail "feat/a not pushed"
 expect_output "$GH_LOG" "pr create -R acme/widget --head feat/a --base main --title feat(a): add a --body-file $body" \
   "gh pr create got the wrong arguments"

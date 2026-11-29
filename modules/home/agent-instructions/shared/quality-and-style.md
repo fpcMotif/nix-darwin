@@ -4,7 +4,7 @@
 - **Local**: Edit the lines that change. Rewrite a file only when most of it changes.
 - **Match**: Follow existing patterns and confirm libraries before using them.
 - **Name**: Names carry domain meaning (`GLOSSARY.md` terms), not structural types (`data`, `result`, `item`, `temp`, `handler`) or version suffixes (`V2`, `New`). Replace the old implementation and take its name.
-- **Comment**: Comments state only a constraint, tradeoff, unit, or workaround the code cannot express, in at most three lines attached to the code. Write no narration that repeats identifier words, no history notes (`retired`, `used to`, `no longer`, `previously`, `formerly`), no date stamps, and no orphan comments.
+- **Comment**: Outside docs work, new code ships with no comments, even doc comments on new declarations (see Docs lock). In docs work, comments state only a constraint, tradeoff, unit, or workaround the code cannot express, in at most three lines attached to the code. Write no narration that repeats identifier words, no history notes (`retired`, `used to`, `no longer`, `previously`, `formerly`), no date stamps, and no orphan comments.
 - **Edge**: Validate at the input edge and trust internal callers.
 - **Oracle**: Derive each test expectation from the requirement or a reference outside the implementation. Watch each new test go red with its behavior missing or broken. A test that cannot go red is tautological.
 - **Secret**: Read secrets from the environment. In a project with `.env.schema`, declare each variable there for Varlock. Code and logs contain secret names only.
