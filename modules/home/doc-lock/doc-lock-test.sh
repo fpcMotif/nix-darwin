@@ -64,6 +64,7 @@ printf 'scratch/\n' >"$repo/.gitignore"
 printf '// keep\nconst a = 1;\n// dup\n' >"$repo/a.ts"
 printf '{\n  # keep\n  x = 1;\n}\n' >"$repo/flake.nix"
 printf '# Notes\n' >"$repo/notes.md"
+printf 'const S = struct {\n    // keep\n    a: bool = false,\n};\n' >"$repo/s.zig"
 git -C "$repo" add -A
 git -C "$repo" commit -qm init
 
@@ -87,6 +88,10 @@ edit_case deny  "creates an ADR"               s0 "$repo/docs/adr/0001-x.md" '{"
 edit_case allow "Markdown in an ignored path"  s0 "$repo/scratch/plan.md" '{"content":"# plan\n"}'
 edit_case allow "Markdown outside a repo"      s0 "$tmp/outside.md" '{"content":"# plan\n"}'
 edit_case allow "language without a parser"    s0 "$repo/a.toml" '{"content":"# c\nx = 1\n"}'
+edit_case deny  "adds a Zig doc comment"       s0 "$repo/s.zig" '{"old_string":"    a: bool = false,","new_string":"    /// why\n    a: bool = false,"}'
+edit_case deny  "adds a Zig line comment"      s0 "$repo/s.zig" '{"old_string":"    a: bool = false,","new_string":"    a: bool = false, // why"}'
+edit_case allow "changes Zig code only"        s0 "$repo/s.zig" '{"old_string":"    a: bool = false,","new_string":"    a: bool = true,\n    b: []const u8 = \"// no\","}'
+edit_case allow "deletes a Zig comment"        s0 "$repo/s.zig" '{"old_string":"    // keep\n","new_string":""}'
 DOC_LOCK_OFF=1 edit_case allow "DOC_LOCK_OFF"  s0 "$repo/notes.md" '{"content":"# x\n"}'
 
 patch_case deny  "adds a comment"        s0 $'*** Begin Patch\n*** Update File: a.ts\n@@\n-const a = 1;\n+// new\n+const a = 1;\n*** End Patch'
