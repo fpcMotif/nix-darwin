@@ -29,7 +29,8 @@ Search with fff, codedb, and vesalius first: one call returns a ranked, bounded 
 - **Call chain**: `mcp__codedb__codedb_callpath`.
 - **Task**: `mcp__codedb__codedb_context` with `semantic=local` and `project=<repo>`.
 - **Folder**: `mcp__codedb__codedb_list_dir` or `eza --tree -L 2 DIR`.
-- **Other repo**: Pass its path as `project` to codedb, or run `vesalius usages X --repo DIR`; confirm the checkout before editing.
+- **Other repo**: Run `codedb DIR outline FILE` or `codedb DIR search TEXT` first. The CLI indexes DIR, and then codedb MCP calls with `project=DIR` work. fff cannot see DIR. Confirm the checkout before editing.
+- **Zig, Rust, Go, C**: Use codedb `explain`, `callers`, and `outline`. Vesalius resolves only TypeScript and Swift.
 - **Unindexed**: Nix, shell, and Markdown have no symbol index. Use fff for those files.
 - **Fallback**: After an MCP call fails, use scoped `rg`, `fd`, or Read, and name the failure.
 - **Detail**: `~/.claude/search-routing.md` for unclear routing.

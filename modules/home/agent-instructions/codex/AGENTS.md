@@ -19,5 +19,5 @@ Search with FFF and CodeDB first: one call returns a ranked, bounded answer.
 - **Call chain**: CodeDB `codedb_callpath`.
 - **Task**: CodeDB `codedb_context` with `semantic=local` and `project=<repo>`.
 - **Folder**: CodeDB `codedb_list_dir` or `eza --tree -L 2 DIR`.
-- **Other repo**: Pass its path as `project`; confirm the checkout before editing.
+- **Other repo**: Run `codedb DIR outline FILE` or `codedb DIR search TEXT` first. The CLI indexes DIR, and then CodeDB calls with `project=DIR` work. Confirm the checkout before editing.
 - **Fallback**: After an MCP call fails, use the `codedb` CLI (`codedb <repo> explain SYM`), then scoped `rg`, `fd`, or direct reads, and name the failure.
