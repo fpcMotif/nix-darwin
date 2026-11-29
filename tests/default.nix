@@ -132,6 +132,11 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.gnugrep ];
     args = [ ../modules/home/claude/hooks/browser-file-guard.sh ];
   };
+  unit-pr-body-guard = shellTest "unit-pr-body-guard" {
+    script = ../modules/home/claude/hooks/pr-body-guard-test.sh;
+    inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.coreutils ];
+    args = [ ../modules/home/claude/hooks/pr-body-guard.sh ];
+  };
   unit-context-handoff = shellTest "unit-context-handoff" {
     script = ../modules/home/claude/hooks/context-handoff-test.sh;
     inputs = [ pkgs.jq pkgs.coreutils ];
