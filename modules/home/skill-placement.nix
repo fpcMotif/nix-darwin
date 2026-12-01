@@ -11,6 +11,14 @@ let
     skillshub = ".skillshub";
     omp = ".omp/agent/managed-skills";
     omp-skills = ".omp/agent/skills";
+    pack-design-claude = ".local/share/skill-packs/design/claude";
+    pack-design-agents = ".local/share/skill-packs/design/agents";
+    pack-motion-claude = ".local/share/skill-packs/motion/claude";
+    pack-motion-agents = ".local/share/skill-packs/motion/agents";
+    pack-mobile-claude = ".local/share/skill-packs/mobile/claude";
+    pack-mobile-agents = ".local/share/skill-packs/mobile/agents";
+    pack-convex-claude = ".local/share/skill-packs/convex/claude";
+    pack-convex-agents = ".local/share/skill-packs/convex/agents";
   };
 
   audiences = {
@@ -20,6 +28,10 @@ let
     everywhere = [ "agents" "claude" "codex" "gemini" "skillshub" "omp" ];
     outside-claude = [ "agents" "gemini" "omp" ];
     codex-family = [ "agents" "codex" "gemini" ];
+    pack-design = [ "pack-design-claude" "pack-design-agents" ];
+    pack-motion = [ "pack-motion-claude" "pack-motion-agents" ];
+    pack-mobile = [ "pack-mobile-claude" "pack-mobile-agents" ];
+    pack-convex = [ "pack-convex-claude" "pack-convex-agents" ];
   };
 
   hostsOf = id: audience:
@@ -100,7 +112,7 @@ let
         name = "${dir}/${id}";
         value =
           let source = cfg.skills.${id}.source;
-          in if host != "claude" && needsStandardCopy source then standardCopy id source else source;
+          in if !(lib.hasSuffix "claude" host) && needsStandardCopy source then standardCopy id source else source;
       })
       dirsByHost)
     placed));

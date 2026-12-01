@@ -1,6 +1,6 @@
 ---
 name: apple-design
-description: "Apple-style interface design and fluid, physical motion for the web. Use when building or reviewing gesture-driven UI, spring animations, drag/swipe/sheet interactions, interruptible transitions, translucent materials and depth, typography, or reduced motion."
+description: "Apple-style web UI design covering fluid gestures, springs, sheets, translucent materials, and reduced motion."
 ---
 
 # Apple Design

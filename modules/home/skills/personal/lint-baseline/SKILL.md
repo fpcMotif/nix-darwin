@@ -1,6 +1,7 @@
 ---
 name: lint-baseline
-description: "Layered oxlint baseline for TypeScript + React projects, run through `bun lint`: a shared base plus a Tailwind or StyleX styling layer and an optional Convex backend layer, proven by fixtures. Use when setting up lint in a new project, adding or switching a styling layer, adding Convex lint, or upgrading a lint plugin."
+description: "Install and fixture-prove the layered oxlint baseline for TypeScript and React projects."
+disable-model-invocation: true
 ---
 
 # Lint baseline

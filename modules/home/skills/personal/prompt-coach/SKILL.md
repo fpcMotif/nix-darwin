@@ -1,6 +1,6 @@
 ---
 name: prompt-coach
-description: Coach the user to write sharper requests by closing the thinking and knowledge gaps behind a weak prompt. Use when a request shows a gap that will recur (a missing outcome, a mixed or symptom-level framing, a wrong assumption, or a missing concept), or when the user asks how to prompt better or how their asking has improved.
+description: Coach recurring thinking or concept gaps behind weak prompts, or review prompting progress with recall.
 ---
 
 # Prompt coach

@@ -1,7 +1,6 @@
 ---
 name: make-interfaces-feel-better
-description: >-
-  Design engineering principles for polished interfaces, with quick and full review modes. Use when building UI components or reviewing visual detail such as hover states, shadows, borders, radius, typography, icons, optical alignment, and enter/exit or stagger animations, or when UI feels off.
+description: Polish UI hover states, shadows, borders, optical alignment, typography, icons, and transition details.
 ---
 
 # Details that make interfaces feel better

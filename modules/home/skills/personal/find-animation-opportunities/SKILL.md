@@ -1,6 +1,6 @@
 ---
 name: find-animation-opportunities
-description: "Find places in a codebase or UI that should animate but do not, and reject the ones that should not. Read-only; proposes motion with exact values. Use when asked what could be animated or to make a UI feel more alive. To fix existing motion use improve-animations or review-animations."
+description: "Audit a UI read-only to propose missing animations with exact values and reject noisy ones."
 ---
 
 # Finding Animation Opportunities

@@ -1,22 +1,10 @@
 {
   everywhere = [
-    "animate"
-    "animate-expo"
     "annotated-screenshot"
-    "apple-design"
-    "break-ui"
-    "design"
     "design-an-interface"
-    "emil-design-eng"
-    "emil-prototype"
-    "find-animation-opportunities"
-    "improve-animations"
     "installer"
     "lint-baseline"
-    "make-interfaces-feel-better"
-    "mobile-native"
     "notebooklm"
-    "obsidian-vault"
     "prompt-coach"
     "qa"
     "request-refactor-plan"
@@ -24,6 +12,32 @@
     "show-me"
     "term-radar"
     "verified-architecture-review"
+  ];
+
+  pack-design = [
+    "apple-design"
+    "break-ui"
+    "emil-design-eng"
+    "emil-prototype"
+    "emil-unslop-code"
+    "emil-unslop-writing"
+    "make-interfaces-feel-better"
+  ];
+
+  pack-motion = [
+    "animate"
+    "find-animation-opportunities"
+    "improve-animations"
+    "review-animations"
+  ];
+
+  pack-mobile = [
+    "animate-expo"
+    "mobile-native"
+  ];
+
+  pack-convex = [
+    "design"
   ];
 
   outside-claude = [
@@ -63,6 +77,7 @@
     "nix-agent-skills"
     "nix-config-land-autoupdate-main"
     "nix-config-zsh-key-plane"
+    "obsidian-vault"
     "oklch-color-conversion"
     "omp-completion-and-advisor"
     "pi-keybinding-conflict-resolution"
@@ -71,10 +86,10 @@
     "portless-dev-server"
     "prime-agent-rlm"
     "procedural-ascii-canvas-shaders"
+    "qmd"
     "qmd-nix-darwin-setup"
     "react-vite-singlefile-html"
     "remctl-macos-reminders"
-    "review-animations"
     "shadcn-cn-migration"
     "skill-creator"
     "spec-gap-analysis"
@@ -110,7 +125,6 @@
     clean = [ "agents" "claude" "codex" "gemini" ];
     drafts-ledger = [ "agents" "codex" "gemini" "omp-skills" "skillshub" ];
     manage-taskboard = [ "agents" "gemini" ];
-    qmd = [ "agents" "claude" "gemini" "omp-skills" ];
     seeded-landing-direction = [ "agents" "codex" "gemini" "skillshub" ];
     seedmux-team = [ "agents" "claude" "gemini" ];
     simplify = [ "agents" "codex" "gemini" "omp-skills" ];

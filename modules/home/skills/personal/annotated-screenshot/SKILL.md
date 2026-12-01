@@ -1,6 +1,7 @@
 ---
 name: annotated-screenshot
-description: "Capture annotated screenshots of a live page over CDP. Drive a gesture, draw numbered callouts from live DOM reads, save PNG frames, and embed them in a GitHub issue or PR. Use when a bug report or PR needs visual evidence, an exact hover or keyboard gesture, or before/after frames."
+description: "Capture CDP screenshots with live DOM callouts and attach them to a GitHub issue or PR."
+disable-model-invocation: true
 ---
 
 # annotated-screenshot

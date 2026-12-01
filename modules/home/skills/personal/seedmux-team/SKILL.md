@@ -1,6 +1,7 @@
 ---
 name: seedmux-team
-description: 在 Seedmux 终端 app 里指挥多 agent 协作(派活给 codex/grok/opencode/claude、开 worker pane、收回执、汇总)。当用户在 Seedmux pane 里说「让 codex 修 X」「派给 grok 查一下」「开个 worker」「开个 claude/codex 帮我做 X」「让 claude 用 opus4.8 去查 Y」「派个活给 grok」「分头去做」「组个 team 讨论」时使用。
+description: 在 Seedmux 终端 pane 中编排多 agent worker 协作与回执汇总。
+disable-model-invocation: true
 ---
 
 <!-- 真源:仓库 skills/seedmux-team/SKILL.md。~/.claude/skills 与 ~/.agents/skills

@@ -1,6 +1,6 @@
 ---
 name: verified-architecture-review
-description: Run the improve-codebase-architecture review with a premise gate, so each deepening candidate is checked against the code before its card is published. Use for an architecture review, deepening candidates, a "check first" caveat, or an adversarial pass over candidates that a review already produced.
+description: Gate improve-codebase-architecture deepening candidates against measured code premises before reporting.
 ---
 
 # verified-architecture-review
