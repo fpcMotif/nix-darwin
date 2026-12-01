@@ -1,0 +1,151 @@
+{
+  // Shared core for every TypeScript + React project. Styling and backend rules
+  // live in their own layers (tailwind.json, stylex.json, convex.json).
+  // `ignorePatterns` and `settings` go in the project's root config: oxlint
+  // drops both from an extended file.
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  "options": { "typeAware": true },
+  "plugins": ["typescript", "react", "jsx-a11y"],
+  "jsPlugins": [
+    // Vendored type-safety rules. They run from source through @oxlint/plugins.
+    { "name": "anti-slop", "specifier": "./plugins/anti-slop/index.ts" },
+    // SonarSource cognitive complexity. Advisory: off here, on in readability.json.
+    { "name": "readability", "specifier": "./plugins/cognitive-complexity/index.ts" },
+    // The ESLint plugin, aliased because "jsdoc" is oxlint's native plugin.
+    // Exact-pin it: the JS-plugin loader is alpha.
+    { "name": "jsdoc-js", "specifier": "eslint-plugin-jsdoc" },
+    { "name": "landmines", "specifier": "@interfere/landmines" }
+  ],
+  "categories": { "correctness": "deny", "suspicious": "deny", "pedantic": "deny" },
+  "rules": {
+    "anti-slop/no-chained-type-assertions": "error",
+    "anti-slop/no-conditional-empty-object-spread": "error",
+    "anti-slop/no-known-value-widening": "error",
+    "anti-slop/no-module-mocking": "error",
+    "anti-slop/no-object-parameters": "error",
+    "anti-slop/no-reflect-apply": "error",
+    "anti-slop/no-reflect-get": "error",
+    "anti-slop/no-runtime-typeof": ["error", { "allowInTypeGuards": true }],
+    "anti-slop/no-shape-in-symbol-names": "error",
+    "anti-slop/no-unknown-parameters": "error",
+    "anti-slop/no-unknown-returns": "error",
+    "anti-slop/no-unknown-type-aliases": "error",
+    "anti-slop/no-unsafe-dictionary-type": "error",
+    "anti-slop/no-widen-then-assert": "error",
+    "anti-slop/require-safety-comment-for-type-assertion": "error",
+
+    "no-console": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/consistent-type-imports": ["error", { "fixStyle": "separate-type-imports" }],
+    // A `default` that covers several union members is exhaustive. Without this
+    // option the rule and pedantic `consistent-return` cannot both pass.
+    "typescript/switch-exhaustiveness-check": ["error", { "considerDefaultExhaustiveForUnions": true }],
+    "typescript/prefer-readonly-parameter-types": [
+      "error",
+      {
+        "ignoreInferredTypes": true,
+        "allow": [
+          "ReadonlySet", "ReadonlyMap", "Promise", "Date", "Response", "Request", "FormData",
+          "URLSearchParams", "File", "Blob", "AbortSignal", "Event", "KeyboardEvent", "MouseEvent",
+          "HTMLElement",
+          {
+            "from": "package",
+            "package": "react",
+            "name": ["ReactNode", "ComponentProps", "RefObject", "Dispatch", "MutableRefObject", "SVGProps", "RefAttributes", "CSSProperties"]
+          }
+        ]
+      }
+    ],
+
+    // Cyclomatic complexity is the gate. Fix a hit by extracting the nested
+    // branch into a named helper, never with a disable comment.
+    "complexity": ["error", { "max": 10, "variant": "modified" }],
+    "readability/cognitive-complexity": "off",
+
+    "landmines/no-conditional-expect": "error",
+    "landmines/no-project-max-workers": "error",
+    "landmines/no-self-container-query": "error",
+    "landmines/no-silent-catch": "error",
+    "landmines/no-stale-render-assertion": "error",
+    "landmines/strict-msw": "error",
+    "landmines/no-clipboard-read-text": "error",
+    "landmines/no-cold-import-in-test": "error",
+    "landmines/no-cold-start-in-test": "error",
+    "landmines/no-elapsed-time-bound": "error",
+    "landmines/no-fixed-sleep": "error",
+    "landmines/no-flake-masking": "error",
+    "landmines/no-imported-mutation": "error",
+    "landmines/no-parameter-branch": "error",
+    "landmines/no-shared-signal": "error",
+    "landmines/no-styling-class-assertion": "error",
+    "landmines/no-unsignaled-poll": "error",
+
+    // JSDoc is a contract, and TypeScript owns the types. The pedantic category
+    // turns on tags that restate the signature; these switch them back off.
+    "jsdoc-js/no-types": "error",
+    "jsdoc-js/require-jsdoc": "off",
+    "jsdoc/require-param": "off",
+    "jsdoc/require-returns": "off",
+    "jsdoc/require-param-type": "off",
+    "jsdoc/require-returns-type": "off",
+    "jsdoc/require-throws-type": "off",
+
+    "require-unicode-regexp": "off",
+    "react/react-in-jsx-scope": "off",
+    // React Compiler diagnostics flag ordinary hook code. Turn them on together
+    // with the compiler.
+    "react/capitalized-calls": "off",
+    "react/exhaustive-effect-dependencies": "off",
+    "react/immutability": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/purity": "off",
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    "react/static-components": "off",
+    "jsx-a11y/prefer-tag-over-role": "off"
+  },
+  "overrides": [
+    {
+      // Tests may assert loosely-typed values and set up fakes. Test-honesty
+      // rules (landmines) stay on here, which is where they matter.
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx", "**/*.testkit.ts", "e2e/**"],
+      "rules": {
+        "anti-slop/no-module-mocking": "off",
+        "anti-slop/require-safety-comment-for-type-assertion": "off",
+        "anti-slop/no-chained-type-assertions": "off",
+        "anti-slop/no-unsafe-dictionary-type": "off",
+        "anti-slop/no-unknown-parameters": "off",
+        "anti-slop/no-unknown-returns": "off",
+        "anti-slop/no-runtime-typeof": "off",
+        "anti-slop/no-known-value-widening": "off",
+        "anti-slop/no-object-parameters": "off",
+        "anti-slop/no-unknown-type-aliases": "off",
+        "anti-slop/no-conditional-empty-object-spread": "off",
+        "anti-slop/no-widen-then-assert": "off",
+        "typescript/no-non-null-assertion": "off",
+        "typescript/consistent-type-imports": ["error", { "fixStyle": "separate-type-imports", "disallowTypeAnnotations": false }],
+        "require-await": "off",
+        "max-lines": "off",
+        "max-lines-per-function": "off",
+        "no-inline-comments": "off",
+        "prefer-string-replace-all": "off",
+        "prefer-at": "off",
+        "typescript/prefer-readonly-parameter-types": "off",
+        "typescript/strict-boolean-expressions": "off",
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-confusing-void-expression": "off",
+        "typescript/strict-void-return": "off",
+        "typescript/require-await": "off",
+        "typescript/return-await": "off",
+        "typescript/consistent-return": "off",
+        "typescript/unbound-method": "off"
+      }
+    }
+  ]
+}

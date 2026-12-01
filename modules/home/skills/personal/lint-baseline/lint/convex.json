@@ -1,0 +1,40 @@
+{
+  // Convex backend layer. Applies to convex/ only; the frontend never sees it.
+  // Oxlint gives JS plugins no types, so explicit-table-ids and
+  // no-collect-in-query run their syntactic fallbacks.
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  // Exact-pin it. 6.x needs the TypeScript 6 API and crashes on TypeScript 7.
+  "jsPlugins": ["@convex-dev/eslint-plugin"],
+  "overrides": [
+    {
+      "files": ["convex/**/*.ts"],
+      "rules": {
+        "@convex-dev/no-old-registered-function-syntax": "error",
+        "@convex-dev/require-args-validator": "error",
+        "@convex-dev/explicit-table-ids": "error",
+        "@convex-dev/no-filter-in-query": "error",
+        "@convex-dev/no-top-of-hour-crons": "error",
+        "@convex-dev/no-schema-import-cycle": "error",
+        "@convex-dev/no-duplicate-indexes": "error",
+        "@convex-dev/no-collect-in-query": "error",
+        "@convex-dev/import-wrong-runtime": "error",
+        // Read the typed `env` from _generated/server. Generate
+        // convex/convex.config.ts from .env.schema items tagged @tag(convex).
+        "@convex-dev/no-process-env": "error",
+        "@convex-dev/require-access-control": "error",
+        // Convex logs only warn and error by default; a file that writes
+        // operator log lines opts into `log` in the project config.
+        "no-console": ["error", { "allow": ["warn", "error"] }],
+        // ctx, ids and db readers are mutable framework types.
+        "typescript/prefer-readonly-parameter-types": "off",
+        "no-underscore-dangle": ["error", { "allow": ["_id", "_creationTime", "_storage", "_scheduled_functions"] }]
+      }
+    },
+    {
+      // Tests configure a deployment through process.env. Mutate it in place:
+      // the typed `env` keeps a reference to the original object.
+      "files": ["convex/**/*.test.ts", "convex/**/*.testkit.ts"],
+      "rules": { "@convex-dev/no-process-env": "off" }
+    }
+  ]
+}

@@ -12,6 +12,7 @@
     "find-animation-opportunities"
     "improve-animations"
     "installer"
+    "lint-baseline"
     "make-interfaces-feel-better"
     "mobile-native"
     "notebooklm"
