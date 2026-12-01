@@ -36,6 +36,7 @@
     ./crush.nix
     ./amp.nix
     ./ssh.nix
+    ./secure-enclave-key.nix
     ./cursor.nix
     ./skill-router.nix
     ./iets.nix
