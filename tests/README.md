@@ -92,6 +92,7 @@ Replace `aarch64-darwin` with `x86_64-linux` on Linux hosts.
 | `unit-search-guard`                 | Runs the search-guard hook against its uncapped-search, umbrella-root, and long-file-read cases. |
 | `unit-agy-guard`                    | The Antigravity shell guard applies the Claude shell-guard rules to agent shell commands. |
 | `unit-browser-file-guard`           | The browser file guard hook blocks `file://` URLs sent to the built-in browser pane and passes other URLs. |
+| `unit-vesalius-language-guard`      | The Vesalius language guard hook blocks `outline` and `usages` on Zig, Rust, Go, and C files and passes TypeScript, Swift, and symbol targets. |
 | `unit-pr-body-guard`                | The PR body guard hook blocks `jj pr` and `gh pr create` or `edit` when the body lacks the `pr` skill's Summary, Evidence, and Merge Danger headings. |
 | `unit-context-handoff`              | The context-handoff hook passes the previous transcript path to the next session. |
 | `unit-shell-routing`                | The shell-routing hook repeats the CLAUDE.md Shell guard line as session-start context. |
