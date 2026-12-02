@@ -63,7 +63,7 @@ check deny  "printf '%s\\n' abc > seed-t.txt"
 check deny  "cd /tmp && echo hi > note.txt"
 check deny  "echo '{}' > /Users/me/proj/config.json"
 check deny  "sed -n '1,20p' file.ts"
-check deny  "rg -l PAT src | sed -E 's/a/b/'"
+check allow "rg -l PAT src | sed -E 's/a/b/'"
 check allow "cat file.ts"
 check allow "cat -n file.ts | head -n 40"
 seq 400 >"$PLAIN/big.txt"; seq 300 >"$PLAIN/edge.txt"
@@ -113,7 +113,7 @@ check allow "git commit -m \"fix; find . works\""
 check allow $'rg -n "a\nfind b" x'
 check allow $'ls # don\'t run find here'
 check allow "ls | grep foo"
-check deny  "echo x | sed s/a/b/"
+check allow "echo x | sed s/a/b/"
 check deny  "find . -name x"
 check deny  "rg -n 'a|b' x; find . -name y"
 check allow "echo \"v=\$(cat VERSION)\""
@@ -144,7 +144,7 @@ check deny  "poetry run pytest"
 check allow $'uv run - <<\'PY\'\nimport json\nprint(json.load(open("audit/report.json")))\nPY'
 check allow $'uv run - <<\'PY\'\nfrom PIL import Image\nprint(Image.open("assets/logo.png").size)\nPY'
 check deny  $'uv run - <<\'PY\'\nwith open("out.txt", mode="a") as f:\n    f.write("x")\nPY'
-check deny  "git show HEAD:a.ts | sed -n 150,234p"
+check allow "git show HEAD:a.ts | sed -n 150,234p"
 
 # Git writes in a jj workspace go to jj. Read-only git and plain Git checkouts pass.
 check deny  "git add -N a.md" "$JJ"
@@ -240,6 +240,48 @@ SHELL=/bin/zsh check allow 'nix build x 2>&1 | tail -5; echo "exit=${pipestatus[
 SHELL=/bin/zsh check allow "bash -c 'false | true; echo \${PIPESTATUS[0]}'"
 SHELL=/bin/zsh check allow $'bash <<\'EOF\'\nfalse | true; echo ${PIPESTATUS[0]}\nEOF'
 SHELL=/bin/bash check allow 'bun test | tee log; exit ${PIPESTATUS[0]}'
+
+rewrite() {
+  want=$1; cmd=$2; n=$((n + 1))
+  got=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' \
+    | bash "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
+  [ -n "$got" ] || got="<none>"
+  if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL rewrite: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
+}
+
+rewrite "z /tmp && make test" "cd /tmp && make test"
+rewrite "z /tmp; ls" "cd /tmp; ls"
+rewrite "<none>" "(cd sub && make)"
+rewrite "<none>" $'cd /tmp && cat <<EOF\nx\nEOF'
+rewrite "bat -pp -r 1:20 file.ts" "sed -n '1,20p' file.ts"
+rewrite "bat -pp -r 5:5 f" "sed -n 5p f"
+rewrite "git show HEAD:a.ts | bat -pp -r 150:234" "git show HEAD:a.ts | sed -n 150,234p"
+rewrite "fcp a b" "cp -r a b"
+rewrite "ls && fcp a b" "ls && cp -Rp a b"
+rewrite "<none>" "cp -f a b"
+rewrite "<none>" "cp -r /nix/store/x b"
+rewrite "bun check --no-script -p ." "bunx tsc --noEmit -p ."
+rewrite "bun check --no-script -p tsconfig.app.json --exactOptionalPropertyTypes 2>&1 | tail" "tsc -p tsconfig.app.json --noEmit --exactOptionalPropertyTypes 2>&1 | tail"
+rewrite "<none>" "bunx tsc -p tsconfig.json"
+rewrite "<none>" "tsc --version"
+SHELL=/bin/zsh rewrite 'bun test | tee log; exit ${pipestatus[1]}' 'bun test | tee log; exit ${PIPESTATUS[0]}'
+SHELL=/bin/zsh rewrite 'a | b; echo ${pipestatus[@]}' 'a | b; echo ${PIPESTATUS[@]}'
+SHELL=/bin/zsh check allow "rg -n 'PIPESTATUS' docs/"
+
+check allow "sed --version"
+check allow "cmd | sed -e s/a/b/ -e 's/c/d/'"
+check deny  "sed 's/a/b/' file.txt"
+check deny  "cmd | sed -e s/a/b/ file"
+check deny  "sd foo bar file.ts"
+
+SCRATCH=/private/tmp/claude-501/proj/sess/scratchpad
+check allow $'cat > '"$SCRATCH"$'/a.ts <<\'EOF\'\nconsole.log(1)\nEOF'
+check allow "S=$SCRATCH; bun run check > \$S/c.log 2>&1; echo \"exit=\$?\" >> \$S/c.log"
+check allow "echo '{}' > $SCRATCH/package.json"
+check deny  "S=/private/tmp/claude-501/x/../../../Users/me; echo x > \$S/f"
+check deny  "echo x > /private/tmp/other/f"
+check deny  "echo x > $SCRATCH/a; echo y >> .gitignore"
+check deny  $'cat > '"$SCRATCH"$'/a.py <<\'EOF\'\nopen("x","w").write("y")\nEOF'
 
 printf '%s/%s rows passed\n' "$((n - fail))" "$n"
 [ "$fail" -eq 0 ]

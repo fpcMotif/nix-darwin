@@ -95,7 +95,7 @@ Replace `aarch64-darwin` with `x86_64-linux` on Linux hosts.
 | `unit-vesalius-language-guard`      | The Vesalius language guard hook blocks `outline` and `usages` on Zig, Rust, Go, and C files and passes TypeScript, Swift, and symbol targets. |
 | `unit-pr-body-guard`                | The PR body guard hook blocks `jj pr` and `gh pr create` or `edit` when the body lacks the `pr` skill's Summary, Evidence, and Merge Danger headings. |
 | `unit-context-handoff`              | The context-handoff hook passes the previous transcript path to the next session. |
-| `unit-shell-routing`                | The shell-routing hook repeats the CLAUDE.md Shell guard line as session-start context. |
+| `unit-shell-routing`                | The shell-routing hook adds the shell routes as session-start context, and CLAUDE.md does not repeat them. |
 | `unit-recall`                       | `recall` reads earlier agent sessions for the current folder. |
 | `unit-agent-checkout`               | `agent-checkout` makes a fresh JJ workspace or Git worktree for a host agent, lands its commits under `@`, and removes it. |
 | `unit-doc-lock`                     | `doc-lock` blocks an agent's new comments at commit for Claude Code, Codex, pi, and omp, and passes a human commit or a granted session. |
