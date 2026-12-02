@@ -8,6 +8,7 @@
     ./shell/zsh.nix
     ./shell/direnv.nix
     ./shell/fzf.nix
+    ./shell/atuin.nix
     ./shell/zoxide.nix
     ./ai-cli.nix
     ./pi.nix

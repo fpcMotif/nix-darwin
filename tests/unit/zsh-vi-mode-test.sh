@@ -3,6 +3,7 @@ set -euo pipefail
 
 init_content=$1
 fzf_pkg=${2:-}
+atuin_pkg=${3:-}
 scenario=${SCENARIO:-default}
 export scenario
 
@@ -19,7 +20,13 @@ mkdir -p "$HOME" "$ZDOTDIR"
   cat "$init_content"
   if [[ -n "$fzf_pkg" && -x "$fzf_pkg/bin/fzf" ]]; then
     "$fzf_pkg/bin/fzf" --zsh > "$work/fzf-integration.zsh"
+    echo "FZF_CTRL_R_COMMAND=''"
     echo "source '$work/fzf-integration.zsh'"
+  fi
+  if [[ -n "$atuin_pkg" && -x "$atuin_pkg/bin/atuin" ]]; then
+    HOME="$work/home" "$atuin_pkg/bin/atuin" init zsh --disable-up-arrow > "$work/atuin-integration.zsh"
+    echo "path=('$atuin_pkg/bin' \$path)"
+    echo "source '$work/atuin-integration.zsh'"
   fi
 } > "$work/harness.zsh"
 
@@ -46,7 +53,6 @@ expect_unbound() {
 
 # zsh-vi-mode re-initializes every keymap. It must not eat a binding this repo owns.
 for keymap_name in viins vicmd; do
-  expect_widget "$keymap_name" '^R'  fzf-history-widget
   expect_widget "$keymap_name" '^T'  fzf-file-widget
   expect_widget "$keymap_name" '^[c' fzf-cd-widget
   # Terminals send either the normal or the application cursor-key encoding.
@@ -62,6 +68,10 @@ for keymap_name in viins vicmd; do
   expect_widget "$keymap_name" '^[[6~' end-of-buffer-or-history
   expect_widget "$keymap_name" '^[[Z'  reverse-menu-complete
 done
+
+# Atuin owns ^R; fzf yields it through an empty FZF_CTRL_R_COMMAND.
+expect_widget viins '^R' atuin-search-viins
+expect_widget vicmd '^R' atuin-search-vicmd
 
 # keepEmacsKeys keeps these emacs reflexes in viins only.
 expect_widget viins '^A' beginning-of-line

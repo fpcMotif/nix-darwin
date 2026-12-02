@@ -120,13 +120,11 @@ assert workspaceGuideFits dojjoHosts
   [ "wt switch" "wt remove" ];
 assert lib.hasInfix "The document is done when" hosts.claude.humanDocuments.content;
 assert lib.hasInfix "## ADRs and domain documents" hosts.claude.humanDocuments.content;
-assert !(lib.hasInfix "## Plain English" hosts.claude.startup.content);
-assert !(lib.hasInfix "ste80" (contentForHost hosts.claude));
 assert lib.all
-  (name:
-  count "## Plain English" hosts.${name}.startup.content == 1
-    && lib.hasInfix "~/.agents/skills/ste80/SKILL.md" hosts.${name}.startup.content)
-  [ "general" "codex" "omp" "antigravity" ];
+  (host:
+  !(lib.hasInfix "## Plain English" host.startup.content)
+    && !(lib.hasInfix "ste80" (contentForHost host)))
+  (lib.attrValues hosts);
 assert lib.all
   (host: lib.hasInfix "the `prompt-coach` skill" host.startup.content
     && !(lib.hasInfix "archify" host.startup.content)
@@ -150,7 +148,13 @@ assert lib.all
     ../../modules/home/claude/claude-adapter.md
   ];
 assert hosts.antigravity.startup.target == ".gemini/config/AGENTS.md";
-assert hosts.antigravity.startup.content == hosts.general.startup.content;
+assert lib.hasInfix "## Planning" hosts.antigravity.startup.content;
+assert lib.all (name: !(lib.hasInfix "## Planning" hosts.${name}.startup.content))
+  (builtins.filter (name: name != "antigravity") (builtins.attrNames hosts));
+assert lib.all
+  (host: count "**Inputs**" host.startup.content == 1
+    && count "**Left out**" host.startup.content == 1)
+  (lib.attrValues hosts);
 assert lib.all documentsTriggerNamesAdr
   (builtins.filter (host: host ? humanDocuments) (lib.attrValues hosts));
 assert lib.all workspacesTriggerNamesJj (lib.attrValues hosts ++ lib.attrValues dojjoHosts);

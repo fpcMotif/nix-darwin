@@ -35,7 +35,7 @@ in
 {
   home.file = {
     ".gemini/config/hooks/agy-guard.sh" = { source = ./agy-guard.sh; executable = true; };
-    ".gemini/config/hooks.json".source = pkgs.writeText "antigravity-hooks.json" (builtins.toJSON {
+    ".gemini/config/hooks.json".source = pkgs.writeText "antigravity-hooks.json" (builtins.toJSON (config.martin.agentSurface.antigravityHookGroups // {
       shell-guards = {
         SessionStart = [
           {
@@ -57,7 +57,7 @@ in
           }
         ];
       };
-    });
+    }));
   };
 
   home.activation.antigravityMcp = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

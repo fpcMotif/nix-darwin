@@ -56,7 +56,8 @@ stdenvNoCC.mkDerivation {
     ln -s ${nodeModules}/traits/node_modules $out/libexec/traits/traits/node_modules
     makeWrapper ${lib.getExe bun} $out/bin/traits \
       --add-flags $out/libexec/traits/traits/main.ts \
-      --suffix PATH : ${lib.makeBinPath [ git ]}
+      --suffix PATH : ${lib.makeBinPath [ git ]} \
+      --run 'if [ -z "''${TYPESAFE_API_KEY:-}" ] && [ -x /usr/bin/security ]; then _k="$(/usr/bin/security find-generic-password -s typesafe-api-key -w 2>/dev/null || true)"; [ -n "$_k" ] && export TYPESAFE_API_KEY="$_k"; unset _k; fi'
     runHook postInstall
   '';
 
