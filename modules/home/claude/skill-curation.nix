@@ -50,11 +50,11 @@ in
   # Niche skills trimmed to keep the auto-loaded catalog small. Handled like
   # disabledMattpocockSkills, listed apart because the reason is noise, not
   # breakage.
-  leanExcludedMattpocockSkills = [ "ask-matt" ];
+  leanExcludedMattpocockSkills = [ "ask-matt" "wait-what" "wizard" ];
   removedSkillIds = [ "git-workflow" "lazygit" "ralph-loop" "unslop" "ub-mode" ] ++ interfacesSkillNames;
   # Ids the Claude harness already ships (e.g. anthropic-skills:notebooklm);
   # the local copy is hidden in Claude but stays visible to other agents.
-  harnessProvidedSkillIds = [ "notebooklm" "impeccable" ];
+  harnessProvidedSkillIds = [ "notebooklm" ];
   convexPluginProvidedSkillIds = [ "design" ];
   handInstalledPluginSkillIds = [ "eli5" ];
   inherit interfacesSkillNames;

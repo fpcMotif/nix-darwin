@@ -25,6 +25,7 @@ let
     # Droid scans both ~/.factory/skills and ~/.agents/skills and flags
     # duplicate names, so pickers skip factory.
     pickers = lib.attrNames (removeAttrs skillTargetDirs [ "factory" ]);
+    pickers-outside-claude = lib.attrNames (removeAttrs skillTargetDirs [ "factory" "claude" ]);
     everywhere = [ "agents" "claude" "codex" "gemini" "skillshub" "omp" ];
     outside-claude = [ "agents" "gemini" "omp" ];
     codex-family = [ "agents" "codex" "gemini" ];
