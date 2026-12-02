@@ -86,6 +86,8 @@
     # (modules/home/iets.nix). Pinned by rev so pkgs/iets/host-system.patch
     # applies. No nixpkgs follows: its crane build stays as upstream tests it.
     iets.url = "github:numtide/iets/0fba531c064e818701b02590bb647e83ee0f74a0";
+
+    secure-enclave-key.url = "github:x-ryoppippi/secure-enclave-key";
   };
 
   outputs = inputs@{ self, nixpkgs, ... }:

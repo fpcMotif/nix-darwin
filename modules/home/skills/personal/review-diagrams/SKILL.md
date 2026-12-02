@@ -1,6 +1,6 @@
 ---
 name: review-diagrams
-description: Draw checked Mermaid diagrams of business logic, flows, and designs for code review, spec review, and briefs to colleagues or agents. Use when a flow, state machine, or change is hard to follow in prose.
+description: Draw evidence-checked Mermaid diagrams of code flows, state machines, and diffs for review.
 ---
 
 # review-diagrams

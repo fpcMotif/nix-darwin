@@ -4,6 +4,7 @@ import { resolveContext } from "./config.ts";
 import { discoverSkills, toLogicalId } from "./discover.ts";
 import { loadSkill, loadSkillPathOnly } from "./load.ts";
 import { defaultAgentsPath, installAgentsMd } from "./install-agents.ts";
+import { addPack, listPacks, removePack } from "./pack.ts";
 import { syncAgents } from "./sync.ts";
 
 const USAGE = `skill-router - unified agent skill discovery and loading
@@ -12,12 +13,14 @@ Usage:
   skill-router discover [--json] [--cwd <path>]
   skill-router catalog [--map] [--format compact|agents|all] [--cwd <path>]
   skill-router load <id> [--path] [--cwd <path>]
+  skill-router pack [list | add <pack>... | remove <pack>...] [--dry-run] [--cwd <path>]
   skill-router sync [--agent <name>] [--scope repo,workspace] [--dry-run] [--cwd <path>]
   skill-router install-agents [--map] [--dry-run] [--target <AGENTS.md>] [--cwd <path>]
 
 Identity formats:
   user:diagnose          local scope skill
   repo:jj                repository skill (highest precedence)
+  pack:apple-design      unattached pack skill
 
 Precedence: repo > workspace > user
 `;
@@ -105,6 +108,44 @@ async function main() {
       }
       console.log(loaded.content);
       break;
+    }
+
+    case "pack": {
+      const sub = rest[0] ?? "list";
+      const names = rest.slice(1);
+      if (sub === "list") {
+        const packs = await listPacks(cwd, ctx);
+        if (flags.json) {
+          console.log(JSON.stringify(packs, null, 2));
+        } else {
+          for (const pack of packs) {
+            const state = pack.active ? "active" : "available";
+            console.log(`${pack.name.padEnd(16)} [${state}] ${pack.skills.join(", ")}`);
+          }
+        }
+        break;
+      }
+      if (sub === "add") {
+        if (names.length === 0) throw new Error("pack add requires at least one pack name");
+        for (const name of names) {
+          const res = await addPack(cwd, name, { dryRun: !!flags.dryRun, ctx });
+          console.log(
+            `${res.pack}: linked=${res.linked.length} preserved=${res.preserved.length}${res.pluginToggled ? ` plugin=${res.pluginToggled}` : ""}`,
+          );
+        }
+        break;
+      }
+      if (sub === "remove" || sub === "rm") {
+        if (names.length === 0) throw new Error("pack remove requires at least one pack name");
+        for (const name of names) {
+          const res = await removePack(cwd, name, { dryRun: !!flags.dryRun, ctx });
+          console.log(
+            `${res.pack}: removed=${res.removed.length}${res.pluginToggled ? ` plugin-off=${res.pluginToggled}` : ""}`,
+          );
+        }
+        break;
+      }
+      throw new Error(`unknown pack subcommand: ${sub}`);
     }
 
     case "sync": {

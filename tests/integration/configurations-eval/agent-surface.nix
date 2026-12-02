@@ -93,13 +93,21 @@ in
   (helpers.assertTest "darwin-skill-bundle-dedup-is-claude-only"
     (
       let
-        inherit (darwinHome.martin.agentSurface) bundleSkills skillsOff;
-        inherit (bundleSkills) pluginProvidedIds;
+        inherit (darwinHome.martin.agentSurface) bundleSkills skillPlacement;
+        inherit (bundleSkills) includeClaude pluginProvidedIds;
+        expectedClaudeState = if includeClaude then "on" else "absent";
       in
       pluginProvidedIds != [ ]
-      && lib.all (id: builtins.elem id bundleSkills.ids && builtins.elem id skillsOff.claude) pluginProvidedIds
+      && lib.all
+        (id:
+          builtins.elem id bundleSkills.ids
+          && (skillPlacement.visibility.claude.${id} or null) == expectedClaudeState
+          && (skillPlacement.visibility.codex.${id} or null) == "on")
+        pluginProvidedIds
+      && (skillPlacement.visibility.claude.poteto-mode or null) == "absent"
+      && (skillPlacement.visibility.codex.poteto-mode or null) == "on"
     )
-    "every plugin-provided skill must stay in the shared bundle and be turned off for Claude only; dropping it from the bundle strips Codex, Droid, OpenCode, and Crush")
+    "every plugin-provided skill must stay in the shared bundle for non-Claude agents and omit its ~/.claude/skills link while its Claude plugin is enabled")
 
   (helpers.assertTest "darwin-guide-pointers-resolve"
     (
@@ -123,7 +131,7 @@ in
         skillResolves = harness: id:
           if harness == null then builtins.elem id (placement.idsByHost.agents or [ ])
           else (placement.visibility.${harness}.${id} or "absent") == "on"
-            || (harness == "claude" && builtins.elem id (manifest.pluginProvided ++ handInstalledPluginSkillIds));
+            || (harness == "claude" && builtins.elem id ((manifest.pluginOmitted or manifest.pluginProvided) ++ handInstalledPluginSkillIds));
         failures = lib.concatLists (lib.mapAttrsToList
           (name: harness:
             let

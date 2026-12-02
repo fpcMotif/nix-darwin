@@ -1,6 +1,6 @@
 ---
 name: animate-expo
-description: "Build React Native and Expo animations with Reanimated, Gesture Handler, Expo Router and expo-haptics. Use for gestures, sheets, screen transitions, press feedback, haptics, or motion that stutters on device. For web animation use `animate`."
+description: "Build React Native and Expo animations with Reanimated, Gesture Handler, sheets, and expo-haptics."
 ---
 
 # Building Animations in Expo

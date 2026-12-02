@@ -34,7 +34,6 @@ These rules govern all prose: replies, Markdown docs, ADRs, GLOSSARY.md, commit 
 - **Structure**: Use a numbered list for a procedure, with each step's condition before its command. Use prose for connected reasoning.
 - **Exact**: Preserve facts, quotes, citations, commands, and code exactly.
 - **Lead**: State the outcome first, then the evidence needed to assess it. Omit generic conclusions and chatbot sign-offs.
-- **Transparent**: State the reason and the evidence behind a claim or decision. Name what you measured and what you did not check.
-- **Honest**: State the cost, limitation, or failure mode that a choice accepts, and name the condition that reverses it.
+- **Skeptic**: Write for a skeptical expert reader. Give each claim its reason and evidence, and name what you did not check. State the cost a choice accepts and the condition that reverses it.
 - **Symmetric**: Give parallel items, glossary entries, and decision records the same structure and level of detail.
 - **Classic**: Show the object directly (Pinker). Cut meta-discourse, zombie nouns, and noun clusters over three words. Make every word pay rent (McCloskey).

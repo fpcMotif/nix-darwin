@@ -1,5 +1,5 @@
 { pkgs, lib }:
-{ viMode ? null, searchEnable ? null, dirJumpNull ? false, includeSession ? false, includeDirenv ? true, includeFzf ? true, includeZoxide ? true, includePrompt ? false }:
+{ viMode ? null, searchEnable ? null, dirJumpNull ? false, includeSession ? false, includeDirenv ? true, includeFzf ? true, includeZoxide ? true, includePrompt ? false, includeAtuin ? true }:
 
 (lib.evalModules {
   modules =
@@ -40,6 +40,17 @@
           type = lib.types.submodule {
             freeformType = lib.types.attrsOf lib.types.raw;
 
+            options.fzf = lib.mkOption {
+              type = lib.types.submodule {
+                freeformType = lib.types.attrsOf lib.types.raw;
+                options.enable = lib.mkOption {
+                  type = lib.types.bool;
+                  default = false;
+                };
+              };
+              default = { };
+            };
+
             options.zsh = lib.mkOption {
               type = lib.types.submodule {
                 freeformType = lib.types.attrsOf lib.types.raw;
@@ -70,6 +81,7 @@
     ++ lib.optional includeFzf ../../modules/home/shell/fzf.nix
     ++ lib.optional includeZoxide ../../modules/home/shell/zoxide.nix
     ++ lib.optional includePrompt ../../modules/home/prompt.nix
+    ++ lib.optional includeAtuin ../../modules/home/shell/atuin.nix
     ++ lib.optionals (viMode != null) [
       { martin.shell.viMode.enable = lib.mkForce viMode; }
     ]

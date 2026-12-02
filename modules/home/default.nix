@@ -8,6 +8,7 @@
     ./shell/zsh.nix
     ./shell/direnv.nix
     ./shell/fzf.nix
+    ./shell/atuin.nix
     ./shell/zoxide.nix
     ./ai-cli.nix
     ./pi.nix
@@ -36,6 +37,7 @@
     ./crush.nix
     ./amp.nix
     ./ssh.nix
+    ./secure-enclave-key.nix
     ./cursor.nix
     ./skill-router.nix
     ./iets.nix

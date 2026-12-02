@@ -1,6 +1,6 @@
 ---
 name: surge
-description: Operate and troubleshoot Surge via surge-cli, including command discovery, runtime diagnostics, state inspection (dump/watch/test), and environment mutation with set key-paths. Use when a task asks to control Surge behavior, inspect live status, adjust policy/runtime switches, or automate Surge operations from CLI.
+description: Operate, inspect, benchmark, and mutate macOS Surge runtime and policies through surge-cli.
 ---
 
 # Surge CLI Ops

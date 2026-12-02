@@ -5,6 +5,42 @@ CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null) |
 [ -z "$CMD" ] && exit 0
 deny() { printf '%s\n' "$1" >&2; exit 2; }
 
+# Claude Code sends hook_event_name and applies updatedInput. Antigravity's wrapper sends neither,
+# so there the same commands still deny. permissionDecision stays unset: permission rules check the rewrite.
+ORIGINAL_CMD=$CMD
+REWRITES=()
+if [ "$(printf '%s' "$INPUT" | jq -r '.hook_event_name // empty' 2>/dev/null)" = PreToolUse ] \
+   && [ -z "${TOOL_GUARD_OFF:-}" ] && [[ $CMD != *'<<'* ]]; then
+  if [[ $CMD =~ ^cd[[:space:]]+[^[:space:]\;\&\|]+[[:space:]]*(\&\&|\;) ]]; then
+    CMD="z${CMD#cd}"; REWRITES+=("cd DIR -> z DIR")
+  fi
+  sed_span='(^|[[:space:]|;&(])sed[[:space:]]+-n[[:space:]]+['"'"'"]?([0-9]+)(,([0-9]+))?p['"'"'"]?([[:space:]]|$)'
+  while [[ $CMD =~ $sed_span ]]; do
+    CMD=${CMD/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}bat -pp -r ${BASH_REMATCH[2]}:${BASH_REMATCH[4]:-${BASH_REMATCH[2]}}${BASH_REMATCH[5]}"}
+    REWRITES+=("sed -n 'A,Bp' -> bat -pp -r A:B")
+  done
+  cp_flags='(^|[;&|][[:space:]]*)cp([[:space:]]+-[rRpa]+)*[[:space:]]+([^-[:space:]])'
+  if [[ $CMD != */nix/store* ]]; then
+    while [[ $CMD =~ $cp_flags ]]; do
+      CMD=${CMD/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}fcp ${BASH_REMATCH[3]}"}
+      REWRITES+=("cp [-rRpa] -> fcp")
+    done
+  fi
+  tsc_check='(^|[;&|][[:space:]]*)((bunx|npx|pnpx|bun[[:space:]]+x)[[:space:]]+(--bun[[:space:]]+)?)?tsc(([[:space:]]+(--noEmit|-p[[:space:]]+[^-[:space:];&|][^[:space:];&|]*|--project[[:space:]]+[^-[:space:];&|][^[:space:];&|]*|--(no[A-Z]|strict|exactOptional)[A-Za-z]*))+)'
+  while [[ $CMD =~ $tsc_check ]] && [[ ${BASH_REMATCH[5]} == *--noEmit* ]]; do
+    tsc_args=$(printf '%s' "${BASH_REMATCH[5]//--noEmit/}" | tr -s '[:space:]' ' ')
+    CMD=${CMD/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}bun check --no-script${tsc_args}"}
+    REWRITES+=("tsc --noEmit -> bun check --no-script")
+  done
+  if [ "${SHELL##*/}" = zsh ]; then
+    while [[ $CMD =~ \$\{PIPESTATUS\[([0-9]+)\]\} ]]; do
+      CMD=${CMD/"${BASH_REMATCH[0]}"/"\${pipestatus[$((BASH_REMATCH[1] + 1))]}"}
+      REWRITES+=("\${PIPESTATUS[N]} -> \${pipestatus[N+1]}")
+    done
+    [[ $CMD == *'${PIPESTATUS[@]}'* ]] && { CMD=${CMD//'${PIPESTATUS[@]}'/'${pipestatus[@]}'}; REWRITES+=("PIPESTATUS -> pipestatus"); }
+  fi
+fi
+
 CMD_WITHOUT_HEREDOCS=$(printf '%s\n' "$CMD" | awk '
   in_heredoc { line=$0; sub(/^\t+/, "", line); if (line == term) in_heredoc=0; next }
   match($0, /<<-?[[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) {
@@ -67,11 +103,36 @@ heredoc_writes_file() {
   printf '%s' "$CMD" | grep -Eq '<<' \
     && command_segments blank-quoted | grep -E '^(cat|tee)([[:space:]]|$)' | grep -E '<<' \
        | sed -E 's#[0-9]*>>?[[:space:]]*/dev/null##g' \
-       | grep -Eq '(>>?[[:space:]]*[^&[:space:]>]|^tee[[:space:]]+(-a[[:space:]]+)?[^-[:space:]<])'
+       | grep -Eq '(>>?[[:space:]]*[^&[:space:]>]|^tee[[:space:]]+(-a[[:space:]]+)?[^-[:space:]<])' \
+    && ! command_segments | grep -E '^(cat|tee)([[:space:]]|$)' | grep -E '<<' | write_targets | writes_only_scratch
 }
 
 echo_writes_file() {
-  command_segments blank-quoted | grep -Eq '(^|[&[:space:]])(echo|printf)[[:space:]][^&]*>>?[[:space:]]*([^&[:space:]>/]|/(Users|home|private|tmp|var|opt|etc)/)'
+  command_segments blank-quoted | grep -Eq '(^|[&[:space:]])(echo|printf)[[:space:]][^&]*>>?[[:space:]]*([^&[:space:]>/]|/(Users|home|private|tmp|var|opt|etc)/)' \
+    && ! command_segments | grep -E '(^|[&[:space:]])(echo|printf)[[:space:]]' | write_targets | writes_only_scratch
+}
+
+write_targets() {
+  sed -E 's#[0-9]*>>?[[:space:]]*/dev/null##g' \
+    | grep -oE '>>?[[:space:]]*[^&[:space:]>;|]+|^tee[[:space:]]+(-a[[:space:]]+)?[^-[:space:]<]+' \
+    | sed -E 's/^(>>?|tee([[:space:]]+-a)?)[[:space:]]*//'
+}
+
+# Session scratchpads are throwaway, so a shell write there needs no Edit-tool review.
+writes_only_scratch() {
+  local target found=0
+  while IFS= read -r target; do
+    target=${target#[\"\']}; target=${target%[\"\']}
+    if [[ $target =~ ^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?(/.*)?$ ]]; then
+      local rest=${BASH_REMATCH[2]}
+      [[ $CMD =~ (^|[[:space:]\;\&])${BASH_REMATCH[1]}=([^[:space:]\;\&]+) ]] || return 1
+      target=${BASH_REMATCH[2]#[\"\']}; target=${target%[\"\']}$rest
+    fi
+    [[ $target == *..* ]] && return 1
+    [[ $target =~ ^(/private)?/tmp/claude-[0-9]+/|/scratchpad(/|$) ]] || return 1
+    found=1
+  done
+  [ "$found" = 1 ]
 }
 
 # The bypass-mode system prompt steers toward heredocs, sed -i, and inline python for file changes.
@@ -114,6 +175,21 @@ in_jj_workspace() {
   return 1
 }
 
+sed_reads_stdin() {
+  local words word skip=0 operands=0 explicit=0
+  read -r -a words <<<"$(printf '%s' "$1" | sed -E "s/'[^']*'/Q/g; s/\"[^\"]*\"/Q/g")"
+  for word in "${words[@]:1}"; do
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    case $word in
+      -e|-f) explicit=1; skip=1 ;;
+      --expression=*|--file=*) explicit=1 ;;
+      -*|*'>'*|*'<'*) ;;
+      *) operands=$((operands + 1)) ;;
+    esac
+  done
+  [ "$operands" -le $((1 - explicit)) ]
+}
+
 read_too_long() {
   local seg=$1 rest arg f n args
   rest=${CMD_WITHOUT_HEREDOCS#*"$seg"}; rest=${rest#"${rest%%[![:space:]]*}"}
@@ -146,7 +222,9 @@ while IFS= read -r seg; do
   esac
   case "$seg" in
     sed|sed[[:space:]]*)
-      [ -z "${TOOL_GUARD_OFF:-}" ] && deny "shell-guard: sed is denied. A span: 'bat -pp --line-range A:B FILE'. A span of command output: 'CMD | bat -pp --line-range A:B'. A stream rewrite: 'rg -o PAT -r REPL' or awk. A file change: the Edit tool." ;;
+      [ -z "${TOOL_GUARD_OFF:-}" ] && ! sed_reads_stdin "$seg" && deny "shell-guard: sed on a file is denied. A span: 'bat -pp -r A:B FILE'. A file change: the Edit tool. sed in a pipe ('CMD | sed s/A/B/') is allowed." ;;
+    sd|sd[[:space:]]*)
+      [ -z "${TOOL_GUARD_OFF:-}" ] && deny "shell-guard: sd is not installed. A file change: the Edit tool, replace_all: true for every occurrence. A stream rewrite: 'CMD | sed s/A/B/'. A rule across files: 'sg -p PAT -r REPL --lang X DIR' then -U." ;;
     find|find[[:space:]]*)
       [ -z "${TOOL_GUARD_OFF:-}" ] && deny "shell-guard: find is denied. Use 'fd PATTERN [DIR]' (-e EXT, -t f|d, -H for hidden, -i for -iname, -d N for -maxdepth, -E GLOB for -not -path)." ;;
     awk[[:space:]]-i*)
@@ -236,7 +314,13 @@ EOF
 # The Bash tool runs $SHELL. zsh spells it pipestatus and counts from 1, so ${PIPESTATUS[0]} expands
 # to nothing and a failed build reads as an empty status.
 if [ -z "${TOOL_GUARD_OFF:-}" ] && [ "${SHELL##*/}" = zsh ] \
-   && printf '%s' "$CMD_WITHOUT_HEREDOCS" | sed -E "s/'[^']*'//g" | grep -q 'PIPESTATUS'; then
+   && printf '%s' "$CMD_WITHOUT_HEREDOCS" | sed -E "s/'[^']*'//g" | grep -Eq '\$\{?PIPESTATUS'; then
   deny "shell-guard: the Bash tool runs zsh, where PIPESTATUS is unset. Use \${pipestatus[1]} for the first command's status (zsh counts from 1), or drop the pipe and read \$?."
+fi
+if [ "$CMD" != "$ORIGINAL_CMD" ]; then
+  printf '%s' "$INPUT" | jq -c --arg c "$CMD" --arg why "$(IFS=';'; printf '%s' "${REWRITES[*]}")" '{hookSpecificOutput: {
+    hookEventName: "PreToolUse",
+    updatedInput: (.tool_input + {command: $c}),
+    additionalContext: "shell-guard rewrote this command (\($why | split(";") | unique | join(", "))) and ran: \($c)"}}'
 fi
 exit 0

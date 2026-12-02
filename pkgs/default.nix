@@ -57,6 +57,8 @@ final: _prev:
 
     agent-trace = final.callPackage ./agent-trace.nix { };
     bun-canary-bin = final.callPackage ./bun-canary-bin.nix { };
+    atuin-bin = final.callPackage ./atuin-bin.nix { };
+    atuin-port-hook = final.callPackage ./atuin-port-hook.nix { atuin = final.martin.atuin-bin; };
     calldiff = final.callPackage ./calldiff.nix { };
     doc-lock = final.callPackage ./doc-lock.nix { };
     doc-lock-extension = final.replaceVars ../modules/home/doc-lock/agent-extension.ts {

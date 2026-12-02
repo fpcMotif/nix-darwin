@@ -60,7 +60,7 @@ helpers.testSuite "skill-hygiene" (
       "prompt-coach must reach every harness, Claude Code included")
     (helpers.assertTest "skill-hygiene-ste80-targets"
       (builtins.elem "ste80" personalPlacement.outside-claude)
-      "ste80 needs its .agents copy, which the non-Claude guides load by path. It needs no Claude copy, because Claude's guide omits the Plain English section that loads it.")
+      "ste80 stays in outside-claude as an opt-in skill for non-Claude hosts.")
 
     # 3. claude.nix derives localSkillIds from readDir, so this checks that a
     #    new modules/home/skills/<id> directory is added deliberately.

@@ -1,6 +1,6 @@
 ---
 name: improve-animations
-description: "Survey a codebase's motion code and produce a prioritized audit plus self-contained implementation plans for other agents. Read-only on source. Use when asked to improve the animations, audit the motion, or make a roadmap of animation fixes rather than review one diff."
+description: "Audit existing codebase motion read-only and produce a prioritized roadmap of animation fixes."
 ---
 
 # Improving Animations

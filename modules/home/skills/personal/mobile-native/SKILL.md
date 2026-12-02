@@ -1,6 +1,6 @@
 ---
 name: mobile-native
-description: "Make a web app feel native on a phone with CSS and meta-tag fixes for sticky hover, tap highlight, the 100vh bug, input zoom, laggy taps, pull-to-refresh, notch insets, and status bars. Use when building or reviewing mobile web, a PWA, bottom sheet, carousel, or touch interaction. For motion use animate; for React Native use animate-expo."
+description: "Make mobile web and PWAs feel native across sticky hover, viewport units, input zoom, taps, and safe-area insets."
 ---
 
 # Feeling Native On Mobile

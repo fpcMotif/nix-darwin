@@ -21,4 +21,4 @@ Search with FFF, CodeDB, and Vesalius first: one call returns a ranked, bounded 
 
 ## Shell
 
-- **Shell guard**: A hook denies `cd`, `cp`, `sed`, `find`, `python`, `pip`, and `echo` or `printf` into a file. Run a command elsewhere with `z DIR && CMD` or the tool's own directory flag, such as `git -C DIR`. Copy with `fcp SRC DST`. Find files with `fd`. Run Python with `uv run`. Rewrite a stream with `rg -o PAT -r REPL` or awk. Read a span with `bat -pp --line-range A:B FILE`. Change files with the edit tool.
+- **Shell guard**: A hook denies `cd`, `cp`, `sed` on a file, `find`, `python`, `pip`, and `echo` or `printf` into a file outside the session scratchpad. Run a command elsewhere with `z DIR && CMD` or the tool's own directory flag, such as `git -C DIR`. Copy with `fcp SRC DST`. Find files with `fd`. Run Python with `uv run`. Rewrite a stream with `CMD | sed s/A/B/`. Read a span with `bat -pp --line-range A:B FILE`. Change files with the edit tool.
