@@ -147,4 +147,15 @@ test("plugin pack toggles enabledPlugins in repo .claude/settings.local.json and
     enabledPlugins?: Record<string, boolean>;
   };
   expect(disabledObj.enabledPlugins?.["stately@stately"]).toBeUndefined();
+
+  const convexAgentsDir = join(fx.home, ".local", "share", "skill-packs", "convex", "agents", "design");
+  await mkdir(convexAgentsDir, { recursive: true });
+  await writeFile(join(convexAgentsDir, "SKILL.md"), "---\nname: design\ndescription: Convex\n---\n");
+  await mkdir(join(fx.repo, ".claude"), { recursive: true });
+  await writeFile(
+    join(fx.repo, ".claude", "settings.json"),
+    JSON.stringify({ enabledPlugins: { "convex@convex": true } }),
+  );
+  const packsWithProjectPlugin = await listPacks(fx.repo, fx.ctx);
+  expect(packsWithProjectPlugin.find((p) => p.name === "convex")?.active).toBe(true);
 });
