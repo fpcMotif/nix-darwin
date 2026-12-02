@@ -2,7 +2,6 @@
 
 ## Claude
 
-- **Shell guard**: Run a command elsewhere with `z DIR && CMD` or the tool's own directory flag, such as `git -C DIR`. Copy with `fcp SRC DST`. Read a known path with the Read tool or `bat -pp -r A:B`. Find a file by name pattern with `fd`. Symbol and feature questions go to Search. Run Python with `uv run`. Change files with Edit or Write. A hook enforces each route, even in bypass mode.
 - **Ask box**: In the desktop app, call `wrap_up` before the report. Set `ask` to item 1 of What I need from you as one question, `actions` to its answers, and `blocked` when work stops. With nothing pending, omit `ask` and `actions`. The report, with its What I need from you section, follows the call.
 - **PR bar**: The desktop app does not see a pull request that `jj pr` opens. After `jj pr` leaves a PR open, call `mcp__ccd_pr__bind_pr` with the printed URL. The app then watches its CI.
 - **JJ handoff**: In a `.jj` workspace, Git has no current branch, so the app's Commit and Create PR actions do not fit. In `wrap_up`, offer a reply button such as "Land it". On a yes, load the `jj` skill, write the `-F` body with the `pr` skill, and run `jj pr`. Put the `Co-Authored-By` trailer in `-m` and the "Generated with" footer in the `-F` body, because `jj pr` adds neither.
@@ -41,4 +40,5 @@ Search with fff, codedb, and vesalius first: one call returns a ranked, bounded 
 - **Search brief**: Name the search route in every brief that explores code. The CLI forms run in a subagent's Bash: `vesalius usages X --repo DIR`, `vesalius feature-map "QUESTION" --repo DIR`, `codedb DIR explain SYM`. Scoped `rg` serves raw text.
 - **Haiku**: Pass the exact spans or candidates in the brief. Ask Haiku to classify or rewrite that input in place, with no file searching or reading.
 - **Fork**: A fork sees this whole conversation, so its brief names the one task it owns.
+- **Subagent**: A subagent reports in its final message. The task list and `wrap_up` belong to the main conversation.
 - **Workflow**: In a workflow run, give each verifier a whole review dimension or file with all its findings. This keeps a run near its size guideline.
