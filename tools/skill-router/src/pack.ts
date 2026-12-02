@@ -117,6 +117,31 @@ async function toggleLocalPlugin(
   await writeFile(settingsPath, `${JSON.stringify(rootObj, null, 2)}\n`);
 }
 
+async function isRepoPluginEnabled(
+  repoRoot: string,
+  runtime: RouterRuntime,
+  pluginKey: string,
+): Promise<boolean> {
+  const [localRaw, projectRaw] = await Promise.all([
+    runtime.readText(join(repoRoot, ".claude", "settings.local.json")),
+    runtime.readText(join(repoRoot, ".claude", "settings.json")),
+  ]);
+  for (const raw of [localRaw, projectRaw]) {
+    if (raw === null) continue;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        isRecord(parsed) &&
+        isRecord(parsed.enabledPlugins) &&
+        parsed.enabledPlugins[pluginKey] === true
+      ) {
+        return true;
+      }
+    } catch {}
+  }
+  return false;
+}
+
 export async function listPacks(cwd: string, ctx?: RouterContext): Promise<PackSummary[]> {
   const resolved = ctx ?? (await resolveContext());
   const root = packsRoot(resolved.runtime.env);
@@ -144,6 +169,10 @@ export async function listPacks(cwd: string, ctx?: RouterContext): Promise<PackS
         } catch {}
       }
       if (active) break;
+    }
+    const pluginKey = PLUGIN_PACKS[name];
+    if (!active && pluginKey) {
+      active = await isRepoPluginEnabled(repoRoot, resolved.runtime, pluginKey);
     }
 
     summaries.push({ name, skills: skillIds, active });

@@ -58,6 +58,14 @@ let
     removedSkillIds harnessProvidedSkillIds
     coworkSyncedSkills;
   excludedSkillIds = disabledMattpocockSkills ++ leanExcludedMattpocockSkills;
+  uninstalledClaudePlugins = [
+    "claude-md-management@claude-plugins-official"
+    "code-review@claude-plugins-official"
+    "skill-creator@claude-plugins-official"
+    "gopls-lsp@claude-plugins-official"
+    "rust-analyzer-lsp@claude-plugins-official"
+    "expert-lsp@elixir-expert"
+  ];
   # Park here (off but installed) to keep a plugin's cache and config.
   # Code Mode refuses to start while a user mod hooks tool calls, as these two
   # and the jev-traits mod do. jev-traits stays deployed but out of PLUGIN_DIRS.
@@ -65,17 +73,11 @@ let
     "typescript-lsp@claude-plugins-official"
     "flightdeck@claude-flightdeck"
     "review-watch@claude-code-mods"
-    "claude-md-management@claude-plugins-official"
-    "code-review@claude-plugins-official"
-    "skill-creator@claude-plugins-official"
     "context7@claude-plugins-official"
     "code-simplifier@claude-plugins-official"
-    "gopls-lsp@claude-plugins-official"
-    "rust-analyzer-lsp@claude-plugins-official"
-    "expert-lsp@elixir-expert"
     "interfaces@interfaces"
     "stately@stately"
-    "convex@convex"
+    convexPluginId
   ] ++ lib.optionals (!coworkSyncedSkills.enable) [
     "cowork-plugin-management@synced"
     "cowork-plugin-management@knowledge-work-plugins"
@@ -303,23 +305,6 @@ let
   # claudePrunePluginSkills unlists them every switch and a deny rule refuses
   # them after a plugin update, before the next switch.
   idleClaudePluginSkills = {
-    ${pluginCacheDir convexPluginId} = [
-      "add"
-      "agent"
-      "billing"
-      "convex-authz"
-      "crons"
-      "domains"
-      "env"
-      "improve-convex-plugin"
-      "labs-quickstart"
-      "migrate"
-      "quickstart"
-      "seed"
-      "suggest"
-      "test"
-      "workflow"
-    ];
     "claude-community/html-plan" = [ "html-plan" ];
     ${pluginCacheDir pstackPluginId} = [ "teach" "poteto-help" ];
     "stately/stately" = [
@@ -437,14 +422,9 @@ let
     };
     enabledPlugins = {
       "swift-lsp@claude-plugins-official" = true;
-      "rust-analyzer-lsp@claude-plugins-official" = false;
-      "gopls-lsp@claude-plugins-official" = false;
       "code-simplifier@claude-plugins-official" = false;
-      "code-review@claude-plugins-official" = false;
       "typescript-lsp@claude-plugins-official" = false;
       "context7@claude-plugins-official" = false;
-      "skill-creator@claude-plugins-official" = false;
-      "claude-md-management@claude-plugins-official" = false;
       "interfaces@interfaces" = false;
       "stately@stately" = false;
       "convex@convex" = false;
@@ -631,6 +611,42 @@ in
         done
       done
     '') idleClaudePluginSkills)}
+    installed_json="${homeDir}/.claude/plugins/installed_plugins.json"
+    for pid in ${lib.escapeShellArgs uninstalledClaudePlugins}; do
+      if [ -f "$installed_json" ] && ${pkgs.jq}/bin/jq -e --arg p "$pid" '.plugins[$p] != null' "$installed_json" >/dev/null 2>&1; then
+        if [ -n "''${DRY_RUN:-}" ]; then
+          echo "claude-prune-plugin-skills: would uninstall $pid" >&2
+        elif [ -x "${pkgs.claude-code}/bin/claude" ]; then
+          "${pkgs.claude-code}/bin/claude" plugin uninstall -s user "$pid" >/dev/null 2>&1 || true
+        fi
+      fi
+    done
+    ${lib.concatStrings (map (pid: ''
+      if [ -d "${homeDir}/.claude/plugins/cache/${pluginCacheDir pid}" ]; then
+        if [ -n "''${DRY_RUN:-}" ]; then
+          echo "claude-prune-plugin-skills: would remove cache for ${pid}" >&2
+        else
+          rm -rf -- "${homeDir}/.claude/plugins/cache/${pluginCacheDir pid}"
+        fi
+      fi
+    '') uninstalledClaudePlugins)}
+    for version in "${homeDir}/.claude/plugins/cache/${pluginCacheDir convexPluginId}"/*; do
+      [ -d "$version/skills-disabled" ] || continue
+      for sdir in "$version/skills-disabled"/*; do
+        [ -d "$sdir" ] || continue
+        sname=$(basename "$sdir")
+        if [ -n "''${DRY_RUN:-}" ]; then
+          echo "claude-prune-plugin-skills: would restore $sdir to $version/skills/$sname" >&2
+        else
+          mkdir -p "$version/skills"
+          rm -rf -- "$version/skills/$sname"
+          mv -- "$sdir" "$version/skills/$sname"
+        fi
+      done
+      if [ -z "''${DRY_RUN:-}" ]; then
+        rmdir "$version/skills-disabled" 2>/dev/null || true
+      fi
+    done
     for setup_md in "${homeDir}/.claude/plugins/cache/${pluginCacheDir pstackPluginId}"/*/skills/setup-pstack/SKILL.md; do
       [ -f "$setup_md" ] || continue
       ${pkgs.gnugrep}/bin/grep -q '^disable-model-invocation: true' "$setup_md" && continue

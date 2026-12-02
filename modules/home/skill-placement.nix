@@ -17,7 +17,6 @@ let
     pack-motion-agents = ".local/share/skill-packs/motion/agents";
     pack-mobile-claude = ".local/share/skill-packs/mobile/claude";
     pack-mobile-agents = ".local/share/skill-packs/mobile/agents";
-    pack-convex-claude = ".local/share/skill-packs/convex/claude";
     pack-convex-agents = ".local/share/skill-packs/convex/agents";
   };
 
@@ -32,7 +31,7 @@ let
     pack-design = [ "pack-design-claude" "pack-design-agents" ];
     pack-motion = [ "pack-motion-claude" "pack-motion-agents" ];
     pack-mobile = [ "pack-mobile-claude" "pack-mobile-agents" ];
-    pack-convex = [ "pack-convex-claude" "pack-convex-agents" ];
+    pack-convex = [ "pack-convex-agents" ];
   };
 
   hostsOf = id: audience:
