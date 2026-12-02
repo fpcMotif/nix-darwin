@@ -63,6 +63,20 @@ in
       };
     };
 
+    crushHooks = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.listOf (lib.types.attrsOf lib.types.anything));
+      default = { };
+      internal = true;
+      description = "Crush hooks by event, written to the hooks key of crush.json.";
+    };
+
+    antigravityHookGroups = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything;
+      default = { };
+      internal = true;
+      description = "Named hook groups merged into ~/.gemini/config/hooks.json.";
+    };
+
     codexRequirements = lib.mkOption {
       type = lib.types.lines;
       default = "";

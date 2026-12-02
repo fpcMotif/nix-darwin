@@ -11,7 +11,7 @@ Write 80% of the way to ASD-STE100 Simplified Technical English. You know the sp
 
 1. Pick the register. A file path or a document to rewrite is a **document**. A question or a topic is a **reply**.
 2. Write the text to the rules below.
-3. For a document, write the result to its file. Then run `bun <this skill's folder>/scripts/ste-check.ts FILE`. Fix each finding, or keep it when the rule's exception applies. Run the check again. Stop when each remaining finding is a kept exception.
+3. For a repo-committed document or an explicit STE check, write the result to its file, then run `bun <this skill's folder>/scripts/ste-check.ts FILE`. Fix each finding, or keep it when the rule's exception applies, and run the check again until only kept exceptions remain. Skip `ste-check.ts` for ephemeral task artifacts unless the user asks for it.
 4. For a reply, read your draft once against the rules before you send it.
 
 ## Rules

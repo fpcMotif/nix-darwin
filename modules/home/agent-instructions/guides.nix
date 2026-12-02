@@ -5,11 +5,11 @@ let
     (map (path: lib.removeSuffix "\n" (builtins.readFile path)) parts) + "\n";
   shared = {
     workingContract = ./shared/working-contract.md;
+    planning = ./shared/planning.md;
     development = ./shared/development.md;
     filesystemLookups = ./shared/filesystem-lookups.md;
     qualityAndStyle = ./shared/quality-and-style.md;
     humanDocuments = ./shared/human-documents.md;
-    plainEnglish = ./shared/plain-english.md;
     searchRules = ./shared/search-rules.md;
   };
   guidesSection = name: { developmentTarget, humanDocumentsTarget }:
@@ -51,8 +51,8 @@ let
     , developmentTarget
     , developmentAdapter ? null
     , humanDocumentsTarget ? null
-    , plainEnglish ? true
     , extras ? { }
+    , planning ? false
     }:
     let
       extraGuides = lib.mapAttrsToList
@@ -64,8 +64,9 @@ let
             (guidesSection name { inherit developmentTarget humanDocumentsTarget; })
             shared.searchRules
             shared.workingContract
+          ] ++ lib.optional planning shared.planning ++ [
             shared.qualityAndStyle
-          ] ++ lib.optional plainEnglish shared.plainEnglish ++ startupSections);
+          ] ++ startupSections);
           development = mkGuide "${name}-development.md" developmentTarget developmentAdapter
             ([ shared.development shared.filesystemLookups ] ++ developmentSections);
           languages = lib.genAttrs languageNames (languageGuide (builtins.dirOf developmentTarget));
@@ -117,7 +118,6 @@ let
       developmentTarget = ".claude/guidance/development.md";
       developmentAdapter = ../claude/development.md;
       humanDocumentsTarget = ".claude/guidance/human-documents.md";
-      plainEnglish = false;
       extras = {
         ".claude/search-routing.md" = ../claude/search-routing.md;
         ".claude/references/search-routing-examples.md" = ../claude/references/search-routing-examples.md;
@@ -128,12 +128,16 @@ let
     # the general host's guidance, so only the startup file is new.
     antigravity =
       let
-        startup = hosts.general.startup // { target = ".gemini/config/AGENTS.md"; };
+        host = mkHost {
+          name = "antigravity";
+          startupTarget = ".gemini/config/AGENTS.md";
+          startupAdapter = ./AGENTS.md;
+          developmentTarget = ".config/agent-guidance/development.md";
+          humanDocumentsTarget = ".config/agent-guidance/human-documents.md";
+          planning = true;
+        };
       in
-      hosts.general // {
-        inherit startup;
-        guides = [ startup ];
-      };
+      host // { guides = [ host.startup ]; };
   };
   targets = lib.concatLists (lib.mapAttrsToList
     (_: host: map (guide: guide.target) host.guides)

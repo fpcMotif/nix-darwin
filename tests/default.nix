@@ -243,6 +243,11 @@ lib.fix (checks: {
         ++ map (drv: "${drv}/SKILL.md") (builtins.attrValues pstack.pstackDrvs);
     };
   unit-ai-model-routing = callTest ./unit/ai-model-routing-test.nix { };
+  unit-atuin-port-hook = shellTest "unit-atuin-port-hook" {
+    script = ./unit/atuin-port-hook-test.sh;
+    inputs = [ pkgs.martin.atuin-bin pkgs.coreutils pkgs.findutils ];
+    args = [ (lib.getExe pkgs.martin.atuin-port-hook) ];
+  };
 
   # Load the rendered zshrc in a sandboxed zsh to verify keymap tables across
   # default, null-dirjump, and disabled search scenarios.
@@ -253,7 +258,7 @@ lib.fix (checks: {
         pkgs.writeText "unit-zsh-vi-mode-initContent-${name}"
           (zshEval overrides).programs.zsh.initContent;
       run = scenario: initFile: ''
-        SCENARIO=${scenario} bash ${./unit/zsh-vi-mode-test.sh} ${initFile} ${pkgs.fzf}
+        SCENARIO=${scenario} bash ${./unit/zsh-vi-mode-test.sh} ${initFile} ${pkgs.fzf} ${pkgs.martin.atuin-bin}
       '';
     in
     pkgs.runCommand "unit-zsh-vi-mode"

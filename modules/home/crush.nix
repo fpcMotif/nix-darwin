@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ config, lib, ... }:
 
 let
   routing = import ../shared/agent-model-routing.nix { inherit lib; };
@@ -24,7 +24,7 @@ let
     max_tokens = 32000;
   };
 
-  config = {
+  crushConfig = {
     "$schema" = "https://charm.land/crush.json";
 
     providers.chatgpt-sub = {
@@ -46,8 +46,10 @@ let
       disable_default_providers = true;
       disable_provider_auto_update = true;
     };
+  } // lib.optionalAttrs (config.martin.agentSurface.crushHooks != { }) {
+    hooks = config.martin.agentSurface.crushHooks;
   };
 in
 {
-  xdg.configFile."crush/crush.json".text = builtins.toJSON config;
+  xdg.configFile."crush/crush.json".text = builtins.toJSON crushConfig;
 }
