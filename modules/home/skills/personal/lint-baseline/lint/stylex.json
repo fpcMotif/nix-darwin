@@ -1,0 +1,40 @@
+{
+  // StyleX styling layer. @stylexjs/eslint-plugin owns style values; outtrue
+  // owns design-system structure. outtrue's class-string rules are left out:
+  // they read className text, and stylex.create({...}) is not one.
+  // `settings` must sit in the project's root config: oxlint drops it from an
+  // extended file, and outtrue then reports that no primitives folder is set.
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  "jsPlugins": [
+    { "name": "stylex", "specifier": "@stylexjs/eslint-plugin" },
+    { "name": "design-system", "specifier": "outtrue" }
+  ],
+  "rules": {
+    "stylex/valid-styles": "error",
+    "stylex/sort-keys": "error",
+    "stylex/valid-shorthands": "error",
+    "stylex/enforce-extension": "error",
+    "stylex/no-unused": "error",
+    "stylex/no-conflicting-props": "error",
+    "stylex/no-legacy-contextual-styles": "error",
+    "stylex/no-lookahead-selectors": "error",
+    "stylex/no-nonstandard-styles": "error",
+
+    "design-system/one-way-imports": "error",
+    "design-system/no-rebuilt-primitives": "error",
+    "design-system/no-duplicate-primitives": "error",
+    "design-system/wrapped-libraries": "error",
+    "design-system/closed-variants": "error",
+    "design-system/no-boolean-variants": "error",
+    "design-system/primitive-naming": "error",
+    "design-system/icon-button-label": "error",
+    // A JSX style object bypasses the compiler. Styles go in stylex.create.
+    "design-system/no-inline-style": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/components/ui/**"],
+      "rules": { "typescript/prefer-readonly-parameter-types": "off" }
+    }
+  ]
+}

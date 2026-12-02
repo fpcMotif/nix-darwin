@@ -1,6 +1,6 @@
 ---
 name: break-ui
-description: "Stress-test a UI with worst-case data (long names, missing fields, huge counts, zero items, non-Latin text, emoji), render it behind a Demo data / Worst case toggle, and report each break with its fix. Use to break, stress-test, or find edge cases in a component or screen."
+description: "Stress-test UI components with worst-case data behind a toggle and report each layout break with its fix."
 ---
 
 # Breaking UI

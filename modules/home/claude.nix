@@ -54,8 +54,8 @@ let
   '';
 
   inherit (import ./claude/skill-curation.nix)
-    disabledMattpocockSkills leanExcludedMattpocockSkills
-    removedSkillIds harnessProvidedSkillIds convexPluginProvidedSkillIds interfacesSkillNames
+    mattpocockBuckets disabledMattpocockSkills leanExcludedMattpocockSkills
+    removedSkillIds harnessProvidedSkillIds
     coworkSyncedSkills;
   excludedSkillIds = disabledMattpocockSkills ++ leanExcludedMattpocockSkills;
   # Park here (off but installed) to keep a plugin's cache and config.
@@ -65,7 +65,22 @@ let
     "typescript-lsp@claude-plugins-official"
     "flightdeck@claude-flightdeck"
     "review-watch@claude-code-mods"
-  ] ++ lib.optional (!coworkSyncedSkills.enable) "cowork-plugin-management@synced";
+    "claude-md-management@claude-plugins-official"
+    "code-review@claude-plugins-official"
+    "skill-creator@claude-plugins-official"
+    "context7@claude-plugins-official"
+    "code-simplifier@claude-plugins-official"
+    "gopls-lsp@claude-plugins-official"
+    "rust-analyzer-lsp@claude-plugins-official"
+    "expert-lsp@elixir-expert"
+    "interfaces@interfaces"
+    "stately@stately"
+    "convex@convex"
+  ] ++ lib.optionals (!coworkSyncedSkills.enable) [
+    "cowork-plugin-management@synced"
+    "cowork-plugin-management@knowledge-work-plugins"
+    "figma@knowledge-work-plugins"
+  ];
   # This module edits these plugins' caches, so it also owns their flag and
   # marketplace. Authors' marketplaces track upstream; claude-plugins-official
   # lags. Change one here, not via /plugin, or every skill lists twice.
@@ -74,7 +89,6 @@ let
   pstackPluginId = "pstack@cursor-plugins";
   claudeManagedPlugins = {
     ${mattpocockPluginId} = true;
-    ${convexPluginId} = true;
     ${pstackPluginId} = true;
   };
   claudeManagedMarketplaces = {
@@ -96,7 +110,7 @@ let
 
   # `sparsePaths` is a per-repo monorepo setting, so it stays out of here.
   claudeWorktreeSettings = {
-    symlinkDirectories = [ "node_modules" ".cache" ];
+    symlinkDirectories = [ "node_modules" ".cache" ".claude/skills" ".agents/skills" ];
   };
 
   # === auto-compact windows ===
@@ -277,8 +291,7 @@ let
   # other agents keep the bundle. verify-agent-skills.sh checks the plugin has each.
   pluginProvidedSkillIds = config.martin.agentSurface.bundleSkills.pluginProvidedIds;
   pstackPluginSkillIds = builtins.attrNames pstackDrvs;
-  claudeHiddenSkillIds = pluginProvidedSkillIds ++ pstackPluginSkillIds ++ harnessProvidedSkillIds
-    ++ convexPluginProvidedSkillIds ++ interfacesSkillNames;
+  claudeHiddenSkillIds = pluginProvidedSkillIds ++ pstackPluginSkillIds ++ harnessProvidedSkillIds;
   claudeOffSkillIds = config.martin.agentSurface.skillPlacement.offIds.claude;
 
   # Plugin skills to block outright. skillOverrides ignores plugin skills, so
@@ -303,13 +316,40 @@ let
       "workflow"
     ];
     "claude-community/html-plan" = [ "html-plan" ];
-    ${pluginCacheDir pstackPluginId} = [ "teach" ];
+    ${pluginCacheDir pstackPluginId} = [ "teach" "poteto-help" ];
+    "stately/stately" = [
+      "model-based-testing"
+      "readme"
+      "state-management"
+      "xstate-v5"
+      "xstate-v6"
+    ];
   };
-  deniedPluginSkills = map (id: "Skill(mattpocock-skills:${id})") disabledMattpocockSkills
+  deniedPluginSkills = map (id: "Skill(mattpocock-skills:${id})") excludedSkillIds
     ++ lib.concatLists (lib.mapAttrsToList
     (dir: ids: map (id: "Skill(${baseNameOf dir}:${id})") ids)
     idleClaudePluginSkills);
   deniedPluginMcpServers = [ "mcp__plugin_marketing_figma" ];
+
+  betterGithubSkillText = lib.replaceStrings
+    [
+      ''description: "GitHub work via gh CLI: PRs, review conversations, CI failures, repo state, rate limits. Use when inspecting a PR, reading a review (bodies, comments, inline threads), debugging CI (finding which run failed, why a check or Actions run is red, reading job logs), waiting on or babysitting a PR (CI, reviews, conflicts), or composing non-trivial gh commands. Scripts cover what raw gh can't do (thread resolution state) or reliably fumbles (PR snapshots, CI log drilldown); use raw gh directly for everything else."''
+    ]
+    [
+      ''description: "GitHub PR snapshots, review threads, CI failure drilldown, and rate-limit-safe PR watching via gh CLI."''
+    ]
+    (builtins.readFile (inputs.better-github-skill + "/SKILL.md"));
+  betterGithubDrv = pkgs.runCommandLocal "better-github-skill-slim" { } ''
+    mkdir -p "$out"
+    for f in ${inputs.better-github-skill}/*; do
+      fname="$(basename "$f")"
+      if [ "$fname" != "SKILL.md" ]; then
+        ln -s "$f" "$out/$fname"
+      fi
+    done
+    cp ${pkgs.writeText "SKILL.md" betterGithubSkillText} "$out/SKILL.md"
+    chmod 0444 "$out/SKILL.md"
+  '';
 
   pstack = import ./claude/pstack.nix {
     inherit lib pkgs inputs;
@@ -350,7 +390,8 @@ let
     CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING = "1";
     ENABLE_PROMPT_CACHING_1H = "1";
     CLAUDE_CODE_MAX_OUTPUT_TOKENS = "64000";
-    CLAUDE_CODE_SUBAGENT_MODEL = "opus";
+    CLAUDE_CODE_SUBAGENT_MODEL = "sonnet";
+    ENABLE_CLAUDEAI_MCP_SERVERS = "false";
     # Below ~300 lines, a denied read costs more than reading the file.
     RIPGREP_CONFIG_PATH = "${homeDir}/.config/ripgrep/agent-config";
     READ_GUARD_MAX_LINES = "300";
@@ -391,16 +432,17 @@ let
     };
     enabledPlugins = {
       "swift-lsp@claude-plugins-official" = true;
-      "rust-analyzer-lsp@claude-plugins-official" = true;
-      "gopls-lsp@claude-plugins-official" = true;
-      "code-simplifier@claude-plugins-official" = true;
-      "code-review@claude-plugins-official" = true;
-      "expert-lsp@elixir-expert" = true;
+      "rust-analyzer-lsp@claude-plugins-official" = false;
+      "gopls-lsp@claude-plugins-official" = false;
+      "code-simplifier@claude-plugins-official" = false;
+      "code-review@claude-plugins-official" = false;
       "typescript-lsp@claude-plugins-official" = false;
-      "context7@claude-plugins-official" = true;
-      "skill-creator@claude-plugins-official" = true;
-      "claude-md-management@claude-plugins-official" = true;
-      "interfaces@interfaces" = true;
+      "context7@claude-plugins-official" = false;
+      "skill-creator@claude-plugins-official" = false;
+      "claude-md-management@claude-plugins-official" = false;
+      "interfaces@interfaces" = false;
+      "stately@stately" = false;
+      "convex@convex" = false;
     } // claudeManagedPlugins;
     extraKnownMarketplaces = {
       "interfaces" = {
@@ -461,7 +503,8 @@ in
   # churn so macOS TCC and editor integrations don't re-prompt every switch.
   martin.agentSurface.skills =
     lib.genAttrs localSkillIds (id: { source = ./skills + "/${id}"; audience = "pickers"; })
-    // lib.mapAttrs (_: drv: { source = drv; audience = "pickers"; }) pstackDrvs;
+    // lib.mapAttrs (_: drv: { source = drv; audience = "pickers"; }) pstackDrvs
+    // { better-github-skill = { source = betterGithubDrv; audience = "pickers"; }; };
 
   martin.agentSurface.skillsOff.claude = claudeHiddenSkillIds;
 
@@ -477,7 +520,7 @@ in
           claudeHidden = claudeOffSkillIds;
           pluginProvided = pluginProvidedSkillIds;
           excluded = lib.unique (excludedSkillIds ++ removedSkillIds);
-          deniedPluginSkills = disabledMattpocockSkills;
+          deniedPluginSkills = excludedSkillIds;
           pluginId = mattpocockPluginId;
         });
 
@@ -538,22 +581,27 @@ in
       [ -f "$manifest" ] || continue
       tmp=$(mktemp)
       if ${pkgs.jq}/bin/jq \
-          --argjson ids ${lib.escapeShellArg (builtins.toJSON disabledMattpocockSkills)} '
+          --argjson buckets ${lib.escapeShellArg (builtins.toJSON mattpocockBuckets)} \
+          --argjson ids ${lib.escapeShellArg (builtins.toJSON excludedSkillIds)} '
             .skills = ((.skills // [])
-              | map(select((split("/") | last) as $id | ($ids | index($id)) == null)))
+              | map(select(
+                  (split("/") | .[-2]) as $b
+                  | (split("/") | last) as $id
+                  | (($buckets | index($b)) != null) and (($ids | index($id)) == null)
+                )))
           ' "$manifest" > "$tmp" && ! ${pkgs.diffutils}/bin/cmp -s "$tmp" "$manifest"; then
         if [ -n "''${DRY_RUN:-}" ]; then
-          echo "claude-prune-plugin-skills: would drop ${lib.escapeShellArgs disabledMattpocockSkills} from $manifest" >&2
+          echo "claude-prune-plugin-skills: would drop ${lib.escapeShellArgs excludedSkillIds} from $manifest" >&2
           rm -f -- "$tmp"
         else
           mv -- "$tmp" "$manifest"
-          echo "claude-prune-plugin-skills: dropped ${lib.escapeShellArgs disabledMattpocockSkills} from $manifest" >&2
+          echo "claude-prune-plugin-skills: dropped ${lib.escapeShellArgs excludedSkillIds} from $manifest" >&2
         fi
       else
         rm -f -- "$tmp"
       fi
     done
-    ${lib.concatStrings (lib.mapAttrsToList (dir: ids: ''
+      ${lib.concatStrings (lib.mapAttrsToList (dir: ids: ''
       for version in "${homeDir}/.claude/plugins/cache/${dir}"/*; do
         for id in ${lib.escapeShellArgs ids}; do
           src="$version/skills/$id"
@@ -569,6 +617,53 @@ in
         done
       done
     '') idleClaudePluginSkills)}
+    for setup_md in "${homeDir}/.claude/plugins/cache/${pluginCacheDir pstackPluginId}"/*/skills/setup-pstack/SKILL.md; do
+      [ -f "$setup_md" ] || continue
+      ${pkgs.gnugrep}/bin/grep -q '^disable-model-invocation: true' "$setup_md" && continue
+      if [ -n "''${DRY_RUN:-}" ]; then
+        echo "claude-prune-plugin-skills: would mark $setup_md disable-model-invocation" >&2
+      else
+        tmp=$(mktemp)
+        ${pkgs.gawk}/bin/awk 'NR==1 && /^---$/ { print; print "disable-model-invocation: true"; next } { print }' "$setup_md" > "$tmp" && mv -- "$tmp" "$setup_md"
+      fi
+    done
+    ${lib.optionalString (!coworkSyncedSkills.enable) ''
+      for manifest in "${homeDir}/.claude/plugins/synced"/*/manifest.json; do
+        [ -f "$manifest" ] || continue
+        tmp=$(mktemp)
+        if ${pkgs.jq}/bin/jq '.plugins = []' "$manifest" > "$tmp" && ! ${pkgs.diffutils}/bin/cmp -s "$tmp" "$manifest"; then
+          if [ -n "''${DRY_RUN:-}" ]; then
+            echo "claude-prune-plugin-skills: would clear synced plugins in $manifest" >&2
+            rm -f -- "$tmp"
+          else
+            mv -- "$tmp" "$manifest"
+            echo "claude-prune-plugin-skills: cleared synced plugins in $manifest" >&2
+          fi
+        else
+          rm -f -- "$tmp"
+        fi
+      done
+      for pdir in "${homeDir}/.claude/plugins/synced"/*/*; do
+        [ -d "$pdir" ] || continue
+        for sgroup in skills skills-figquery workflow-skills; do
+          [ -d "$pdir/$sgroup" ] || continue
+          if [ -n "''${DRY_RUN:-}" ]; then
+            echo "claude-prune-plugin-skills: would move $pdir/$sgroup to $pdir/''${sgroup}-disabled" >&2
+          else
+            rm -rf -- "$pdir/''${sgroup}-disabled"
+            mv -- "$pdir/$sgroup" "$pdir/''${sgroup}-disabled"
+          fi
+        done
+      done
+      if [ -d "${homeDir}/.claude/skills/synced" ]; then
+        if [ -n "''${DRY_RUN:-}" ]; then
+          echo "claude-prune-plugin-skills: would move ~/.claude/skills/synced to ~/.claude/skills-synced-disabled" >&2
+        else
+          rm -rf -- "${homeDir}/.claude/skills-synced-disabled"
+          mv -- "${homeDir}/.claude/skills/synced" "${homeDir}/.claude/skills-synced-disabled"
+        fi
+      fi
+    ''}
   '';
 
   launchd.agents.pstack-plugin-scan = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
@@ -650,6 +745,15 @@ in
         registerMcp drafts '{"type":"stdio","command":"${pkgs.martin.drafts-mcp-server}/bin/drafts-mcp-server","args":[]}'
         registerMcp vesalius '{"type":"stdio","command":"${lib.getExe pkgs.martin.vesalius-bin}","args":["mcp"],"alwaysLoad":true}'
       ''}
+      for staleMcp in deepwiki codegraff; do
+        if [ -f "$target" ] && "$jqBin" -e --arg n "$staleMcp" '.mcpServers[$n] != null' "$target" >/dev/null 2>&1; then
+          if [ -n "''${DRY_RUN:-}" ]; then
+            echo "claude-mcp: would remove $staleMcp" >&2
+          else
+            "$claudeBin" mcp remove -s user "$staleMcp" >/dev/null 2>&1 || true
+          fi
+        fi
+      done
     fi
   '';
 

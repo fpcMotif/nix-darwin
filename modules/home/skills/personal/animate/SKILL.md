@@ -1,6 +1,6 @@
 ---
 name: animate
-description: "Build a web animation from scratch and write the implementation, deciding in order whether to animate, purpose, tool, properties, curve, duration, interruption, and exit. Use to animate something, add motion, or build a transition. Critique goes to review-animations; a codebase audit goes to improve-animations."
+description: "Design and implement web animations, choosing purpose, properties, curve, duration, interruption, and exit."
 ---
 
 # Building Animations

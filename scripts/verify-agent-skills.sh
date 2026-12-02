@@ -246,7 +246,7 @@ section "10. Skill references resolve to a skill the model can call"
 # Bold refs are checked only when x is a known skill name, since bold is also prose.
 INSTALLED="${HOME}/.claude/plugins/installed_plugins.json"
 # Built-in Claude Code commands, plus `/x` tokens that are paths or API endpoints.
-NOT_SKILLS="clear compact config help init loop mcp model permissions review security-review settings simplify run schedule tmp comments files reviews"
+NOT_SKILLS="build clear code-simplify compact config debug deslop help init loop mcp model permissions plan review security-review settings ship simplify spec test visualize run schedule tmp comments files reviews"
 if [ -f "$INSTALLED" ] && [ -f "$SETTINGS" ] && command -v rg >/dev/null 2>&1; then
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
@@ -337,6 +337,51 @@ if [ -f "$INSTALLED" ] && [ -f "$SETTINGS" ] && command -v rg >/dev/null 2>&1; t
     ok "every skill reference in $(cut -f2 "$work/idx.tsv" | wc -l | tr -d ' ') indexed skills resolves to a callable skill"
   else
     while IFS= read -r line; do bad "$line"; done <<<"$broken"
+  fi
+
+  section "11. Synced Cowork leaks and Claude frontmatter budget"
+  if [ -e "${HOME}/.claude/skills/synced" ]; then
+    bad "~/.claude/skills/synced still exists and leaks cloud skills into Claude"
+  else
+    ok "~/.claude/skills/synced absent"
+  fi
+  synced_leaks=0
+  for sm in "${HOME}/.claude/plugins/synced"/*/manifest.json; do
+    [ -f "$sm" ] || continue
+    if ! jq -e '(.plugins // []) | length == 0' "$sm" >/dev/null 2>&1; then
+      bad "synced plugin manifest still active: $sm"
+      synced_leaks=$((synced_leaks + 1))
+    fi
+  done
+  [ "$synced_leaks" -eq 0 ] && ok "no active ~/.claude/plugins/synced manifests"
+
+  core_chars=0
+  total_chars=0
+  while IFS=$'\t' read -r _ qual st dir; do
+    [ "$st" = "ok" ] || continue
+    [ -f "$dir/SKILL.md" ] || continue
+    desc_chars=$(awk '
+      NR == 1 && /^---$/ { fm = 1; next }
+      fm && /^---$/ { exit }
+      fm { n += length($0) + 1 }
+      END { print n + 0 }
+    ' "$dir/SKILL.md")
+    entry_chars=$(( ${#qual} + desc_chars + 4 ))
+    total_chars=$(( total_chars + entry_chars ))
+    case "$qual" in
+      agent-skills:*) ;;
+      *) core_chars=$(( core_chars + entry_chars )) ;;
+    esac
+  done <"$work/idx.tsv"
+  if [ "$core_chars" -le 5000 ]; then
+    ok "Claude core model-invoked frontmatter within budget (${core_chars} <= 5000 chars)"
+  else
+    bad "Claude core model-invoked frontmatter ${core_chars} chars exceeds 5000-char budget"
+  fi
+  if [ "$total_chars" -le 20000 ]; then
+    ok "Claude total model-invoked frontmatter (with trial plugins) within budget (${total_chars} <= 20000 chars)"
+  else
+    bad "Claude total model-invoked frontmatter ${total_chars} chars exceeds 20000-char budget"
   fi
 else
   na "needs $INSTALLED, $SETTINGS, and rg"

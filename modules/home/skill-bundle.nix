@@ -20,10 +20,7 @@ let
       nameRegex = "^web-browser$";
       explicitIds = [ "web-browser" ];
     }
-    { name = "better-github-skill"; input = "better-github-skill"; subdir = "."; ids = [ "better-github-skill" ]; }
-    { name = "ub-mode"; input = "ub-mode"; subdir = "."; ids = [ "ub-mode" ]; }
     { name = "impeccable"; input = "impeccable"; subdir = ".agents/skills"; ids = [ "impeccable" ]; }
-    { name = "interfaces"; input = "interfaces-skills"; subdir = "skills"; ids = curation.interfacesSkillNames; }
     # Effect-TS skills: defined but not enabled globally. Effect repos get them
     # per project via templates/effect-skills/devshell.flake.nix.
     { name = "effect-ts"; input = "effect-ts-skills"; subdir = "skills"; }

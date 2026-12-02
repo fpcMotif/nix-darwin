@@ -1,0 +1,6 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  "extends": ["./lint/base.json", "./lint/convex.json", "./lint/stylex.json"],
+  "ignorePatterns": ["node_modules", "dist", "**/_generated/**", "lint/**", "/*.ts"],
+  "settings": { "design-system": { "primitives": "src/components/ui" } }
+}

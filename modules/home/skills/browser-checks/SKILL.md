@@ -1,6 +1,6 @@
 ---
 name: browser-checks
-description: Use before driving a browser for a UI check — screenshotting pages, clicking through a flow, or running browser tests. Routes repeated checks to a project script, exploration to agent-browser batch, and test suites to Playwright.
+description: Route UI browser checks across project screenshot scripts, agent-browser batch exploration, and Playwright.
 ---
 
 # Browser checks

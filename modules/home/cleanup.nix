@@ -63,9 +63,17 @@ in
     done
     # hyperframes and related video skills are per-project; prune them from global pickers.
     for d in ${skillTargetDirs} .gemini/skills; do
-      for skill in hyperframes hyperframes-cli faceless-explainer hyperframes-animation hyperframes-registry hyperframes-creative general-video hyperframes-core hyperframes-audio hyperframes-studio media-use hyperframes-keyframes; do
+      for skill in hyperframes hyperframes-cli faceless-explainer hyperframes-animation hyperframes-registry hyperframes-creative general-video hyperframes-core hyperframes-audio hyperframes-studio media-use hyperframes-keyframes \
+                   emil-animations emil-ask-emil emil-ask-lapse emil-borrow-a-brain emil-build-a-tool emil-color emil-component-design emil-design-foundations emil-design-system-docs emil-design-vocabulary emil-engineering-vocabulary emil-forms-and-inputs emil-get-creative emil-interaction-details emil-learn-taste emil-marketing-pages emil-mobile-native emil-package-my-work emil-performance emil-prep-for-prod emil-product-thinking emil-surfaces emil-touch-and-accessibility emil-typography emil-ui-polish emil-ui-review emil-unslop-code emil-unslop-design emil-unslop-writing emil-writing-skills \
+                   agents-sdk basin cf-cli cloudflare cloudflare-email-service cloudflare-one cloudflare-one-migrations durable-objects gateway-workers k2 nextjs-on-cloudflare sandbox-migrate-to-next sandbox-next sandbox-stable turnstile-spin web-perf workers-best-practices workers-profiling wrangler \
+                   chatgpt-to-pdf diagram-design drafts-media-intelligence-pipeline fidelity-experiment hallmark macos-harness rex skill-model-gap stageshow aube fnox mbx packslip pitchfork pixel-clone-landing-page nuclear-cqr; do
         if [ -L "$HOME/$d/$skill" ] || [ -d "$HOME/$d/$skill" ]; then remove_path "$HOME/$d/$skill"; fi
       done
+      if [ -d "$HOME/$d" ]; then
+        for link in "$HOME/$d"/*; do
+          if [ -L "$link" ] && [ ! -e "$link" ]; then rm -f -- "$link"; fi
+        done
+      fi
     done
     remove_legacy_path "$HOME/.claude/claude.md"
     remove_legacy_path "$HOME/.claude/statusline-command.sh"
