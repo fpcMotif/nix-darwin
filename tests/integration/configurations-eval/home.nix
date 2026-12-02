@@ -256,8 +256,8 @@ in
     "${prefix} should enable the shared agents skill target")
 
   (helpers.assertTest "${prefix}-agent-skills-claude-target"
-    (homePrograms.agent-skills.targets.claude.enable == true)
-    "${prefix} should enable the Claude skill target")
+    (homePrograms.agent-skills.targets.claude.enable == homeConfig.martin.agentSurface.bundleSkills.includeClaude)
+    "${prefix} should gate the Claude bundle skill target on whether the Claude plugin is disabled")
 
   (helpers.assertTest "${prefix}-agent-skills-cursor-target"
     (homePrograms.agent-skills.targets.cursor.enable == true)

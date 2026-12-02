@@ -53,13 +53,16 @@ manifest_query() { jq -r "$1" "$MANIFEST"; }
 # The cache keys each install as <marketplace>/<plugin>, the reverse of the <plugin>@<marketplace> id.
 PLUGIN_ID=$(manifest_query '.pluginId')
 PLUGIN_CACHE="${HOME}/.claude/plugins/cache/${PLUGIN_ID#*@}/${PLUGIN_ID%@*}"
+PSTACK_PLUGIN_ID=$(manifest_query '.pstackPluginId // empty')
 
 # Not `mapfile`: it is a bash-4 builtin and macOS /bin/bash is 3.2, so the
 # system bash would produce empty lists and pass everything.
-CLAUDE_HIDDEN=(); PLUGIN_PROVIDED=(); EXCLUDED=()
+CLAUDE_HIDDEN=(); PLUGIN_PROVIDED=(); PLUGIN_OMITTED=(); PSTACK_PROVIDED=(); EXCLUDED=()
 LOCAL_SKILLS=(); DENIED=(); TARGET_DIRS=()
 while IFS= read -r item; do [ -n "$item" ] && CLAUDE_HIDDEN+=("$item"); done < <(manifest_query '.claudeHidden[]')
 while IFS= read -r item; do [ -n "$item" ] && PLUGIN_PROVIDED+=("$item"); done < <(manifest_query '.pluginProvided[]')
+while IFS= read -r item; do [ -n "$item" ] && PLUGIN_OMITTED+=("$item"); done < <(manifest_query '.pluginOmitted[]? // empty')
+while IFS= read -r item; do [ -n "$item" ] && PSTACK_PROVIDED+=("$item"); done < <(manifest_query '.pstackProvided[]? // empty')
 while IFS= read -r item; do [ -n "$item" ] && EXCLUDED+=("$item"); done < <(manifest_query '.excluded[]')
 while IFS= read -r item; do [ -n "$item" ] && LOCAL_SKILLS+=("$item"); done < <(manifest_query '.localSkills[]')
 while IFS= read -r item; do [ -n "$item" ] && DENIED+=("$item"); done < <(manifest_query '.deniedPluginSkills[]')
@@ -90,16 +93,33 @@ for id in ${CLAUDE_HIDDEN[@]+"${CLAUDE_HIDDEN[@]}"}; do
     bad "$id has skillOverrides='$got', expected 'off' -- it is listed twice (bundle + plugin)"
   fi
 done
+omitted_leaks=0
+for id in ${PLUGIN_OMITTED[@]+"${PLUGIN_OMITTED[@]}"}; do
+  if [ -e "$CLAUDE_SKILLS/$id" ] || [ -L "$CLAUDE_SKILLS/$id" ]; then
+    bad "$id still linked in $CLAUDE_SKILLS while its Claude plugin is enabled"
+    omitted_leaks=$((omitted_leaks + 1))
+  fi
+done
+[ "$omitted_leaks" -eq 0 ] && ok "all ${#PLUGIN_OMITTED[@]} plugin-served skills omitted from ~/.claude/skills"
 
 section "2. Hidden ids are actually replaced by the plugin"
 # The failure mode of deriving the hidden set from the flake pin: if the pin
 # runs AHEAD of the plugin, an id gets hidden with nothing to replace it.
+plugin_enabled=0
 if jq -e --arg id "$PLUGIN_ID" '.enabledPlugins[$id] == true' "$SETTINGS" >/dev/null 2>&1; then
+  plugin_enabled=1
   ok "$PLUGIN_ID enabled in $SETTINGS"
 else
-  bad "$PLUGIN_ID is not enabled in $SETTINGS -- every hidden id is now invisible to Claude"
+  fallback_missing=0
+  for id in ${PLUGIN_PROVIDED[@]+"${PLUGIN_PROVIDED[@]}"}; do
+    if [ ! -e "$CLAUDE_SKILLS/$id/SKILL.md" ]; then
+      bad "$PLUGIN_ID disabled and fallback $id missing from $CLAUDE_SKILLS"
+      fallback_missing=$((fallback_missing + 1))
+    fi
+  done
+  [ "$fallback_missing" -eq 0 ] && ok "$PLUGIN_ID disabled; all ${#PLUGIN_PROVIDED[@]} Nix fallback skills present in $CLAUDE_SKILLS"
 fi
-if [ -d "$PLUGIN_CACHE" ]; then
+if [ "$plugin_enabled" -eq 1 ] && [ -d "$PLUGIN_CACHE" ]; then
   declared=$(find "$PLUGIN_CACHE" -maxdepth 3 -name plugin.json -path '*/.claude-plugin/*' \
     -exec jq -r '.skills[]? | split("/") | last' {} + 2>/dev/null | sort -u)
   for id in ${PLUGIN_PROVIDED[@]+"${PLUGIN_PROVIDED[@]}"}; do
@@ -113,7 +133,7 @@ if [ -d "$PLUGIN_CACHE" ]; then
   # cadences (plugin release vs flake pin) make drift expected, not a failure.
   drift=0
   for id in ${PLUGIN_PROVIDED[@]+"${PLUGIN_PROVIDED[@]}"}; do
-    bundle="$CLAUDE_SKILLS/$id/SKILL.md"
+    bundle="$AGENTS_SKILLS/$id/SKILL.md"
     plugin=$(find "$PLUGIN_CACHE" -path "*/skills/*/$id/SKILL.md" -print -quit 2>/dev/null)
     if [ -f "$bundle" ] && [ -n "$plugin" ] && ! cmp -s "$bundle" "$plugin"; then
       drift=$((drift + 1))
@@ -124,8 +144,22 @@ if [ -d "$PLUGIN_CACHE" ]; then
   else
     na "$drift hidden ids differ between plugin and bundle text (plugin release vs flake pin); Claude reads the plugin, other agents the bundle"
   fi
-else
+elif [ "$plugin_enabled" -eq 1 ]; then
   na "plugin cache not found at $PLUGIN_CACHE"
+fi
+if [ -n "$PSTACK_PLUGIN_ID" ]; then
+  if jq -e --arg id "$PSTACK_PLUGIN_ID" '.enabledPlugins[$id] == true' "$SETTINGS" >/dev/null 2>&1; then
+    ok "$PSTACK_PLUGIN_ID enabled in $SETTINGS"
+  else
+    pstack_missing=0
+    for id in ${PSTACK_PROVIDED[@]+"${PSTACK_PROVIDED[@]}"}; do
+      if [ ! -e "$CLAUDE_SKILLS/$id/SKILL.md" ]; then
+        bad "$PSTACK_PLUGIN_ID disabled and fallback $id missing from $CLAUDE_SKILLS"
+        pstack_missing=$((pstack_missing + 1))
+      fi
+    done
+    [ "$pstack_missing" -eq 0 ] && ok "$PSTACK_PLUGIN_ID disabled; all ${#PSTACK_PROVIDED[@]} Nix fallback skills present in $CLAUDE_SKILLS"
+  fi
 fi
 
 section "3. Refused ids are gone from the plugin manifest"
@@ -163,13 +197,13 @@ section "5. Other agents keep the full bundle (the hard constraint)"
 # Codex, Droid, OpenCode and Crush have no plugin system, so the bundle is their only copy.
 if [ -d "$AGENTS_SKILLS" ]; then
   missing=0
-  for id in ${PLUGIN_PROVIDED[@]+"${PLUGIN_PROVIDED[@]}"}; do
+  for id in ${PLUGIN_PROVIDED[@]+"${PLUGIN_PROVIDED[@]}"} ${PSTACK_PROVIDED[@]+"${PSTACK_PROVIDED[@]}"}; do
     if [ ! -e "$AGENTS_SKILLS/$id/SKILL.md" ]; then
       bad "$id hidden from Claude but ALSO absent from $AGENTS_SKILLS -- Codex/Droid lost it"
       missing=$((missing + 1))
     fi
   done
-  [ "$missing" -eq 0 ] && ok "all ${#PLUGIN_PROVIDED[@]} plugin-duplicated skills still present in ~/.agents/skills"
+  [ "$missing" -eq 0 ] && ok "all $(( ${#PLUGIN_PROVIDED[@]} + ${#PSTACK_PROVIDED[@]} )) plugin-duplicated skills still present in ~/.agents/skills"
 else
   na "$AGENTS_SKILLS not found"
 fi

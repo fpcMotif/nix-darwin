@@ -3,6 +3,7 @@
 let
   curation = import ./claude/skill-curation.nix;
   mattpocock = import ./skill-bundle/mattpocock.nix { inherit lib inputs; };
+  inherit (config.martin.agentSurface.bundleSkills) includeClaude;
 
   mattpocockRows = map
     (bucket: {
@@ -18,9 +19,8 @@ let
       input = "dotfiles";
       subdir = "dot_pi/agent/skills";
       nameRegex = "^web-browser$";
-      explicitIds = [ "web-browser" ];
     }
-    { name = "impeccable"; input = "impeccable"; subdir = ".agents/skills"; ids = [ "impeccable" ]; }
+    { name = "impeccable"; input = "impeccable"; subdir = ".agents/skills"; }
     # Effect-TS skills: defined but not enabled globally. Effect repos get them
     # per project via templates/effect-skills/devshell.flake.nix.
     { name = "effect-ts"; input = "effect-ts-skills"; subdir = "skills"; }
@@ -32,33 +32,51 @@ let
       // lib.optionalAttrs (row ? nameRegex) { inherit (row) nameRegex; };
   };
 
-  explicitSkills = lib.listToAttrs (lib.concatMap
-    (row: map
-      (id: lib.nameValuePair id { from = row.name; path = id; packages = [ ]; })
-      (row.explicitIds or [ ]))
-    sourceRows);
-
-  enabledIds = mattpocock.enabledIds ++ lib.concatMap (row: row.ids or [ ]) sourceRows;
+  inherit (mattpocock) enabledIds;
 
   # `link` points every target at the same store SKILL.md files. Pi de-dupes
   # skills by realpath, so the shared store paths collapse across picker dirs.
-  linkTarget = dest: { enable = true; inherit dest; structure = "link"; systems = [ ]; };
+  linkTarget = name: dest: {
+    enable = name != "claude" || includeClaude;
+    inherit dest;
+    structure = "link";
+    systems = [ ];
+  };
 in
 {
   imports = [ inputs.agent-skills.homeManagerModules.default ];
 
-  options.martin.agentSurface.bundleSkills.pluginProvidedIds = lib.mkOption {
-    type = lib.types.listOf lib.types.str;
-    readOnly = true;
-    internal = true;
-    description = "Bundle skill ids that the mattpocock Claude plugin also ships.";
+  options.martin.agentSurface.bundleSkills = {
+    includeClaude = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      internal = true;
+      description = "Whether the shared bundle also links into ~/.claude/skills when no Claude plugin provides it.";
+    };
+    pluginProvidedIds = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      readOnly = true;
+      internal = true;
+      description = "Bundle skill ids that the mattpocock Claude plugin also ships.";
+    };
   };
 
   config = {
+    martin.agentSurface.skills = {
+      web-browser = {
+        source = inputs.dotfiles + "/dot_pi/agent/skills/web-browser";
+        audience = "pickers";
+      };
+      impeccable = {
+        source = inputs.impeccable + "/.agents/skills/impeccable";
+        audience = "pickers-outside-claude";
+      };
+    };
+
     martin.agentSurface.bundleSkills = {
-      ids = enabledIds ++ builtins.attrNames explicitSkills;
-      audience = "pickers";
-      pluginProvidedIds = mattpocock.enabledIds;
+      ids = enabledIds;
+      audience = if includeClaude then "pickers" else "pickers-outside-claude";
+      pluginProvidedIds = enabledIds;
     };
 
     programs.agent-skills = {
@@ -69,10 +87,10 @@ in
       skills = {
         enable = enabledIds;
         enableAll = [ ];
-        explicit = explicitSkills;
+        explicit = { };
       };
 
-      targets = lib.mapAttrs (_: linkTarget) config.martin.agentSurface.skillPlacement.pickerDirs;
+      targets = lib.mapAttrs linkTarget config.martin.agentSurface.skillPlacement.pickerDirs;
 
       # Module default (`[ "/.system" ]`); an empty list would let a future
       # `structure = "symlink-tree"` target rsync --delete over Codex's own
