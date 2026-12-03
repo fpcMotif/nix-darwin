@@ -56,6 +56,7 @@ final: _prev:
     };
 
     agent-trace = final.callPackage ./agent-trace.nix { };
+    autoresearch-plugin = final.callPackage ./autoresearch-plugin.nix { bun = final.martin.bun-canary-bin; };
     bun-canary-bin = final.callPackage ./bun-canary-bin.nix { };
     atuin-bin = final.callPackage ./atuin-bin.nix { };
     atuin-port-hook = final.callPackage ./atuin-port-hook.nix { atuin = final.martin.atuin-bin; };
