@@ -44,7 +44,6 @@
     "aily-runon-splitting"
     "animation-vocabulary"
     "ast-grep-boundary-checker"
-    "autoresearch"
     "bun-native-boundary-checker"
     "carbone-studio-template-audit"
     "chronicle"
