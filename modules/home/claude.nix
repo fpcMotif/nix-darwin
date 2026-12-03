@@ -89,9 +89,11 @@ let
   mattpocockPluginId = "mattpocock-skills@mattpocock";
   convexPluginId = "convex@convex";
   pstackPluginId = "pstack@cursor-plugins";
+  autoresearchPluginId = "autoresearch@autoresearch";
   claudeManagedPlugins = {
     ${mattpocockPluginId} = true;
     ${pstackPluginId} = true;
+    ${autoresearchPluginId} = true;
   };
   mattpocockPluginEnabled = claudeManagedPlugins.${mattpocockPluginId} or false;
   pstackPluginEnabled = claudeManagedPlugins.${pstackPluginId} or false;
@@ -99,6 +101,7 @@ let
     mattpocock = { source = { source = "github"; repo = "mattpocock/skills"; }; autoUpdate = true; };
     convex = { source = { source = "github"; repo = "get-convex/convex-backend-skill"; }; autoUpdate = true; };
     cursor-plugins = { source = { source = "github"; repo = "cursor/plugins"; }; autoUpdate = true; };
+    autoresearch = { source = { source = "github"; repo = "fpcMotif/pi-autoresearch"; }; autoUpdate = true; };
   };
   # ~/.claude/plugins/cache keys each install as <marketplace>/<plugin>/<version>.
   pluginCacheDir = id:
