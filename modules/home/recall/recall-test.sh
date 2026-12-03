@@ -15,6 +15,11 @@ jq -cn '{type:"user",message:{content:[{type:"tool_result",content:"tool noise"}
 jq -cn '{type:"user",message:{content:"<task-notification> <task-id>bg1</task-id> task noise"}}' >>"$claude"
 jq -cn '{type:"user",message:{content:"<command-message>review</command-message> <command-name>/review</command-name> <command-args>check the auth flow</command-args>"}}' >>"$claude"
 jq -cn '{type:"assistant",message:{content:[{type:"text",text:"ERR_TLS_CERT in vite.config.ts"}]}}' >>"$claude"
+jq -cn '{type:"attachment",attachment:{type:"instructions",content:"hyperfine instructions noise"}}' >>"$claude"
+jq -cn '{type:"api-request-blob",message:{role:"user",content:[{type:"text",text:"hyperfine blob noise"}]}}' >>"$claude"
+jq -cn '{type:"user",message:{content:"<system-reminder>hyperfine reminder noise</system-reminder> retry hyperfine run"}}' >>"$claude"
+jq -cn '{type:"assistant",message:{content:[{type:"tool_use",input:{command:"rg hyperfine tool-call noise"}}]}}' >>"$claude"
+jq -cn '{type:"user",message:{content:[{type:"tool_result",content:"hyperfine: command exited 137"}]}}' >>"$claude"
 
 codex="$RECALL_CODEX_DIR/2026/10/01/rollout-x.jsonl"
 jq -cn --arg c "$APP" '{type:"session_meta",payload:{cwd:$c}}' >"$codex"
@@ -69,6 +74,18 @@ has "show by number" "$out" "use port 8443"
 
 out=$(bash "$RECALL" grep ERR_TLS -C "$APP")
 has "grep finds assistant text" "$out" "ERR_TLS_CERT in vite.config.ts"
+
+out=$(bash "$RECALL" grep 'ERR_TLS|nomatch' -C "$APP")
+has "grep keeps context around an alternation" "$out" "ERR_TLS_CERT in vite.config.ts"
+
+out=$(bash "$RECALL" grep hyperfine -C "$APP")
+has "grep finds prompt text beside a reminder" "$out" "retry hyperfine run"
+has "grep finds tool output" "$out" "hyperfine: command exited 137"
+for noise in "instructions noise" "blob noise" "reminder noise" "tool-call noise"; do lacks "grep drops $noise" "$out" "$noise"; done
+
+out=$(bash "$RECALL" grep -i ERR_TLS -C "$APP" 2>&1 || true)
+has "grep names an unknown option" "$out" "unknown option -i"
+lacks "grep keeps the pattern out of REF" "$out" "unknown session"
 
 out=$(bash "$RECALL" list -C /work/none)
 has "empty folder says so" "$out" "no sessions"
