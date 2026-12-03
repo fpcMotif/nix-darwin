@@ -62,6 +62,16 @@ prompts() {
   esac 2>/dev/null || true
 }
 
+claude_texts() {
+  jq -r "select((.type == \"user\" or .type == \"assistant\") and (.isMeta | not)) | .message.content
+    | if type == \"string\" then . else .[]
+        | if .type == \"text\" then .text
+          elif .type == \"tool_result\" then (.content | $text_of)
+          else empty end
+      end
+    | gsub(\"<system-reminder>.*?</system-reminder>\"; \"\"; \"s\") | $collapse" "$1" 2>/dev/null || true
+}
+
 when() { date -d "@$1" '+%Y-%m-%d %H:%M'; }
 where() { if [ "$1" = antigravity ]; then printf 'antigravity-cli conversation %s' "$2"; else printf '%s' "$2"; fi; }
 
@@ -90,6 +100,7 @@ while [ $# -gt 0 ]; do
     -C) CWD=${2%/}; shift 2 ;;
     -n) count=$2; shift 2 ;;
     -h | --help) usage; exit 0 ;;
+    -?*) echo "recall: unknown option $1" >&2; usage >&2; exit 2 ;;
     *) args+=("$1"); shift ;;
   esac
 done
@@ -129,12 +140,13 @@ case $cmd in
     else
       targets=$(printf '%s\n' "$SESSIONS" | cut -f2,3)
     fi
+    window=".{0,150}(${pattern}).{0,150}"
     while IFS=$'\t' read -r agent ref; do
-      if [ "$agent" = antigravity ]; then
-        hits=$(prompts antigravity "$ref" 4000 | rg --no-config -i -o ".{0,150}${pattern}.{0,150}" | tail -n 10 || true)
-      else
-        hits=$(rg --no-config -i -o -N ".{0,150}${pattern}.{0,150}" "$ref" 2>/dev/null | tail -n 10 || true)
-      fi
+      case $agent in
+        antigravity) hits=$(prompts antigravity "$ref" 4000 | rg --no-config -i -o "$window" | tail -n 10 || true) ;;
+        claude) hits=$(claude_texts "$ref" | rg --no-config -i -o "$window" | tail -n 10 || true) ;;
+        *) hits=$(rg --no-config -i -o -N "$window" "$ref" 2>/dev/null | tail -n 10 || true) ;;
+      esac
       [ -n "$hits" ] && printf '## %s %s\n%s\n\n' "$agent" "$(where "$agent" "$ref")" "$hits"
     done <<<"$targets"
     ;;
