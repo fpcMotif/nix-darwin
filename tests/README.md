@@ -21,7 +21,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-adr-files`                    | `docs/adr/` holds only `.md` files, so no rendered page or export sits beside an ADR as a second copy. |
 | `unit-adr-numbers`                  | Every ADR name starts with a four-digit number, and no two ADRs share one. |
 | `unit-doc-links`                    | Relative links and images in `docs/**/*.md`, `AGENTS.md`, and `GLOSSARY.md` resolve to existing paths. Skips URLs, anchors, fenced blocks, and inline code. |
-| `unit-doc-recipes`                  | Every `` `just NAME` `` in the maintained docs and agent guides names a recipe the justfile defines. |
+| `unit-doc-recipes`                  | Every `` `just NAME` `` in the maintained docs and agent guides names a recipe the justfile defines, and every `scripts/*.sh` or `scripts/*.py` path they name exists. |
 | `unit-nix-lint-rules`               | No `.nix` file outside `references/` uses `<nixpkgs>`, an eval-time `builtins.fetch*`, `mkIf true`, `optional true`, or `with lib;`. |
 | `unit-doc-checks-fixtures`          | The three docs checks pass a clean fixture tree and fail broken ones, naming the offending file. |
 | `unit-build-workflow`               | Both `build.yml` check jobs read the `checks.<system>` names with `builtins.attrNames` and build them all. The workflow names no check by hand. |
