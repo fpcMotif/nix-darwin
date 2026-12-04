@@ -242,6 +242,29 @@ lib.fix (checks: {
       args = [ ../modules/home/claude/hooks/shell-guard.sh ]
         ++ map (drv: "${drv}/SKILL.md") (builtins.attrValues pstack.pstackDrvs);
     };
+  unit-pstack-playbooks =
+    let pstack = import ../modules/home/claude/pstack.nix { inherit lib pkgs inputs; };
+    in pkgs.runCommandLocal "unit-pstack-playbooks" { nativeBuildInputs = [ pkgs.bun ]; } ''
+      export HOME="$TMPDIR/home"
+      mkdir -p "$HOME/.agents/playbooks" "$TMPDIR/work" "$TMPDIR/bad/.agents/playbooks"
+      cp ${../modules/home/claude/playbooks}/*.md "$HOME/.agents/playbooks/"
+      report=$(bun ${pstack.pstackDrvs.poteto-mode}/scripts/check-playbooks.mjs "$TMPDIR/work")
+      printf '%s\n' "$report"
+      printf '%s' "$report" | grep -qF "Every project playbook matches this pstack's playbooks."
+      printf '%s\n' \
+        '---' \
+        'extends: feature' \
+        'when: negative test' \
+        '---' \
+        "" \
+        '- **Before** "Missing anchor text" fail' \
+        > "$TMPDIR/bad/.agents/playbooks/broken-ext.md"
+      if bun ${pstack.pstackDrvs.poteto-mode}/scripts/check-playbooks.mjs "$TMPDIR/bad" >/dev/null 2>&1; then
+        echo "expected check-playbooks.mjs to fail on broken anchor" >&2
+        exit 1
+      fi
+      touch "$out"
+    '';
   unit-ai-model-routing = callTest ./unit/ai-model-routing-test.nix { };
   unit-atuin-port-hook = shellTest "unit-atuin-port-hook" {
     script = ./unit/atuin-port-hook-test.sh;

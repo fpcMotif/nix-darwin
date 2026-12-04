@@ -61,11 +61,15 @@ _Avoid_: pinned setting, forced setting.
 ### Agent-skills curation
 
 **Parked skill**:
-A skill moved into `skills-disabled/` each rebuild so pickers skip it while its parent plugin stays installed.
+A skill moved into `skills-disabled/` each switch so pickers skip it while its parent plugin stays installed.
 _Avoid_: unenabled skill, deleted skill.
 
+**Parked plugin**:
+A Claude Code plugin left installed in the plugin cache with its enabled flag off while Nix owns its skills.
+_Avoid_: uninstalled plugin, active plugin.
+
 **Plugin-provided skill**:
-A skill in both the shared bundle and a Claude plugin, hidden from the bundle on Claude Code only.
+A skill supplied by a harness built-in runtime or active plugin so the Nix copy stays off on that harness.
 _Avoid_: parked skill.
 
 **Skill hygiene**:
@@ -73,8 +77,20 @@ The automated drift checks confirming curation lists match upstream skills and e
 _Avoid_: health check.
 
 **Skill bundle**:
-The skills this flake builds from pinned flake inputs and links into every picker dir through `programs.agent-skills`. The module in `modules/home/skill-bundle.nix` owns its source table and enable list. It publishes the ids as `martin.agentSurface.bundleSkills`. A bundle skill is distinct from a placed skill, which Skill placement links per audience, and from a plugin skill.
-_Avoid_: calling a placed skill or a plugin skill a bundle skill.
+The shared set of skills built from pinned upstream inputs and placed into picker directories by default.
+_Avoid_: skill pack, parked plugin.
+
+**Skill pack**:
+An optional domain-scoped folder of skills (`design`, `motion`, `mobile`, `convex`, or `web`) loaded per repo through `skill-router`.
+_Avoid_: skill bundle, picker directory.
+
+**Picker directory**:
+A user-level directory on disk that an agent harness scans automatically on startup for global skills.
+_Avoid_: skill pack, plugin cache.
+
+**Off-listed skill**:
+A placed skill still linked in a picker directory that a harness turns off in its own runtime configuration.
+_Avoid_: parked skill, absent skill.
 
 **Skill placement**:
 The Nix module that maps each declared skill and audience to target host directories and computes skill visibility.
@@ -85,12 +101,12 @@ The per-harness status of a skill (`on`, `off`, or `absent`) derived from linked
 _Avoid_: skill hygiene, health check.
 
 **Skill audience**:
-A named group of skill host directories (`pickers`, `everywhere`, `outside-claude`, or `codex-family`) that a skill targets together.
-_Avoid_: skill host, agent host.
+A named group of skill host directories (`pickers`, `everywhere`, `outside-claude`, `codex-family`, or a skill pack) that a skill targets together.
+_Avoid_: skill host, agent harness.
 
 **Skill host**:
-A directory on disk where skill placement links skill folders for one or more agent harnesses to read.
-_Avoid_: agent host, skill audience.
+A logical destination slot on disk that maps to a directory path where one or more agent harnesses read skills.
+_Avoid_: agent harness, skill audience.
 
 **Discovered skill**:
 A skill that exists in a wired upstream source catalog before any rule selects it for placement.
@@ -144,16 +160,20 @@ _Avoid_: hardcoded per-adapter model IDs.
 An AI coding-agent binary packaged under `pkgs/` on the rebuild path, where stale hashes block builds.
 _Avoid_: API-only access, GUI-managed app.
 
-**Agent host**:
-An AI coding agent application (Claude Code, Codex, OMP, or Antigravity) that reads installed agent guides.
-_Avoid_: bare "agent", skill host.
+**Agent harness**:
+An AI coding runtime and its CLI or desktop configuration (`claude`, `codex`, `omp`, `pi`, `antigravity`, `cursor`, `crush`, `opencode`, `droid`, or `amp`).
+_Avoid_: bare "harness", skill host.
 
 **Agent guide**:
-A Nix-assembled instruction file telling an agent host how to work, with eval-checked skill and file pointers.
+A Nix-assembled instruction file telling an agent harness how to work, with eval-checked skill and file pointers.
 _Avoid_: system prompt, ad-hoc rules file.
 
+**Guide catalog**:
+The Nix-assembled set of startup adapters, shared rules, language guides, and search routing files installed per agent harness.
+_Avoid_: ad-hoc rules file, skill pack.
+
 **Host adapter**:
-The opening section of an agent guide that declares only tool names and search routes unique to that host.
+The opening section of an agent guide that declares only tool names and search routes unique to that harness.
 _Avoid_: duplicating shared rules.
 
 **API-only model access**:

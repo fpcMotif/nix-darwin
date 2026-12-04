@@ -25,6 +25,7 @@ let
     delta
     jujutsu
     martin.calldiff
+    martin.plannotator
     starship
     tmux
     zsh

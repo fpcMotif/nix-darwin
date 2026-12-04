@@ -1,7 +1,6 @@
 {
   everywhere = [
     "annotated-screenshot"
-    "design-an-interface"
     "installer"
     "lint-baseline"
     "notebooklm"
@@ -48,7 +47,6 @@
     "carbone-studio-template-audit"
     "chronicle"
     "clashmi-to-surge-profile"
-    "claude-handoff"
     "claude-md-improver"
     "compiled-regex-flags-gotcha"
     "drafts-automation-golden-rule"
@@ -96,7 +94,6 @@
     "ste80"
     "stylex-wxt-vite-integration"
     "surge-proxy-benchmark"
-    "ubiquitous-language"
     "unicorn-studio-scene-cloning"
     "varlock-setup"
     "writing-beats"

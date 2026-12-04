@@ -1,18 +1,21 @@
-# Skill catalog is code-dev-first; authoring and project-management skills stay global
+# Skill catalog is code-dev-first with Nix-curated global skills and domain packs
 
 Status: accepted
 
-Every enabled skill and plugin in the global proactive catalog adds frontmatter tokens to every session in every repository. An audit showed that enabled Claude Code plugins dominate that context cost while the Nix skill bundle costs under 1%. We curate the global catalog around daily code-development fit (`disabledMattpocockSkills` and `leanExcludedMattpocockSkills`). Cross-repo authoring and project-management skills (`skill-creator`, `claude-md-management`, `to-spec`, `to-tickets`, `triage`, `writing-for-agents`, `grilling`) stay global so they work in any checkout. Local skills live as committed files under `modules/home/skills/` rather than store symlinks in the working tree.
+Every skill enabled globally adds frontmatter tokens to every session in every repository. To balance token budget, cross-repo convenience, and one canonical owner per workflow stage:
+1. Nix owns Claude Code and non-Claude **Skill bundle** delivery uniformly (`includeClaude = true`), while `mattpocock-skills@mattpocock` and `pstack@cursor-plugins` stay **Parked plugins**.
+2. The global bundle curates `19` `mattpocock-skills` entries (`implement`, `implement-spec`, and `handoff` stay retired in favor of `poteto-mode` playbooks), `16` transformed `pstack` derivations, `4` Addy `agent-skills` Tier-1 core skills (`security-and-hardening`, `observability-and-instrumentation`, `deprecation-and-migration`, trimmed `constraint-driven-development`), and core local skills (`ubiquitous-language`, `design-an-interface`, and `claude-handoff` retired).
+3. Domain-specific skills live in optional **Skill packs** (`pack-design`, `pack-motion`, `pack-mobile`, `pack-convex`, and `pack-web` from Addy `agent-skills`) for on-demand loading through `skill-router`.
 
 ## Considered options
 
-- **Move authoring and project-management skills off the global catalog into per-repo `.agents/skills/` directories.** Rejected: issue filing, spec writing, and skill edits happen across many repositories; per-repo setup adds friction for under 1% token savings.
-- **Symlink flake-input skill directories or `node_modules` skills directly into `modules/home/skills/` in the git checkout.** Rejected: content-addressed `/nix/store` symlinks change on every `nix flake update`, lack GC roots, and dirty `git status` if generated at activation time.
-- **Commit local skills in `modules/home/skills/` and curate global plugins and bundle lists by task fit (chosen).** Keeps builds hermetic, offline, and GC-safe while bounding plugin bloat.
+- **Keep auto-updating `mattpocock-skills` and `pstack` plugins active in Claude Code.** Rejected because plugin auto-updates bypass Nix hygiene checks, load uncurated skills, and cause Claude vs picker drift.
+- **Install all upstream Addy `agent-skills` entries into the global bundle.** Rejected because most overlap curated `mattpocock-skills` or `pstack` owners (`tdd`, `code-review`, `diagnosing-bugs`, `simplify`, `grilling`), bloating frontmatter context.
+- **Move all authoring and project-management skills into per-repo `.agents/skills/` folders.** Rejected because spec, issue, and skill authoring occur across repositories where zero-setup global availability pays for its small token cost.
 
 ## Consequences and trade-offs
 
-- Application repositories still see global skill-authoring and PM skills in their picker list, which costs ~0.7% of context for zero per-repo setup.
-- Vendored skills under `modules/home/skills/` do not auto-bump with `flake.lock`; the maintainer updates them in git.
-- Session-injected cloud skills (`anthropic-skills:*`) live outside local plugin caches, so `modules/home/claude.nix` cannot prune them.
-- **Reversal trigger:** If global local skills cause measurable mis-triggering or context bloat in app repos, add an opt-in gitignored `.agents/skills/` sync profile.
+- All global **Skill bundle** changes flow through flake locks (`flake.lock`) and Nix checks (`unit-skill-hygiene`, `unit-pstack-hygiene`, `unit-pstack-commands`, `unit-pstack-playbooks`).
+- Web-specific Addy skills (`api-and-interface-design`, `accessibility-engineering`, `performance-optimization`, `shipping-and-launch`, `ci-cd-and-automation`) require `skill-router pack add web` in repos that need them.
+- Vendored skills under `modules/home/skills/` and cloud-injected `anthropic-skills:*` runtime skills remain outside flake input bumps.
+- **Reversal trigger:** If a curated upstream skill becomes unusable without a feature shipped between flake updates, move that subset back into an active Claude plugin or local override.

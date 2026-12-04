@@ -7,9 +7,9 @@ description: Search, create, and manage notes in the Obsidian vault with wikilin
 
 ## Vault location
 
-`/mnt/d/Obsidian Vault/AI Research/`
+`${OBSIDIAN_VAULT:-$HOME/Documents/obsidian}`
 
-Mostly flat at root level.
+Mostly flat at root level. Shell helpers for daily notes also use `notesmd-cli` when installed outside Nix, because `notesmd-cli` is not packaged in `nixpkgs`.
 
 ## Naming conventions
 
@@ -29,10 +29,10 @@ Mostly flat at root level.
 
 ```bash
 # Search by filename
-find "/mnt/d/Obsidian Vault/AI Research/" -name "*.md" | grep -i "keyword"
+fd -t f -i "keyword" "${OBSIDIAN_VAULT:-$HOME/Documents/obsidian}" --extension md
 
 # Search by content
-grep -rl "keyword" "/mnt/d/Obsidian Vault/AI Research/" --include="*.md"
+rg -l "keyword" "${OBSIDIAN_VAULT:-$HOME/Documents/obsidian}" -g '*.md'
 ```
 
 Or use Grep/Glob tools directly on the vault path.
@@ -49,11 +49,11 @@ Or use Grep/Glob tools directly on the vault path.
 Search for `[[Note Title]]` across the vault to find backlinks:
 
 ```bash
-grep -rl "\\[\\[Note Title\\]\\]" "/mnt/d/Obsidian Vault/AI Research/"
+rg -lF "[[Note Title]]" "${OBSIDIAN_VAULT:-$HOME/Documents/obsidian}" -g '*.md'
 ```
 
 ### Find index notes
 
 ```bash
-find "/mnt/d/Obsidian Vault/AI Research/" -name "*Index*"
+fd -t f "*Index*" "${OBSIDIAN_VAULT:-$HOME/Documents/obsidian}"
 ```

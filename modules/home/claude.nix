@@ -78,6 +78,8 @@ let
     "interfaces@interfaces"
     "stately@stately"
     convexPluginId
+    mattpocockPluginId
+    pstackPluginId
   ] ++ lib.optionals (!coworkSyncedSkills.enable) [
     "cowork-plugin-management@synced"
     "cowork-plugin-management@knowledge-work-plugins"
@@ -91,8 +93,6 @@ let
   pstackPluginId = "pstack@cursor-plugins";
   autoresearchPluginId = "autoresearch@autoresearch";
   claudeManagedPlugins = {
-    ${mattpocockPluginId} = true;
-    ${pstackPluginId} = true;
     ${autoresearchPluginId} = true;
   };
   mattpocockPluginEnabled = claudeManagedPlugins.${mattpocockPluginId} or false;
@@ -431,6 +431,8 @@ let
       "interfaces@interfaces" = false;
       "stately@stately" = false;
       "convex@convex" = false;
+      "mattpocock-skills@mattpocock" = false;
+      "pstack@cursor-plugins" = false;
     } // claudeManagedPlugins;
     extraKnownMarketplaces = {
       "interfaces" = {
@@ -463,12 +465,6 @@ let
     ]
     ++ lib.optional isDarwin { path = [ "env" "TRAITS_BIN" ]; value = lib.getExe pkgs.martin.traits; }
     ++ map (id: { path = [ "skillOverrides" id ]; value = "off"; }) claudeOffSkillIds
-    ++ map
-      (id: {
-        path = [ "skillOverrides" "${coworkSyncedSkills.namespace}:${id}" ];
-        value = if coworkSyncedSkills.enable then "on" else "off";
-      })
-      coworkSyncedSkills.ids
     ++ map (id: { path = [ "enabledPlugins" id ]; value = false; }) disabledClaudePlugins
     ++ lib.mapAttrsToList (id: value: { path = [ "enabledPlugins" id ]; inherit value; }) claudeManagedPlugins
     ++ lib.mapAttrsToList (name: value: { path = [ "extraKnownMarketplaces" name ]; inherit value; }) claudeManagedMarketplaces
@@ -528,6 +524,10 @@ in
       };
 
       ".claude/pstack-models.md".source = pstackModelsSheet;
+      ".agents/playbooks/feature-ext.md".source = ./claude/playbooks/feature-ext.md;
+      ".agents/playbooks/bug-fix-ext.md".source = ./claude/playbooks/bug-fix-ext.md;
+      ".agents/playbooks/opening-a-pr-ext.md".source = ./claude/playbooks/opening-a-pr-ext.md;
+      ".agents/playbooks/autonomous-ext.md".source = ./claude/playbooks/autonomous-ext.md;
       ".claude/hooks/search-guard.sh" = { source = ./claude/hooks/search-guard.sh; executable = true; };
       ".claude/hooks/shell-guard.sh" = { source = ./claude/hooks/shell-guard.sh; executable = true; };
       ".claude/hooks/browser-file-guard.sh" = { source = ./claude/hooks/browser-file-guard.sh; executable = true; };
@@ -538,6 +538,8 @@ in
       ".claude/mods/jev-traits".source = ./claude/mods/jev-traits;
       ".claude/mods/jev-report".source = ./claude/mods/jev-report;
       ".config/ripgrep/agent-config".source = ./claude/ripgrep/agent-config;
+    } // lib.optionalAttrs (!pstackPluginEnabled) {
+      ".claude/agents/poteto-agent.md".source = pkgs.writeText "poteto-agent.md" (pstack.pstackAgentText "poteto-agent.md");
     };
 
   home.activation.claudePruneRemovedSkills = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
@@ -699,7 +701,7 @@ in
     ''}
   '';
 
-  launchd.agents.pstack-plugin-scan = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+  launchd.agents.pstack-plugin-scan = lib.mkIf (pkgs.stdenv.hostPlatform.isDarwin && pstackPluginEnabled) {
     enable = true;
     config = {
       ProgramArguments = [ (lib.getExe pstackPluginScan) ];
@@ -785,24 +787,6 @@ in
           else
             "$claudeBin" mcp remove -s user "$staleMcp" >/dev/null 2>&1 || true
           fi
-        fi
-      done
-    fi
-  '';
-
-  # Antigravity Desktop's `/` menu lists workflows, not skills.
-  home.activation.antigravityWorkflows = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    wfDir="${homeDir}/.gemini/config/workflows"
-    skillDir="${homeDir}/.gemini/config/skills"
-    if [ -n "''${DRY_RUN:-}" ]; then
-      echo "antigravity-workflows: would mirror skills from $skillDir to $wfDir" >&2
-    elif [ -d "$skillDir" ]; then
-      mkdir -p "$wfDir"
-      find "$wfDir" -type l ! -exec test -e {} \; -delete 2>/dev/null || true
-      for s in "$skillDir"/*; do
-        if [ -f "$s/SKILL.md" ]; then
-          name=$(basename "$s")
-          ln -sf "$s/SKILL.md" "$wfDir/$name.md"
         fi
       done
     fi

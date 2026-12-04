@@ -104,10 +104,10 @@ in
           && (skillPlacement.visibility.claude.${id} or null) == expectedClaudeState
           && (skillPlacement.visibility.codex.${id} or null) == "on")
         pluginProvidedIds
-      && (skillPlacement.visibility.claude.poteto-mode or null) == "absent"
+      && (skillPlacement.visibility.claude.poteto-mode or null) == "on"
       && (skillPlacement.visibility.codex.poteto-mode or null) == "on"
     )
-    "every plugin-provided skill must stay in the shared bundle for non-Claude agents and omit its ~/.claude/skills link while its Claude plugin is enabled")
+    "shared bundle and pstack skills reach both Claude Code and non-Claude pickers directly under Nix ownership")
 
   (helpers.assertTest "darwin-guide-pointers-resolve"
     (
@@ -115,7 +115,7 @@ in
         placement = darwinHome.martin.agentSurface.skillPlacement;
         manifest = builtins.fromJSON darwinHome.home.file.".config/agent-skills/manifest.json".source.text;
         installed = lib.attrNames darwinHome.home.file;
-        userOwned = [ "devv" "nix-config" ".codex/config.toml" ];
+        userOwned = [ "devv" "nix-config" ".codex/config.toml" ".claude/plugins" ];
         readers = {
           claude = "claude";
           codex = "codex";

@@ -56,7 +56,9 @@ final: _prev:
     };
 
     agent-trace = final.callPackage ./agent-trace.nix { };
-    autoresearch-plugin = final.callPackage ./autoresearch-plugin.nix { bun = final.martin.bun-canary-bin; };
+    autoresearch-plugin = final.callPackage ./autoresearch-plugin.nix {
+      bun = if final.stdenv.hostPlatform.isDarwin then final.martin.bun-canary-bin else final.bun;
+    };
     bun-canary-bin = final.callPackage ./bun-canary-bin.nix { };
     atuin-bin = final.callPackage ./atuin-bin.nix { };
     atuin-port-hook = final.callPackage ./atuin-port-hook.nix { atuin = final.martin.atuin-bin; };
@@ -74,6 +76,7 @@ final: _prev:
     nub = final.callPackage ./nub.nix { };
     oh-my-pi = final.callPackage ./oh-my-pi.nix { };
     pi-coding-agent = final.callPackage ./pi-coding-agent.nix { };
+    plannotator = final.callPackage ./plannotator.nix { };
     agent-checkout = final.callPackage ./agent-checkout.nix { };
     recall = final.callPackage ./recall.nix { };
     sourcegraph-amp = final.callPackage ./sourcegraph-amp.nix { };

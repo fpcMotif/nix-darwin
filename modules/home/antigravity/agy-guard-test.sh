@@ -40,6 +40,7 @@ n=$((n + 1))
 seq 400 >"$tmp/long.zig"
 seq 20 >"$tmp/short.zig"
 seq 400 >"$tmp/notes.md"
+seq 400 >"$tmp/long.nix"
 check_read() {
   want=$1; args=$2; n=$((n + 1))
   out=$(jq -cn --argjson a "$args" --arg w "$tmp" \
@@ -55,6 +56,7 @@ check_read deny  "$(jq -cn --arg p "$tmp/long.zig" '{Path:$p}')"
 check_read allow "$(jq -cn --arg p "$tmp/long.zig" '{Path:$p,StartLine:1,EndLine:80}')"
 check_read allow "$(jq -cn --arg p "$tmp/short.zig" '{Path:$p}')"
 check_read allow "$(jq -cn --arg p "$tmp/notes.md" '{Path:$p}')"
+check_read allow "$(jq -cn --arg p "$tmp/long.nix" '{Path:$p}')"
 
 printf '%d checks, %d failed\n' "$n" "$fail"
 [ "$fail" -eq 0 ]

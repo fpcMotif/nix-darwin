@@ -18,6 +18,8 @@ let
     pack-mobile-claude = ".local/share/skill-packs/mobile/claude";
     pack-mobile-agents = ".local/share/skill-packs/mobile/agents";
     pack-convex-agents = ".local/share/skill-packs/convex/agents";
+    pack-web-claude = ".local/share/skill-packs/web/claude";
+    pack-web-agents = ".local/share/skill-packs/web/agents";
   };
 
   audiences = {
@@ -32,6 +34,7 @@ let
     pack-motion = [ "pack-motion-claude" "pack-motion-agents" ];
     pack-mobile = [ "pack-mobile-claude" "pack-mobile-agents" ];
     pack-convex = [ "pack-convex-agents" ];
+    pack-web = [ "pack-web-claude" "pack-web-agents" ];
   };
 
   hostsOf = id: audience:

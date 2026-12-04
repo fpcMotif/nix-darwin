@@ -24,7 +24,7 @@ if [ "$TOOL" = read_file ]; then
   TARGET=$(printf '%s' "$INPUT" | jq -r '.toolCall.args.Path // empty' 2>/dev/null)
   [ -z "$TARGET" ] && allow
   case "$TARGET" in
-    *.zig|*.rs|*.go|*.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.swift|*.c|*.h|*.cc|*.cpp|*.hpp|*.java|*.kt|*.nix|*.sh) ;;
+    *.zig|*.rs|*.go|*.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.swift|*.c|*.h|*.cc|*.cpp|*.hpp|*.java|*.kt|*.sh) ;;
     *) allow ;;
   esac
   [ -f "$TARGET" ] || allow
@@ -42,7 +42,7 @@ CMD=$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty' 2>/dev/
 [ -z "$CMD" ] && allow
 # Antigravity's terminal has no one to press q, so a full-screen program never exits.
 if printf '%s' "$CMD" | grep -Eq '(^|[;&|(]|&&|\|\|)[[:space:]]*(btm|top|htop|less|more|watch|vi|vim|nvim)([[:space:]]|$)'; then
-  jq -cn '{decision:"deny",reason:"Full-screen programs wait for a key that never comes here. Use a one-shot command instead: procs --sortd cpu | head -n 20 for processes, bat -pp FILE to read a file."}'
+  jq -cn '{decision:"deny",reason:"Full-screen programs wait for a key that never comes here. Use a one-shot command instead: procs --sortd cpu | head -n 20 for processes, bat -pp -r A:B FILE to read a file."}'
   exit 0
 fi
 CLAUDE_PAYLOAD=$(jq -cn --arg c "$CMD" --arg d "$CWD" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}')

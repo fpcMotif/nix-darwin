@@ -18,6 +18,7 @@ let
     "hammerspoon"
     "oh-my-pi"
     "pi-coding-agent"
+    "plannotator"
     "sourcegraph-amp"
   ];
 
@@ -27,6 +28,7 @@ let
     dojjo-bin = "djo";
     oh-my-pi = "omp";
     pi-coding-agent = "pi";
+    plannotator = "plannotator";
     sourcegraph-amp = "amp";
   };
 
