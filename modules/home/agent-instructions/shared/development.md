@@ -70,7 +70,7 @@ Ranked results alone cannot prove absence.
 
 ## Nix
 
-On the Mac, `nix`, `nix-build`, and `nix-shell` are iets, a faster Rust Nix client. Linux hosts, `sudo darwin-rebuild`, and the daemon run the real Nix.
+On the Mac, `nix`, `nix-build`, and `nix-shell` are iets, a faster Rust Nix client. Linux hosts, commands run under `sudo`, and the daemon run the real Nix.
 
 - **Use**: Run `nix` as usual. iets runs what it implements and hands the rest to the real Nix. A stderr line `iets: falling back to nix: REASON` marks a handoff, not an error.
 - **Check a change**: Run `nix eval --raw .#ATTR.drvPath` before a build. iets caches evaluations, so a repeat eval of unchanged files returns in milliseconds.

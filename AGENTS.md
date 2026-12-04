@@ -7,6 +7,7 @@ Repo-level guidance for coding agents working in this Nix configuration.
 - **Targets**: `darwinConfigurations.f` (`aarch64-darwin`, nix-darwin) is the active target. `nixosConfigurations.x230` and `nixosConfigurations.vm-aarch64-utm` are inactive NixOS scaffolds, and `homeConfigurations.martinfan-omakub` is a staged design target with no flake output yet.
 - **Pure Nix first**: Package CLI and dev tools in `modules/home/packages.nix` and custom or vendored derivations in `pkgs/` under `pkgs.martin.*` with versioned, immutable URLs. GUI apps with built-in self-updaters or privileged helpers (Dropbox, BetterMouse, BetterDisplay, Google Drive, Raycast) stay GUI-managed outside Nix (ADR-0005, 0011, 0012, 0013). Homebrew stays off by default.
 - **Cross-platform purity**: Darwin and Linux hosts share `modules/home/`. Gate macOS-only paths and tools behind `pkgs.stdenv.isDarwin` (ADR-0008).
+- **Apply**: `just switch` activates the working tree through nh. It runs without `sudo` and asks for it only to activate. `just build` dry-runs. Land changes with `jj pr --land`, because the nightly 04:30 auto-switch resets the system to `origin/main`.
 
 ## Agent skills
 
@@ -26,7 +27,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See [docs/ag
 
 ## HTTP
 
-`ax URL` is the required first choice for every HTTP request (fetch, discovery, extraction, and API calls). Use `curl` only when `ax` cannot support the required operation or has a concrete failure; state that reason.
+`ax URL` is the required first choice for every HTTP request (fetch, discovery, extraction, and API calls). Use `curl` only when `ax` cannot support the required operation or has a concrete failure; state that reason. Pipe raw JSON with `ax URL --body | jq`.
 
 ## Code Mode & programmatic execution
 
