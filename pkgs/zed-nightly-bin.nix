@@ -5,12 +5,12 @@
 }:
 
 let
-  version = "1.32.0+nightly.3550.0f009536a0262b3c0e1e10d25ad87162bab43a7f";
+  version = "1.33.0+nightly.3562.e0c88ef2133859cfe0259df9db2b80570588cda4";
 
   sources = {
     "aarch64-darwin" = {
       url = "https://zed-nightly-host.nyc3.digitaloceanspaces.com/${version}/Zed-aarch64.dmg";
-      hash = "sha256-Jl29oKIhQy0PQVUWCe+4hE/9+0tetTgkaRki7wft9ns=";
+      hash = "sha256-e4twJdGzb4/fpT86UBF3ouKJL5b+CS/OHIkS/cY0bV8=";
     };
   };
 

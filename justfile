@@ -159,7 +159,7 @@ drift:
 check:
     #!/usr/bin/env bash
     set -euo pipefail
-    checks=$(nix eval --raw '.#checks.aarch64-darwin' --apply 'cs: toString (builtins.attrNames cs)')
+    checks=$(nix eval --impure --raw --expr 'builtins.concatStringsSep " " (builtins.attrNames (builtins.getFlake (toString ./.)).checks.aarch64-darwin)')
     echo "check: darwinConfigurations.f.system $checks"
     nix build --no-link '.#darwinConfigurations.f.system' $(printf '.#checks.aarch64-darwin.%s ' $checks)
 

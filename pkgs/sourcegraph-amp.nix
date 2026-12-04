@@ -18,7 +18,7 @@ let
 in
 buildNpmPackage {
   pname = "sourcegraph-amp";
-  version = "0.0.1795910453-g12810b";
+  version = "0.0.1796356840-gef8b1b";
 
   src = ./sourcegraph-amp;
 

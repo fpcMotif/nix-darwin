@@ -13,12 +13,14 @@
     ];
     substituters = [
       "https://cache.nixos.org"
-      "https://claude-code.cachix.org"
+      "https://cache.numtide.com"
     ];
     trusted-public-keys = [
       "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-      "claude-code.cachix.org-1:YeXf2aNu7UTX8Vwrze0za1WEDS+4DuI2kVeWEE4fsRk="
+      "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
     ];
+    connect-timeout = 5;
+    fallback = true;
 
     # No auto-optimise-store: it can corrupt the store on macOS
     # (https://github.com/NixOS/nix/issues/7273). The scheduled

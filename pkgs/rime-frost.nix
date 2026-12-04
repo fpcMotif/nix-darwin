@@ -4,6 +4,6 @@
 fetchFromGitHub {
   owner = "gaboolic";
   repo = "rime-frost";
-  rev = "3ba4f1df224823079b947ce1553441c36097b124";
-  hash = "sha256-O3jmLz2gRd+zhyLwX871s0fyOwVQ5YFMiY5YoESn/8o=";
+  rev = "76baf497f06ed246f93bc0ff5e3f85210c45c024";
+  hash = "sha256-zHz8Agp98X96ZKlWKuNCtJTUVJjIBtthDHBx93ejA60=";
 }

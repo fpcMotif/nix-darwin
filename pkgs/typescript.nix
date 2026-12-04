@@ -7,20 +7,20 @@
 
 buildGo127Module (finalAttrs: {
   pname = "typescript";
-  version = "7.1.0-dev";
+  version = "7.2.0-dev";
 
   __structuredAttrs = true;
 
   src = fetchFromGitHub {
     owner = "microsoft";
     repo = "typescript";
-    rev = "0b0aeb31e416c280bcbef7d7734aa21e7d999cdd";
-    hash = "sha256-BCXBsswVjPO2LytAm+937h2k/q2I/a7R/6UNivl0MSQ=";
+    rev = "e2be4a6d4dec8c1cf4de2789d2a1e0f09a605a96";
+    hash = "sha256-Te+BDXzsDLMdz5KFlRS1/7aXZzxPErYiVa0tHt4oNdo=";
   };
 
   modRoot = "tsc";
 
-  vendorHash = "sha256-XmN6VfL922FqKUHRnBfGTuEUFbPELf8F6JINVMTz1/w=";
+  vendorHash = "sha256-uOK8ZM6oSDhUNXRIoz49zntm6r9A4PUjyNw3bJvYCoA=";
 
   tags = [ "noembed" ];
 
