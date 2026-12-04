@@ -106,6 +106,16 @@ lib.fix (checks: {
     inputs = [ pkgs.findutils pkgs.gawk ];
     args = [ self ];
   };
+  unit-doc-recipes = shellTest "unit-doc-recipes" {
+    script = ./unit/doc-recipes-test.sh;
+    inputs = [ pkgs.findutils pkgs.gnugrep pkgs.gnused ];
+    args = [ self ];
+  };
+  unit-nix-lint-rules = shellTest "unit-nix-lint-rules" {
+    script = ./unit/nix-lint-rules-test.sh;
+    inputs = [ pkgs.findutils pkgs.gnugrep pkgs.gnused ];
+    args = [ self ];
+  };
   unit-doc-checks-fixtures = shellTest "unit-doc-checks-fixtures" {
     script = ./unit/doc-checks-fixtures-test.sh;
     inputs = [ pkgs.findutils pkgs.gnugrep pkgs.gawk ];
