@@ -50,7 +50,7 @@ The last message of a task is the report. The user scans it before reading it.
 ## What I need from you
 
 - **Ask**: When the turn waits on the user, end with a section headed **What I need from you**. Every request for the user goes in that section.
-- **Item**: Number the items. Each item names one action or decision, where to do it, and what to reply. Example: "Run `sudo darwin-rebuild switch --flake ~/nix-config` in your terminal, then paste the last 20 lines." "I need you to rebuild" is too vague.
+- **Item**: Number the items. Each item names one action or decision, where to do it, and what to reply. Example: "Run `just switch` in `~/nix-config`, then paste the last 20 lines." "I need you to rebuild" is too vague.
 - **Order**: Put the quickest or most blocking item first. Say what you will continue meanwhile.
 - **Carry**: Repeat each unresolved item at the end of later turns until the user resolves it.
 - **None**: When nothing waits on the user, omit the section. End on the report's last line.
