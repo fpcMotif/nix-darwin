@@ -1,19 +1,21 @@
-# pstack comes from the Cursor plugin in Claude Code and from transformed Nix skills elsewhere, reuse first
+# pstack uses transformed Nix derivations across every harness, reuse first
 
 Status: accepted
 
-Upstream `pstack` (`cursor/plugins/pstack`) ships 47 skills, 23 principle leaves, playbooks, and subagents with Cursor-only names. Several of its skills duplicate skills already in our catalog (`tdd`, `teach`, `prototype`, `wait-what`, `writing-for-agents`, `diagnosing-bugs`, `simplify`, `code-review`). To avoid duplicate catalog noise while serving every agent harness:
-1. **Claude Code** loads `pstack` from the `pstack@cursor-plugins` plugin (`autoUpdate = true`) and hides the Nix copies via `claudeHiddenSkillIds`.
-2. **Other harnesses** get transformed derivations (`modules/home/claude/pstack.nix`) that reuse local skills, collapse 23 principles into `pstack-principles`, and route models via `~/.claude/pstack-models.md`.
+Upstream `pstack` (`cursor/plugins/pstack`) ships 44 skills, 24 principle leaves, playbooks, and subagents tailored to Cursor. Several skills duplicate curated catalog skills (`tdd`, `teach`, `prototype`, `wait-what`, `writing-for-agents`, `diagnosing-bugs`, `simplify`, `code-review`). To avoid duplicate catalog noise while giving every agent harness consistent skill names:
+1. Claude Code parks `pstack@cursor-plugins` in `disabledClaudePlugins` and reads the transformed Nix derivations (`15` selected skills including `blast-radius`, `correct`, and `reflect`, plus collapsed `pstack-principles`), `~/.claude/agents/poteto-agent.md`, and `~/.claude/pstack-models.md`.
+2. Non-Claude **Agent harnesses** receive the same Nix-transformed `pstack` skills (`16` derivations total) through shared picker directories.
+3. Nix installs playbook extensions (`feature-ext.md`, `bug-fix-ext.md`, `opening-a-pr-ext.md`, `autonomous-ext.md`) into `~/.agents/playbooks/` and validates every `extends:` anchor against `poteto-mode` bundled playbooks during Nix checks.
 
 ## Considered options
 
-- **Install all 47 upstream pstack skills verbatim into every harness.** Rejected: adds 23 separate principle entries and duplicate skills to every session, and leaves broken Cursor slugs outside Cursor.
-- **Vendor a forked copy of pstack in this repository.** Rejected: manual forks drift; build-time string transforms over a pinned input fail fast in `unit-pstack-hygiene` when an upstream anchor changes.
-- **Use the transformed Nix derivations in Claude Code too instead of the plugin.** Rejected for now: the operator enabled the upstream `pstack@cursor-plugins` plugin in Claude Code for direct upstream tracking.
+- **Install all upstream pstack leaves verbatim into every harness.** Rejected because adding 24 separate principle leaves and overlapping skills bloats sessions and leaves Cursor-specific references broken outside Cursor.
+- **Vendor a forked copy of pstack inside this repository.** Rejected because manual forks drift, while Nix build transforms over the pinned input fail fast in `unit-pstack-hygiene` if an upstream anchor changes.
+- **Keep `pstack@cursor-plugins` active in Claude Code alongside Nix derivations elsewhere.** Rejected because auto-updating Cursor plugin copies conflict with Nix curation, omit local workflow extensions (`tdd`, `code-review`, `jj`), and diverge from other harnesses.
 
 ## Consequences and trade-offs
 
-- Claude Code sees the raw Cursor plugin (63+ IDs), while Codex, OMP, and Antigravity see the transformed bundle (41 IDs).
-- Playbooks and helper scripts under `scripts/` live in the read-only Nix store for non-Claude harnesses; copy them out before installing `node_modules`.
-- **Reversal trigger:** If Cursor spellings in `pstack@cursor-plugins` misfire in Claude Code, drop the plugin and use the transformed Nix derivations there too.
+- Every harness sees one consistent `16`-derivation `pstack` subset and `pstack-principles` index instead of split Claude vs picker versions.
+- `pstack@cursor-plugins` remains parked in `disabledClaudePlugins` so existing plugin caches stay harmless without registering duplicate skills.
+- Playbook extension validation (`unit-pstack-playbooks`) requires `poteto-mode/scripts` to copy into the derivation output rather than symlinking outside `$out/playbooks`.
+- **Reversal trigger:** If an interactive Claude Code workflow requires uncurated upstream `pstack` plugin commands that cannot be transformed in Nix, re-enable `pstack@cursor-plugins` and switch `pstackDrvs` back to `pickers-outside-claude`.

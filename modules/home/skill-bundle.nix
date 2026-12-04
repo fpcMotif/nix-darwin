@@ -1,8 +1,9 @@
-{ inputs, lib, config, ... }:
+{ inputs, lib, pkgs, config, ... }:
 
 let
   curation = import ./claude/skill-curation.nix;
   mattpocock = import ./skill-bundle/mattpocock.nix { inherit lib inputs; };
+  addy = import ./skill-bundle/addy.nix { inherit lib pkgs inputs; };
   inherit (config.martin.agentSurface.bundleSkills) includeClaude;
 
   mattpocockRows = map
@@ -71,7 +72,9 @@ in
         source = inputs.impeccable + "/.agents/skills/impeccable";
         audience = "pickers-outside-claude";
       };
-    };
+    }
+    // lib.mapAttrs (_: source: { inherit source; audience = "pickers"; }) addy.tier1Drvs
+    // lib.mapAttrs (_: source: { inherit source; audience = "pack-web"; }) addy.packWebDrvs;
 
     martin.agentSurface.bundleSkills = {
       ids = enabledIds;

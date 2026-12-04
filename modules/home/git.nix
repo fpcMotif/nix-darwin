@@ -34,6 +34,10 @@
       ".env.local"
       ".env.*.local"
       "node_modules/"
+      ".artideck/"
+      ".ryugi/"
+      ".stately/"
+      ".plannotator/"
     ];
 
     settings = {

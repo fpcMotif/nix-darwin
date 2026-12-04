@@ -82,4 +82,21 @@ in
       fi
     done
   '';
+
+  home.activation.antigravityWorkflows = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    wfDir="${homeDir}/.gemini/config/workflows"
+    skillDir="${homeDir}/.gemini/config/skills"
+    if [ -n "''${DRY_RUN:-}" ]; then
+      echo "antigravity-workflows: would mirror skills from $skillDir to $wfDir" >&2
+    elif [ -d "$skillDir" ]; then
+      mkdir -p "$wfDir"
+      ${pkgs.findutils}/bin/find "$wfDir" -type l ! -exec test -e {} \; -delete 2>/dev/null || true
+      for s in "$skillDir"/*; do
+        if [ -f "$s/SKILL.md" ]; then
+          name=$(basename "$s")
+          ln -sf "$s/SKILL.md" "$wfDir/$name.md"
+        fi
+      done
+    fi
+  '';
 }

@@ -16,10 +16,13 @@ let
     "interrogate"
     "figure-it-out"
     "benchmark-checklist"
+    "blast-radius"
+    "correct"
+    "reflect"
     "show-me-your-work"
     "create-verification-skill"
     "maintain-verification-skill"
-  ];
+  ] ++ lib.optional (builtins.pathExists (pstackSkillsRoot + "/no-prose/SKILL.md")) "no-prose";
 
   # Keep the trigger-line rewrites in pstackTransform in step with this.
   pstackAliases = [
@@ -63,6 +66,10 @@ let
           "Plugin agents register under the plugin namespace. The bare name `poteto-agent` errors."
           "Plugin agents register under the plugin namespace; the bare name `poteto-agent` errors."
           "- Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**, on top of **unslop**."
+          "Write it through `unslop`"
+          "Run the finder at `skills/reflect/scripts/find-transcript.mjs` under the installed plugin"
+          "node <plugin>/skills/reflect/scripts/"
+          "For a pstack skill, also say that the copy becomes a separate skill named `<skill>`, beside the plugin's own copy (`pstack:<skill>` on Claude Code). pstack's routing can keep invoking the plugin's copy, so the edit is certain to apply only when the copy is invoked by its own name."
           "plugin-dev:skill-development"
           "- Before commit → `/deslop`. Before review → **no-comments**.\n"
           "(the **unslop** skill applies to log text too)"
@@ -90,6 +97,10 @@ let
           "The agent lives in `~/.claude/agents`, so the bare name resolves."
           "The agent lives in `~/.claude/agents`, so the bare name resolves."
           "- Prose, your reply included → the Writing section of CLAUDE.md, and **Writing the reply** below. Docs, PR descriptions, commit messages → `~/.claude/guidance/human-documents.md` on top of that. Agent-facing prose → the **writing-for-agents** skill."
+          "Write it through the Writing section of CLAUDE.md"
+          "Run `find-transcript.mjs` inside `reflect/scripts/`"
+          "node ~/.claude/skills/reflect/scripts/"
+          "These skills are Nix-managed symlinks under `~/.claude/skills/` and `~/.agents/skills/`, so route edits back to the source repository."
           "writing-for-agents"
           (pstackTddTrigger + "- Before commit → the **simplify** skill (`/simplify`). Before review → check comments. " + pstackCommentRule + "\n")
           "(the Writing section of CLAUDE.md applies to log text too)"
@@ -129,7 +140,7 @@ let
   pstackPrinciplesSkill = ''
     ---
     name: pstack-principles
-    description: pstack's 23 engineering principles as sections (laziness protocol, prove it works, model the domain, guard the context window, and more). Read a section when poteto-mode's Principles index names its id.
+    description: pstack's ${toString (builtins.length pstackPrinciples)} engineering principles as sections (laziness protocol, prove it works, model the domain, guard the context window, and more). Read a section when poteto-mode's Principles index names its id.
     ---
 
     # pstack principles
@@ -201,7 +212,7 @@ let
     for f in ${pstackSkillsRoot}/${id}/*; do
       fname="$(basename "$f")"
       if [ "${id}/$fname" = "poteto-mode/scripts" ]; then
-        ln -s ${pstackPotetoScripts} "$out/scripts"
+        cp -r ${pstackPotetoScripts} "$out/scripts"
       elif [ "$fname" != "SKILL.md" ]; then
         ln -s "$f" "$out/$fname"
       fi
@@ -226,10 +237,12 @@ let
   pstackAgentText = name: lib.replaceStrings
     [
       "description: Delegate subagent for code-writing and helper tasks spawned during a `/poteto-mode` run. Use for delegates, not as the runner for `/poteto-mode` itself. Spawn a fresh `poteto-agent` for each new task, and resume one only in the strict cases that poteto-mode's Subagents section names. Reads the `poteto-mode` skill's `SKILL.md` in full before any work, including its inline Principles index. Substituting `general-purpose` skips that read and drifts."
+      "With no path, before any other work, search `\${CLAUDE_CODE_PLUGIN_CACHE_DIR:-\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins}/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.claude-plugin/plugin.json` has the highest `version`. Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent."
       "Navigate to a leaf `principle-*` skill whenever you apply that principle."
     ]
     [
       "description: Subagent for poteto-mode playbook steps. It reads poteto-mode's SKILL.md and principles before working, which general-purpose does not. Use as `subagent_type` for any delegate a pstack playbook spawns; resume an existing poteto-agent instead of spawning a sibling."
+      "With no path, before any other work, read `~/.claude/skills/poteto-mode/SKILL.md` (or `~/.agents/skills/poteto-mode/SKILL.md`)."
       "Read the matching section of the `pstack-principles` skill whenever you apply a principle."
     ]
     (builtins.readFile (inputs.pstack-claude + "/plugins/pstack/agents/${name}"));
