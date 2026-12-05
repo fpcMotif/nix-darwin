@@ -8,6 +8,7 @@ let
   defaults = cfg.system.defaults;
   custom = defaults.CustomUserPreferences;
   postActivation = cfg.system.activationScripts.postActivation.text;
+  fontsActivation = cfg.system.activationScripts.fonts.text;
   home = cfg.home-manager.users.${user};
 
   hasPackage = name: packages: lib.any (pkg: lib.getName pkg == name) packages;
@@ -148,17 +149,14 @@ let
 
   expectedFonts = [
     "sf-mono"
-    "sf-symbols"
-    "MapleMono-NF-CN"
-    "fira-code"
-    "material-symbols"
+    "sf-pro"
+    "MapleMono-NF"
+    "jetbrains-mono"
     "nerd-fonts-dejavu-sans-mono"
     "nerd-fonts-fira-code"
     "nerd-fonts-roboto-mono"
     "nerd-fonts-symbols-only"
-    "noto-fonts-cjk-sans"
     "noto-fonts-color-emoji"
-    "source-han-mono"
   ];
 
   systemDefaultsChecks =
@@ -233,7 +231,10 @@ let
       (helpers.assertTest "darwin-settings-fonts-count"
         (builtins.length cfg.fonts.packages == builtins.length expectedFonts)
         "fonts.packages should contain exactly ${toString (builtins.length expectedFonts)} fonts but has ${toString (builtins.length cfg.fonts.packages)}")
-      (expectActivation "fonts-registry-refresh" "atsutil databases -remove")
+      (helpers.assertTest "darwin-settings-fonts-activation-sync"
+        (lib.all (needle: lib.hasInfix needle fontsActivation) [ ".manifest.sha256" "--checksum" ]
+        && !(lib.hasInfix "atsutil" (fontsActivation + postActivation)))
+        "fonts activation should sync only when the font manifest changes, without clearing the font registry")
     ]
     ++ map
       (name:

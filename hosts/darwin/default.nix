@@ -123,7 +123,7 @@
       };
 
       font = {
-        family = "Maple Mono NF CN";
+        family = "Maple Mono NF";
         size = 14;
         thicken = true;
         adjustCellHeight = "15%";
