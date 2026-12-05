@@ -57,7 +57,7 @@ stdenvNoCC.mkDerivation {
     makeWrapper ${lib.getExe bun} $out/bin/traits \
       --add-flags $out/libexec/traits/traits/main.ts \
       --suffix PATH : ${lib.makeBinPath [ git ]} \
-      --run 'if [ -z "''${TYPESAFE_API_KEY:-}" ] && [ -x /usr/bin/security ]; then _k="$(/usr/bin/security find-generic-password -s typesafe-api-key -w 2>/dev/null || true)"; [ -n "$_k" ] && export TYPESAFE_API_KEY="$_k"; unset _k; fi'
+      --run 'if [ -z "''${TYPESAFE_API_KEY:-}" ] && [ -x /usr/bin/security ]; then _k="$(/usr/bin/security find-generic-password -s typesafe-api-key -w 2>/dev/null || true)"; [ -n "$_k" ] && export TYPESAFE_API_KEY="$_k"; unset _k; fi; if [ -z "''${GEMINI_API_KEY:-}" ] && [ -x /usr/bin/security ]; then _k="$(/usr/bin/security find-generic-password -s gemini-api-key -w 2>/dev/null || true)"; [ -n "$_k" ] && export GEMINI_API_KEY="$_k"; unset _k; fi'
     runHook postInstall
   '';
 

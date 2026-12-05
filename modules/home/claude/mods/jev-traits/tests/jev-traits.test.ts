@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 const TRAITS = '/repo/.agents/traits'
 const KEYED = { options: { typesafe_api_key: 'test-key' } }
+const BOTH_KEYED = { options: { typesafe_api_key: 'test-key', gemini_api_key: 'gemini-test-key' } }
 
 type Verdict = 'fix' | 'check' | 'unsure' | 'pass'
 type Spawn = { argv: string[]; cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: number }
@@ -57,13 +58,16 @@ function cliReport(
 
 const CLEAN: Answer = { exitCode: 0, stdout: cliReport([{ verdict: 'pass', violation: 0.02 }]) }
 
-type Keys = { readonly env?: string; readonly keychain?: string }
+type Keys = { readonly env?: string; readonly keychain?: string; readonly geminiEnv?: string; readonly geminiKeychain?: string }
 
 function world(on: On, answer = CLEAN, traitFiles = ['fetch_timeout.md'], sessionRoot = '/repo', keys: Keys = {}) {
   const spawns: Spawn[] = []
   const statuses: (string | undefined)[] = []
   mock.clock(on)
-  mock.env(on, keys.env === undefined ? {} : { TYPESAFE_API_KEY: keys.env })
+  mock.env(on, {
+    ...(keys.env === undefined ? {} : { TYPESAFE_API_KEY: keys.env }),
+    ...(keys.geminiEnv === undefined ? {} : { GEMINI_API_KEY: keys.geminiEnv }),
+  })
   on('session.root', () => ({ value: sessionRoot }))
   on('fs.exists', (_, e) => ({ value: e.path === TRAITS }))
   on('fs.list', (_, e) => {
@@ -73,10 +77,13 @@ function world(on: On, answer = CLEAN, traitFiles = ['fetch_timeout.md'], sessio
     return { value: [] }
   })
   on('process.run', (_, e) => {
-    if (e.argv[0] === 'security')
-      return keys.keychain === undefined
+    if (e.argv[0] === 'security') {
+      const service = e.argv[e.argv.indexOf('-s') + 1]
+      const secret = service === 'gemini-api-key' ? keys.geminiKeychain : keys.keychain
+      return secret === undefined
         ? { value: { exitCode: 44, stdout: '', stderr: 'not found', isStdoutTruncated: false, isStderrTruncated: false } }
-        : { value: { exitCode: 0, stdout: `${keys.keychain}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+        : { value: { exitCode: 0, stdout: `${secret}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     spawns.push({ argv: [...e.argv], ...e.init })
     if ('reject' in answer) return { deny: answer.reject }
     return {
@@ -396,4 +403,66 @@ test('/traits lists stored traits from traits ls', KEYED, async ($, on) => {
   expect(spawns[0]?.env).toBeUndefined()
   expect(ran.text).toContain('Traits: 1 in /repo/.agents/traits')
   expect(ran.text).toContain('  project/fetch_timeout: .agents/traits/project/fetch_timeout.md')
+})
+
+describe('gemini decision provider switching', () => {
+  test('/traits use switches session provider between default jev and gemini', BOTH_KEYED, async ($, on) => {
+    const { spawns, statuses } = world(on)
+    await $.tool.call(edit('await fetch(url)'))
+    expect(spawns[0]?.argv).not.toContain('--provider')
+    expect(spawns[0]?.env).toEqual({ TYPESAFE_API_KEY: 'test-key' })
+    expect(statuses.at(-1)).toContain('jev ✓')
+
+    const switched = await $.command.run({
+      command: 'traits',
+      args: 'use gemini',
+      origin: { kind: 'composer' },
+      presentation: { isFullscreen: false, columns: 100 },
+    })
+    expect(switched.text).toContain('jev-traits provider: gemini · gemini-decision-1')
+
+    await $.tool.call(edit('await fetch(url)'))
+    expect(flagValue(spawns[1]?.argv ?? [], '--provider')).toBe('gemini')
+    expect(spawns[1]?.argv).not.toContain('--model')
+    expect(spawns[1]?.env).toEqual({ GEMINI_API_KEY: 'gemini-test-key' })
+    expect(statuses.at(-1)).toContain('gemini ✓')
+
+    const back = await $.command.run({
+      command: 'traits',
+      args: 'use jev',
+      origin: { kind: 'composer' },
+      presentation: { isFullscreen: false, columns: 100 },
+    })
+    expect(back.text).toContain('jev-traits provider: jev · jev-latest')
+
+    await $.tool.call(edit('await fetch(url)'))
+    expect(spawns[2]?.argv).not.toContain('--provider')
+    expect(spawns[2]?.env).toEqual({ TYPESAFE_API_KEY: 'test-key' })
+  })
+
+  test('check_traits provider parameter overrides one check without changing default jev mode', BOTH_KEYED, async ($, on) => {
+    const { spawns } = world(on)
+    const ran = await $.tool.call({ tool: 'mcp__jev-traits__check_traits', target: 'staged', provider: 'gemini' })
+    expect(flagValue(spawns[0]?.argv ?? [], '--provider')).toBe('gemini')
+    expect(spawns[0]?.env).toEqual({ GEMINI_API_KEY: 'gemini-test-key' })
+    expect(String(ran.result)).toContain('gemini-decision-1')
+
+    await $.tool.call(edit('await fetch(url)'))
+    expect(spawns[1]?.argv).not.toContain('--provider')
+    expect(spawns[1]?.env).toEqual({ TYPESAFE_API_KEY: 'test-key' })
+  })
+
+  test('reads Gemini key from Keychain before GEMINI_API_KEY and shows Keychain help when missing', async ($, on) => {
+    const missing = world(on)
+    const missingReply = await $.tool.call({ tool: 'mcp__jev-traits__check_traits', target: 'staged', provider: 'gemini' })
+    expect(missing.spawns.length).toBe(0)
+    expect(String(missingReply.result)).toContain('security add-generic-password -U -a "$USER" -s gemini-api-key -w')
+
+    const withKeychain = world(on, CLEAN, ['fetch_timeout.md'], '/repo', {
+      geminiEnv: 'env-gemini',
+      geminiKeychain: 'keychain-gemini',
+    })
+    await $.tool.call({ tool: 'mcp__jev-traits__check_traits', target: 'staged', provider: 'gemini' })
+    expect(withKeychain.spawns[0]?.env).toEqual({ GEMINI_API_KEY: 'keychain-gemini' })
+  })
 })
