@@ -59,6 +59,30 @@ let
           | uniq -c \
           | sort -nr \
           | sed -n '1,40p' || true
+
+        section "Stale Nix Font Handles"
+        stale_fonts="$(
+          /usr/sbin/lsof -n -P -w -u "$(/usr/bin/id -un)" -F pcn 2>/dev/null \
+            | awk '
+                /^p/ { pid = substr($0, 2); next }
+                /^c/ { cmd = substr($0, 2); next }
+                /^n\/Library\/Fonts\/Nix Fonts\// {
+                  path = substr($0, 2)
+                  print cmd "\t" pid "\t" path
+                }
+              ' \
+            | sort -u \
+            | while IFS=$'\t' read -r cmd pid path; do
+                if [ ! -e "$path" ]; then
+                  printf '%s (pid %s): %s\n' "$cmd" "$pid" "$path"
+                fi
+              done || true
+        )"
+        if [ -n "$stale_fonts" ]; then
+          printf '%s\n' "$stale_fonts"
+        else
+          printf 'OK: no stale Nix Fonts handles\n'
+        fi
       } > "$tmp"
 
       mv "$tmp" "$latest"
