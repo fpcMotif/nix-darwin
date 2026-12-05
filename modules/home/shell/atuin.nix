@@ -4,7 +4,12 @@ let
   atuinExe = "${config.home.profileDirectory}/bin/atuin";
   hookEvents = [ "PreToolUse" "PostToolUse" "PostToolUseFailure" ];
   claudeHooks = map
-    (event: { inherit event; matcher = "Bash"; command = "${atuinExe} hook claude-code"; })
+    (event: {
+      inherit event;
+      matcher = "Bash";
+      command = "${atuinExe} hook claude-code";
+      async = event != "PreToolUse";
+    })
     hookEvents;
   codexHooks = lib.concatMapStrings
     (event: ''

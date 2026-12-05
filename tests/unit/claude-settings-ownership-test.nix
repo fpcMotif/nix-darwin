@@ -74,6 +74,13 @@ let
   hooksNewPolicy = basePolicy // {
     add = basePolicy.add ++ [
       { event = "PostToolUse"; matcher = "Edit|Write"; command = "$HOME/.claude/hooks/moved.sh"; }
+      { event = "PostToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/record.sh"; }
+    ];
+  };
+  hooksAsyncPolicy = basePolicy // {
+    add = basePolicy.add ++ [
+      { event = "PostToolUse"; matcher = "Edit|Write"; command = "$HOME/.claude/hooks/moved.sh"; }
+      { event = "PostToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/record.sh"; async = true; }
     ];
   };
   # The production marker hooks, as the workspace-backend module contributes them.
@@ -102,6 +109,7 @@ let
   dojjo = mkOwnership (backendPolicy "dojjo");
   hooksOld = mkOwnership hooksOldPolicy;
   hooksNew = mkOwnership hooksNewPolicy;
+  hooksAsync = mkOwnership hooksAsyncPolicy;
 in
 pkgs.runCommand "unit-claude-settings-ownership"
 { nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.coreutils pkgs.diffutils ]; }
@@ -114,6 +122,7 @@ pkgs.runCommand "unit-claude-settings-ownership"
       ${worktrunk.command}/bin/claude-settings-ownership \
       ${dojjo.command}/bin/claude-settings-ownership \
       ${hooksOld.command}/bin/claude-settings-ownership \
-      ${hooksNew.command}/bin/claude-settings-ownership
+      ${hooksNew.command}/bin/claude-settings-ownership \
+      ${hooksAsync.command}/bin/claude-settings-ownership
     touch $out
   ''

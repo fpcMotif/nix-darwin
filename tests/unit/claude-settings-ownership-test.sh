@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -ne 8 ]; then
-  echo "usage: claude-settings-ownership-test.sh CURRENT OLD NEW RETIRED-SEED-NEW WORKTRUNK DOJJO HOOKS-OLD HOOKS-NEW" >&2
+if [ "$#" -ne 9 ]; then
+  echo "usage: claude-settings-ownership-test.sh CURRENT OLD NEW RETIRED-SEED-NEW WORKTRUNK DOJJO HOOKS-OLD HOOKS-NEW HOOKS-ASYNC" >&2
   exit 2
 fi
 current=$1
@@ -13,6 +13,7 @@ worktrunk=$5
 dojjo=$6
 hooks_old=$7
 hooks_new=$8
+hooks_async=$9
 work=$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-ownership.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
@@ -395,5 +396,21 @@ cmp -s "$work/owned.before-repeat" "$owned_settings" \
   || fail "repeated owned-hook activation rewrote settings"
 cmp -s "$work/owned-state.before-repeat" "$owned_state" \
   || fail "repeated owned-hook activation rewrote state"
+
+"$hooks_async" "$owned_home"
+assert_json '
+  [.hooks.PostToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command == "$HOME/.claude/hooks/record.sh")]
+  == [{"type":"command","command":"$HOME/.claude/hooks/record.sh","async":true}]
+  and ([.hooks.PreToolUse[] | .hooks[] | select(has("async"))] | length) == 0
+' "$owned_settings" "an owned hook declared async was not written once with async: true"
+assert_json '
+  any(.hooks[]; .command == "$HOME/.claude/hooks/record.sh" and .async == true)
+' "$owned_state" "ownership state did not record the async hook"
+
+async_home="$work/async-hooks-home"
+"$hooks_async" "$async_home"
+assert_json '
+  [.hooks.PostToolUse[] | .hooks[] | select(.command == "$HOME/.claude/hooks/record.sh") | .async] == [true]
+' "$(settings_in "$async_home")" "a fresh settings.json did not get the async hook"
 
 printf 'PASS unit-claude-settings-ownership\n'

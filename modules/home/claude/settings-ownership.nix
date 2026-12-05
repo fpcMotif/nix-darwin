@@ -56,6 +56,16 @@ let
               false
             end);
 
+    def is_async: .async // false;
+
+    def hook_entry($hook):
+      { type: "command", command: $hook.command }
+      + (if ($hook | is_async) then { async: true } else {} end);
+
+    def hook_state($hook):
+      { event: $hook.event, matcher: $hook.matcher, command: $hook.command }
+      + (if ($hook | is_async) then { async: true } else {} end);
+
     def add_hook($hook):
       if has_event_command(.; $hook) then
         .
@@ -65,14 +75,15 @@ let
         | (if ($hooks[$hook.event] | type) == "array" then $hooks[$hook.event] else [] end) as $groups
         | .hooks = $hooks
         | .hooks[$hook.event] = $groups + [
-            { matcher: $hook.matcher, hooks: [{ type: "command", command: $hook.command }] }
+            { matcher: $hook.matcher, hooks: [hook_entry($hook)] }
           ]
       end;
 
     # Removes only the exact entry Nix once added: same event, matcher, and full
     # command. A group or event that held nothing else goes with it.
     def is_owned_command($hook):
-      type == "object" and .type == "command" and .command == $hook.command;
+      type == "object" and .type == "command" and .command == $hook.command
+      and is_async == ($hook | is_async);
 
     def has_exact_hook($settings; $hook):
       any(event_groups($settings; $hook.event)[];
@@ -80,7 +91,8 @@ let
           and (.hooks | type) == "array" and any(.hooks[]; is_owned_command($hook)));
 
     def same_hook($a; $b):
-      $a.event == $b.event and $a.matcher == $b.matcher and $a.command == $b.command;
+      $a.event == $b.event and $a.matcher == $b.matcher and $a.command == $b.command
+      and ($a | is_async) == ($b | is_async);
 
     def remove_hook($hook):
       event_groups(.; $hook.event) as $groups
@@ -156,7 +168,7 @@ let
             owned: ($own | map({ path: .path, value: .value })),
             hooks: [ $additions[] as $hook
               | select(has_exact_hook($updated; $hook))
-              | { event: $hook.event, matcher: $hook.matcher, command: $hook.command } ]
+              | hook_state($hook) ]
           } as $newState
         | ((($own | map(.path))
             + ($defaults | map(.path))
