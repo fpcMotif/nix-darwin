@@ -2,7 +2,7 @@
 
 let
   cfg = config.martin.agentSurface;
-  hookSpec = lib.types.attrsOf lib.types.str;
+  hookSpec = lib.types.attrsOf (lib.types.either lib.types.str lib.types.bool);
 in
 {
   options.martin.agentSurface = {
