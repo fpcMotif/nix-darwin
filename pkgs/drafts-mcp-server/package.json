@@ -3,6 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "dependencies": {
-    "@agiletortoise/drafts-mcp-server": "1.0.12"
+    "@agiletortoise/drafts-mcp-server": "1.0.13"
   }
 }

@@ -4,6 +4,6 @@ writeShellApplication {
   name = "calldiff";
   runtimeInputs = [ bun git nodejs-slim_26 ];
   text = ''
-    exec bunx calldiff@0.5.0 "$@"
+    exec bunx calldiff@0.6.0 "$@"
   '';
 }

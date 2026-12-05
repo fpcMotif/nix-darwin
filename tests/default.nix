@@ -357,7 +357,7 @@ lib.fix (checks: {
 
   smoke-build-iets = onlyOn "darwin" "smoke-build-iets"
     (pkgs.runCommand "smoke-build-iets" { } ''
-      echo "Building iets with pkgs/iets/host-system.patch applied..."
+      echo "Building iets..."
       test -x ${pkgs.martin.iets-classic}/bin/nix
       touch $out
     '');
