@@ -125,42 +125,42 @@ lib.fix (checks: {
   unit-shell-guard = shellTest "unit-shell-guard" {
     script = ../modules/home/claude/hooks/shell-guard-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.zoxide ];
-    args = [ ../modules/home/claude/hooks/shell-guard.sh ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/shell-guard" ];
   };
   unit-search-guard = shellTest "unit-search-guard" {
     script = ../modules/home/claude/hooks/search-guard-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.coreutils ];
-    args = [ ../modules/home/claude/hooks/search-guard.sh ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/search-guard" ];
   };
   unit-agy-guard = shellTest "unit-agy-guard" {
     script = ../modules/home/antigravity/agy-guard-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.zoxide pkgs.coreutils ];
-    args = [ ../modules/home/antigravity/agy-guard.sh ../modules/home/claude/hooks/shell-guard.sh ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/agy-guard" "${pkgs.martin.claude-hooks}/bin/shell-guard" ];
   };
   unit-browser-file-guard = shellTest "unit-browser-file-guard" {
     script = ../modules/home/claude/hooks/browser-file-guard-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep ];
-    args = [ ../modules/home/claude/hooks/browser-file-guard.sh ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/browser-file-guard" ];
   };
   unit-pr-body-guard = shellTest "unit-pr-body-guard" {
     script = ../modules/home/claude/hooks/pr-body-guard-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.coreutils ];
-    args = [ ../modules/home/claude/hooks/pr-body-guard.sh ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/pr-body-guard" ];
   };
   unit-vesalius-language-guard = shellTest "unit-vesalius-language-guard" {
     script = ../modules/home/claude/hooks/vesalius-language-guard-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep ];
-    args = [ ../modules/home/claude/hooks/vesalius-language-guard.sh ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/vesalius-language-guard" ];
   };
   unit-context-handoff = shellTest "unit-context-handoff" {
     script = ../modules/home/claude/hooks/context-handoff-test.sh;
     inputs = [ pkgs.jq pkgs.coreutils ];
-    args = [ ../modules/home/claude/hooks/context-handoff.sh ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/context-handoff" ];
   };
   unit-shell-routing = shellTest "unit-shell-routing" {
     script = ../modules/home/claude/hooks/shell-routing-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep ];
-    args = [ ../modules/home/claude/hooks/shell-routing.sh ../modules/home/claude/claude-adapter.md ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/shell-routing" ../modules/home/claude/claude-adapter.md ];
   };
   unit-recall = shellTest "unit-recall" {
     script = ../modules/home/recall/recall-test.sh;
@@ -249,7 +249,7 @@ lib.fix (checks: {
     in shellTest "unit-pstack-commands" {
       script = ./unit/pstack-commands-test.sh;
       inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.zoxide pkgs.coreutils ];
-      args = [ ../modules/home/claude/hooks/shell-guard.sh ]
+      args = [ "${pkgs.martin.claude-hooks}/bin/shell-guard" ]
         ++ map (drv: "${drv}/SKILL.md") (builtins.attrValues pstack.pstackDrvs);
     };
   unit-pstack-playbooks =

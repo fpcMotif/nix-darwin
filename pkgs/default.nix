@@ -56,6 +56,7 @@ final: _prev:
     };
 
     agent-trace = final.callPackage ./agent-trace.nix { };
+    claude-hooks = final.callPackage ./claude-hooks.nix { };
     autoresearch-plugin = final.callPackage ./autoresearch-plugin.nix {
       bun = if final.stdenv.hostPlatform.isDarwin then final.martin.bun-canary-bin else final.bun;
     };

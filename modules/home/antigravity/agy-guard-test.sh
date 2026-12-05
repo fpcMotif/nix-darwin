@@ -1,7 +1,7 @@
 #!/bin/bash
 # The nix check runs the hooks from the store, so it passes their paths in.
-HOOK=${1:-$(dirname "$0")/agy-guard.sh}
-SHELL_GUARD=${2:-$(dirname "$0")/../claude/hooks/shell-guard.sh}
+HOOK=${1:-$(dirname "$0")/../../../../result/bin/agy-guard}
+SHELL_GUARD=${2:-$(dirname "$0")/../../../../result/bin/shell-guard}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 printf '#!/bin/bash\nexit 1\n' >"$tmp/broken.sh"
@@ -14,7 +14,7 @@ check() {
   want=$1; tool=$2; cmd=$3; shift 3; n=$((n + 1))
   out=$(jq -cn --arg t "$tool" --arg c "$cmd" --arg w "$tmp" \
     '{toolCall:{name:$t,args:{CommandLine:$c}},workspacePaths:[$w],conversationId:"c",stepIdx:1}' \
-    | bash "$HOOK" "${@:-$SHELL_GUARD}"); rc=$?
+    | "$HOOK" "${@:-$SHELL_GUARD}"); rc=$?
   got=$(printf '%s' "$out" | jq -r '.decision' 2>/dev/null)
   if [ "$rc" -ne 0 ] || [ "$got" != "$want" ]; then
     fail=$((fail + 1)); printf 'FAIL want=%s got=%s rc=%s: %s %s\n  %s\n' "$want" "$got" "$rc" "$tool" "$cmd" "$out"
@@ -45,7 +45,7 @@ check_read() {
   want=$1; args=$2; n=$((n + 1))
   out=$(jq -cn --argjson a "$args" --arg w "$tmp" \
     '{hookEventName:"PreToolUse",toolCall:{name:"read_file",args:$a},workspacePaths:[$w],conversationId:"c",stepIdx:1}' \
-    | bash "$HOOK" "$SHELL_GUARD"); rc=$?
+    | "$HOOK" "$SHELL_GUARD"); rc=$?
   got=$(printf '%s' "$out" | jq -r '.decision' 2>/dev/null)
   if [ "$rc" -ne 0 ] || [ "$got" != "$want" ]; then
     fail=$((fail + 1)); printf 'FAIL want=%s got=%s rc=%s: read_file %s\n  %s\n' "$want" "$got" "$rc" "$args" "$out"

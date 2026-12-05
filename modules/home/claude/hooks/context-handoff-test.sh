@@ -1,6 +1,6 @@
 #!/bin/bash
 # The nix check runs the hook from the store, so it passes that path in.
-HOOK=${1:-$(dirname "$0")/context-handoff.sh}
+HOOK=${1:-$(dirname "$0")/../../../../result/bin/context-handoff}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export CONTEXT_HANDOFF_DIR="$tmp/state"
@@ -9,7 +9,7 @@ NEW="$tmp/new.jsonl"
 printf '{"type":"user"}\n' >"$OLD"
 printf '{"type":"user"}\n' >"$NEW"
 fail=0; n=0
-run() { mode=$1; shift; jq -cn "$@" | bash "$HOOK" "$mode"; }
+run() { mode=$1; shift; jq -cn "$@" | "$HOOK" "$mode"; }
 expect() {
   label=$1; got=$2; want=$3; n=$((n + 1))
   case "$got" in

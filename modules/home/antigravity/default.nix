@@ -3,10 +3,7 @@
 let
   inherit (pkgs.stdenv.hostPlatform) isDarwin;
   homeDir = config.home.homeDirectory;
-  guards = lib.concatMapStringsSep " " (p: "${p}") [
-    ../claude/hooks/search-guard.sh
-    ../claude/hooks/shell-guard.sh
-  ];
+  agyGuard = "${pkgs.martin.claude-hooks}/bin/agy-guard";
   mcpSeed = {
     fff = {
       command = "${homeDir}/.nix-profile/bin/fff-mcp";
@@ -34,14 +31,14 @@ let
 in
 {
   home.file = {
-    ".gemini/config/hooks/agy-guard.sh" = { source = ./agy-guard.sh; executable = true; };
+    ".gemini/config/hooks/agy-guard".source = agyGuard;
     ".gemini/config/plugins/autoresearch".source = pkgs.martin.autoresearch-plugin;
     ".gemini/config/hooks.json".source = pkgs.writeText "antigravity-hooks.json" (builtins.toJSON (config.martin.agentSurface.antigravityHookGroups // {
       shell-guards = {
         SessionStart = [
           {
             type = "command";
-            command = "~/.gemini/config/hooks/agy-guard.sh";
+            command = "~/.gemini/config/hooks/agy-guard";
             timeout = 5;
           }
         ];
@@ -51,7 +48,7 @@ in
             hooks = [
               {
                 type = "command";
-                command = "~/.gemini/config/hooks/agy-guard.sh ${guards}";
+                command = "~/.gemini/config/hooks/agy-guard";
                 timeout = 10;
               }
             ];
