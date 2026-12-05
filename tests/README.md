@@ -1,61 +1,7 @@
 # Tests
 
-Lightweight test suite for this flake. Wired into `flake.nix` as
-`checks.<system>` so `nix flake check` runs everything.
-
-## Layout
-
-```
-tests/
-|-- default.nix                              # entry point, builds the check set
-|-- lib/
-|   |-- assertions.nix                       # tiny assertTest / testSuite helpers
-|   `-- zsh-module-eval.nix                  # evaluates modules/home/zsh.nix standalone for cheap toggles
-|-- unit/
-|   |-- mksystem-test.nix                    # lib/mkSystem.nix shape and current host contract
-|   |-- overlay-test.nix                     # pkgs/default.nix overlay, attrs, metadata
-|   |-- format-test.nix                      # formatter wiring and nixpkgs-fmt check
-|   |-- skill-router-test.nix                # runs the tools/skill-router bun suite offline (spawn-seam gate)
-|   |-- claude-settings-ownership-test.nix   # generated settings reconciler fixture
-|   |-- claude-settings-ownership-test.sh    # temporary-home behavior checks
-|   |-- adr-files-test.sh                    # docs/adr holds only .md files
-|   |-- adr-numbers-test.sh                  # ADR number prefixes are present and unique
-|   |-- doc-links-test.sh                    # relative links in maintained docs resolve
-|   |-- doc-checks-fixtures-test.sh          # the three docs checks fail on broken fixtures
-|   |-- build-workflow-test.sh               # CI builds every checks.<system> name, none by hand
-|   |-- module-seams-test.nix                # doc-lock, workspace-backend, and zsh toggles without a host
-|   `-- zsh-vi-mode-test.sh                  # martin.shell.viMode keymap contract in a sandboxed zsh
-`-- integration/
-    `-- configurations-eval-test.nix         # current darwin/nixos configs and host wiring
-```
-
-## Running locally
-
-```bash
-# Every checks.aarch64-darwin attribute plus the darwin system build
-just check
-
-# All checks for the current system
-nix flake check --print-build-logs
-
-# A single check
-nix build .#checks.aarch64-darwin.unit-mksystem --no-link
-nix build .#checks.aarch64-darwin.unit-overlay --no-link
-nix build .#checks.aarch64-darwin.unit-format --no-link
-nix build .#checks.aarch64-darwin.unit-auto-update --no-link
-nix build .#checks.aarch64-darwin.unit-agent-guides --no-link
-nix build .#checks.aarch64-darwin.unit-skill-router --no-link
-nix build .#checks.aarch64-darwin.unit-skill-hygiene --no-link
-nix build .#checks.aarch64-darwin.unit-claude-settings-ownership --no-link
-nix build .#checks.aarch64-darwin.integration-configurations-eval --no-link
-nix build .#checks.aarch64-darwin.smoke-build-oh-my-pi --no-link
-nix build .#checks.aarch64-darwin.smoke-build-toolchain --no-link
-
-# List available checks for a system
-nix eval --json '.#checks.aarch64-darwin' --apply 'builtins.attrNames'
-```
-
-Replace `aarch64-darwin` with `x86_64-linux` on Linux hosts.
+`just check` builds every check; `just check-one NAME` builds one. CI builds
+every name in `tests/default.nix` with no workflow edit.
 
 ## What each test does
 
@@ -75,6 +21,8 @@ Replace `aarch64-darwin` with `x86_64-linux` on Linux hosts.
 | `unit-adr-files`                    | `docs/adr/` holds only `.md` files, so no rendered page or export sits beside an ADR as a second copy. |
 | `unit-adr-numbers`                  | Every ADR name starts with a four-digit number, and no two ADRs share one. |
 | `unit-doc-links`                    | Relative links and images in `docs/**/*.md`, `AGENTS.md`, and `GLOSSARY.md` resolve to existing paths. Skips URLs, anchors, fenced blocks, and inline code. |
+| `unit-doc-recipes`                  | Every `` `just NAME` `` in the maintained docs and agent guides names a recipe the justfile defines, and every `scripts/*.sh` or `scripts/*.py` path they name exists. |
+| `unit-nix-lint-rules`               | No `.nix` file outside `references/` uses `<nixpkgs>`, an eval-time `builtins.fetch*`, `mkIf true`, `optional true`, or `with lib;`. |
 | `unit-doc-checks-fixtures`          | The three docs checks pass a clean fixture tree and fail broken ones, naming the offending file. |
 | `unit-build-workflow`               | Both `build.yml` check jobs read the `checks.<system>` names with `builtins.attrNames` and build them all. The workflow names no check by hand. |
 | `unit-claude-settings-ownership`          | Runs the production jq reconciler in temporary homes; checks own/default/add semantics, safe stale-key cleanup, dry-run immutability, and byte-identical no-ops. |
@@ -118,27 +66,3 @@ every switch, so it never restates the curation lists); the deferred
 VM tier (Tier 3) is designed in `docs/design/darwin-activation-vm-harness.md`.
 The overall strategy is recorded in
 `docs/adr/0004-macos-settings-testing-strategy.md`.
-
-## CI
-
-`.github/workflows/build.yml` does not run `nix flake check`. Two jobs build
-the checks:
-
-- `flake-check` on `ubuntu-latest` builds every `checks.x86_64-linux` attribute.
-- `darwin` on `macos-14` builds every `checks.aarch64-darwin` attribute.
-
-Each job reads the names with `builtins.attrNames`, as `just check` does. A
-check added to `tests/default.nix` therefore runs in CI with no workflow edit.
-`unit-build-workflow` fails if `build.yml` names an individual check.
-Platform-specific checks skip themselves off-platform, so both jobs build the
-same names.
-
-After its checks, the `darwin` job builds the dev shell and runs the
-source-build guard. Then it builds `darwinConfigurations.f`. The `nixos` and
-`nixos-aarch64` jobs build the NixOS hosts. They and `darwin` start once
-`flake-check` passes.
-
-`unit-skill-router` runs in both jobs, so the `tools/skill-router` bun suite
-runs on both runners. It uses the canary Bun on macOS and stock `pkgs.bun` on
-Linux. It is the only automated gate on the spawn seam. Run it locally with
-`just test-router`.

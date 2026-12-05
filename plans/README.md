@@ -17,18 +17,18 @@ starting, honor its STOP conditions, and update your row when done.
 | [001](001-skill-router-sync-safe-replace.md) | `skill-router sync` never deletes anything except a stale symlink | P1 | S | — | [#425](https://github.com/fpcMotif/nix-darwin/issues/425) | TODO |
 | [002](002-justfile-switch-recipes-share-gates.md) | Every switching `just` recipe runs the same preflight gates | P2 | S | — | [#423](https://github.com/fpcMotif/nix-darwin/issues/423) | TODO |
 | [003](003-ci-runs-nix-lint.md) | CI runs `statix` and `deadnix` on every pull request | P2 | S | — | [#424](https://github.com/fpcMotif/nix-darwin/issues/424) | TODO |
-| [004](004-fff-mcp-updater-follows-pinned-nightly.md) | The `fff-mcp` updater follows the dated nightly it pins | P1 | S | — | [#440](https://github.com/fpcMotif/nix-darwin/issues/440) | DONE |
-| [005](005-nightly-pr-title-names-the-real-bump-mode.md) | The nightly pull request title names the real bump mode | P1 | S | 004 | [#441](https://github.com/fpcMotif/nix-darwin/issues/441) | DONE |
-| [006](006-pkgnix-merge-driver-orders-versions-by-semver.md) | The `pkgnix` merge driver orders versions by semver | P2 | S | — | [#442](https://github.com/fpcMotif/nix-darwin/issues/442) | DONE |
-| [007](007-one-updater-owns-each-flake-input.md) | One updater owns each flake input | P2 | S | 005 | [#443](https://github.com/fpcMotif/nix-darwin/issues/443) | DONE |
-| [008](008-skill-router-reads-multiline-descriptions.md) | `skill-router` reads multi-line skill descriptions | P1 | S | — | [#444](https://github.com/fpcMotif/nix-darwin/issues/444) | DONE |
-| [009](009-cleanup-keeps-links-home-manager-owns.md) | Cleanup keeps the links Home Manager owns | P1 | S | — | [#445](https://github.com/fpcMotif/nix-darwin/issues/445) | DONE |
-| [010](010-keep-one-agent-trace-implementation.md) | `tools/agent-trace` has one implementation, and the flake builds it | P2 | S | — | [#446](https://github.com/fpcMotif/nix-darwin/issues/446) | DONE |
-| [011](011-remove-parked-skhd-ghostty-helpers.md) | Remove the parked skhd Ghostty helpers and their host config | P3 | S | — | — | REJECTED (maintainer keeps the skhd code for re-enabling, 2026-11-18) |
-| [012](012-remove-root-leftovers-and-dead-pstack-exports.md) | Remove root leftovers and dead pstack exports | P3 | S | — | [#447](https://github.com/fpcMotif/nix-darwin/issues/447) | DONE |
-| [013](013-one-overlay-list-for-hosts-tests-and-exports.md) | Hosts, tests, and `overlays.default` share one overlay list | P2 | S | — | [#448](https://github.com/fpcMotif/nix-darwin/issues/448) | DONE |
-| [014](014-split-configurations-eval-test-by-subject.md) | `configurations-eval-test.nix` is split by subject, and `mksystem-test.nix` stops repeating it | P2 | M | after 009, 018 | [#449](https://github.com/fpcMotif/nix-darwin/issues/449) | DONE |
-| [015](015-test-registry-holds-wiring-not-test-bodies.md) | `tests/default.nix` holds wiring, not test bodies | P3 | M | 014 | [#450](https://github.com/fpcMotif/nix-darwin/issues/450) | DONE |
+| 004 | The `fff-mcp` updater follows the dated nightly it pins | P1 | S | — | [#440](https://github.com/fpcMotif/nix-darwin/issues/440) | DONE |
+| 005 | The nightly pull request title names the real bump mode | P1 | S | 004 | [#441](https://github.com/fpcMotif/nix-darwin/issues/441) | DONE |
+| 006 | The `pkgnix` merge driver orders versions by semver | P2 | S | — | [#442](https://github.com/fpcMotif/nix-darwin/issues/442) | DONE |
+| 007 | One updater owns each flake input | P2 | S | 005 | [#443](https://github.com/fpcMotif/nix-darwin/issues/443) | DONE |
+| 008 | `skill-router` reads multi-line skill descriptions | P1 | S | — | [#444](https://github.com/fpcMotif/nix-darwin/issues/444) | DONE |
+| 009 | Cleanup keeps the links Home Manager owns | P1 | S | — | [#445](https://github.com/fpcMotif/nix-darwin/issues/445) | DONE |
+| 010 | `tools/agent-trace` has one implementation, and the flake builds it | P2 | S | — | [#446](https://github.com/fpcMotif/nix-darwin/issues/446) | DONE |
+| 011 | Remove the parked skhd Ghostty helpers and their host config | P3 | S | — | — | REJECTED (maintainer keeps the skhd code for re-enabling, 2026-11-18) |
+| 012 | Remove root leftovers and dead pstack exports | P3 | S | — | [#447](https://github.com/fpcMotif/nix-darwin/issues/447) | DONE |
+| 013 | Hosts, tests, and `overlays.default` share one overlay list | P2 | S | — | [#448](https://github.com/fpcMotif/nix-darwin/issues/448) | DONE |
+| 014 | `configurations-eval-test.nix` is split by subject, and `mksystem-test.nix` stops repeating it | P2 | M | after 009, 018 | [#449](https://github.com/fpcMotif/nix-darwin/issues/449) | DONE |
+| 015 | `tests/default.nix` holds wiring, not test bodies | P3 | M | 014 | [#450](https://github.com/fpcMotif/nix-darwin/issues/450) | DONE |
 | [016](016-one-guard-owns-the-long-file-read-rule.md) | One guard owns the long-file read rule, and its limit is configurable | P2 | S | — | [#451](https://github.com/fpcMotif/nix-darwin/issues/451) | TODO |
 | [017](017-split-claude-nix-permissions-and-mcp.md) | `claude.nix` sheds its permission lists, MCP registration, and Antigravity workflows | P2 | M | 012, 014 | [#452](https://github.com/fpcMotif/nix-darwin/issues/452) | TODO |
 | [018](018-codex-defaults-file-holds-only-defaults.md) | The Codex defaults file holds defaults, not one machine's runtime state | P2 | M | — | [#453](https://github.com/fpcMotif/nix-darwin/issues/453) | TODO |

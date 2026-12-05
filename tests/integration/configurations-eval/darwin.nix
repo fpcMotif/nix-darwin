@@ -65,6 +65,18 @@ in
     )
     "Darwin should not reintroduce BetterDisplay as a Nix-managed app")
 
+  # ADR-0005, ADR-0011, ADR-0012, ADR-0013.
+  (helpers.assertTest "darwin-self-updating-gui-apps-not-nix-managed"
+    (
+      let
+        selfUpdating = [ "dropbox" "google-drive" "googledrive" "raycast" "bettermouse" "betterdisplay" ];
+        installed = darwinConfig.environment.systemPackages
+          ++ darwinConfig.home-manager.users.martinfan.home.packages;
+      in
+        !(lib.any (p: lib.elem (lib.toLower (lib.getName p)) selfUpdating) installed)
+    )
+    "Self-updating GUI apps stay GUI-managed outside Nix")
+
   (helpers.assertTest "darwin-zsh-enabled"
     (
       darwinConfig.programs.zsh.enable == true
