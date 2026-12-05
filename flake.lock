@@ -37,6 +37,23 @@
         "type": "github"
       }
     },
+    "auto-optimize": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796267568,
+        "narHash": "sha256-kR7z7Eme23TcjJ7kOubpVoFLNwkWhc0IxJpGBV3c6AA=",
+        "owner": "fpcMotif",
+        "repo": "auto-optimize",
+        "rev": "4f1bac29eadc5bc4701d6581578c19c571cc6a13",
+        "type": "github"
+      },
+      "original": {
+        "owner": "fpcMotif",
+        "ref": "macos-jj-port",
+        "repo": "auto-optimize",
+        "type": "github"
+      }
+    },
     "better-github-skill": {
       "flake": false,
       "locked": {
@@ -348,6 +365,7 @@
       "inputs": {
         "addy-agent-skills": "addy-agent-skills",
         "agent-skills": "agent-skills",
+        "auto-optimize": "auto-optimize",
         "better-github-skill": "better-github-skill",
         "charm-nur": "charm-nur",
         "claude-code": "claude-code",

@@ -72,6 +72,10 @@ in
         source = inputs.impeccable + "/.agents/skills/impeccable";
         audience = "pickers-outside-claude";
       };
+      auto-optimize-code = {
+        source = inputs.auto-optimize + "/skills/auto-optimize-code";
+        audience = "pickers";
+      };
     }
     // lib.mapAttrs (_: source: { inherit source; audience = "pickers"; }) addy.tier1Drvs
     // lib.mapAttrs (_: source: { inherit source; audience = "pack-web"; }) addy.packWebDrvs;

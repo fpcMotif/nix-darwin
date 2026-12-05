@@ -55,6 +55,11 @@
       flake = false;
     };
 
+    auto-optimize = {
+      url = "github:fpcMotif/auto-optimize/macos-jj-port";
+      flake = false;
+    };
+
     interfaces-skills = {
       url = "github:jakubkrehel/skills/main";
       flake = false;
