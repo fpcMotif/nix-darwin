@@ -6,11 +6,11 @@
 
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "oh-my-pi";
-  version = "19.4.3";
+  version = "19.4.4";
 
   src = fetchurl {
     url = "https://github.com/can1357/oh-my-pi/releases/download/v${finalAttrs.version}/omp-darwin-arm64";
-    hash = "sha256-ou1t7f7jOm015WIY7soF8jwiZljW9toDVu4TpW6q574=";
+    hash = "sha256-ah4Ax8/FUBnk3QZM404TdD80JdFtumctA1RB5oNXHls=";
   };
 
   dontUnpack = true;
