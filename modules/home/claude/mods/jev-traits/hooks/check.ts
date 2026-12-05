@@ -1,6 +1,11 @@
 export const TRAITS_DIR = '.agents/traits'
 export const KEYCHAIN_SERVICE = 'typesafe-api-key'
+export const GEMINI_KEYCHAIN_SERVICE = 'gemini-api-key'
 export const DEFAULT_MODEL = 'jev-latest'
+export const DEFAULT_GEMINI_MODEL = 'gemini-decision-1'
+export const PROVIDERS = ['jev', 'gemini'] as const
+export type Provider = (typeof PROVIDERS)[number]
+export const DEFAULT_PROVIDER: Provider = 'jev'
 
 export const TARGETS = ['changed', 'staged', 'unstaged', 'untracked', 'files'] as const
 export type Target = (typeof TARGETS)[number]
@@ -41,6 +46,7 @@ export type Review = {
   readonly ms: number
 }
 export type Settings = {
+  readonly provider: Provider
   readonly model: string
   readonly fix: number
   readonly check: number
@@ -54,11 +60,28 @@ export const relativeTo = (root: string, path: string) =>
 
 export const traitFile = (id: string) => `${TRAITS_DIR}/${id}.md`
 
-export function settingsFrom(options: Readonly<Record<string, unknown>>): Settings {
+export const isProvider = (value: unknown): value is Provider => value === 'jev' || value === 'gemini'
+
+export const defaultModelFor = (provider: Provider) =>
+  provider === 'gemini' ? DEFAULT_GEMINI_MODEL : DEFAULT_MODEL
+
+export function settingsFrom(options: Readonly<Record<string, unknown>>, overrideProvider?: Provider): Settings {
   const fraction = (value: unknown, fallback: number) =>
     typeof value === 'number' && value >= 0 && value <= 1 ? value : fallback
+  const rawModel = typeof options.model === 'string' && options.model.trim() ? options.model.trim() : undefined
+  const optionProvider: Provider = isProvider(options.provider)
+    ? options.provider
+    : rawModel?.startsWith('gemini-')
+      ? 'gemini'
+      : DEFAULT_PROVIDER
+  const provider = overrideProvider ?? optionProvider
+  const model =
+    overrideProvider !== undefined && overrideProvider !== optionProvider
+      ? defaultModelFor(provider)
+      : (rawModel ?? defaultModelFor(provider))
   return {
-    model: typeof options.model === 'string' && options.model.trim() ? options.model.trim() : DEFAULT_MODEL,
+    provider,
+    model,
     fix: fraction(options.fix_threshold, 0.8),
     check: fraction(options.check_threshold, 0.5),
     pass: fraction(options.pass_threshold, 0.9),
@@ -68,8 +91,10 @@ export function settingsFrom(options: Readonly<Record<string, unknown>>): Settin
 // A traits.ts that exports a fixed decision-model Layer rejects --model, so the
 // default model is left to the CLI.
 export function settingsArgs(settings: Settings): string[] {
+  const defaultModel = defaultModelFor(settings.provider)
   return [
-    ...(settings.model === DEFAULT_MODEL ? [] : ['--model', settings.model]),
+    ...(settings.provider === DEFAULT_PROVIDER ? [] : ['--provider', settings.provider]),
+    ...(settings.model === defaultModel ? [] : ['--model', settings.model]),
     '--fix-threshold', String(settings.fix),
     '--check-threshold', String(settings.check),
     '--pass-threshold', String(settings.pass),
@@ -181,7 +206,7 @@ export function formatReport(target: Target, settings: Settings, result: Review)
     lines.push(`  ${j.verdict.padEnd(6)} ${j.trait.id}  p(violation) ${j.probabilities.violation.toFixed(2)}: ${j.trait.title}`)
   }
   if (unsure.length > 0) {
-    lines.push('Unsure, Jev lacked context:')
+    lines.push(settings.provider === 'gemini' ? 'Unsure, Gemini lacked context:' : 'Unsure, Jev lacked context:')
     const byPath = new Map<string, Judgment[]>()
     for (const j of unsure) byPath.set(j.path, [...(byPath.get(j.path) ?? []), j])
     for (const [path, judgments] of [...byPath].sort(([a], [b]) => a.localeCompare(b)))

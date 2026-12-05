@@ -83,7 +83,7 @@
     # The trait engine behind the traits CLI and the jev-traits mod. Pinned by
     # rev so the node_modules hash in pkgs/traits.nix stays valid.
     traits = {
-      url = "github:fpcMotif/traits/37a5705588600d6b42402dec511489512db9be50";
+      url = "github:fpcMotif/traits/b5535d3936adb204afcc383c4e9f36be0f1821bd";
       flake = false;
     };
 

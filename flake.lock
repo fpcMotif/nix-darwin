@@ -424,17 +424,17 @@
     "traits": {
       "flake": false,
       "locked": {
-        "lastModified": 1792473899,
-        "narHash": "sha256-5EzrExTE8vggJ7Wg/GwZ29DW8govL/wMcuvEt0VaW58=",
+        "lastModified": 1796437604,
+        "narHash": "sha256-lZEZ1wNzbSy2BmDHGd5E8WAiMdG/ViIqGvMeuC6oXW0=",
         "owner": "fpcMotif",
         "repo": "traits",
-        "rev": "37a5705588600d6b42402dec511489512db9be50",
+        "rev": "b5535d3936adb204afcc383c4e9f36be0f1821bd",
         "type": "github"
       },
       "original": {
         "owner": "fpcMotif",
         "repo": "traits",
-        "rev": "37a5705588600d6b42402dec511489512db9be50",
+        "rev": "b5535d3936adb204afcc383c4e9f36be0f1821bd",
         "type": "github"
       }
     },
