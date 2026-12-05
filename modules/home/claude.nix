@@ -362,7 +362,7 @@ let
       [ -f "$stamp" ] && exit 0
       echo "=== $(date '+%Y-%m-%d %H:%M:%S') scanning $plugin ==="
       mapfile -t docs < <(fd -e md . "$plugin")
-      if bash ${../../tests/unit/pstack-commands-test.sh} ${./claude/hooks/shell-guard.sh} "''${docs[@]}"; then
+      if bash ${../../tests/unit/pstack-commands-test.sh} ${pkgs.martin.claude-hooks}/bin/shell-guard "''${docs[@]}"; then
         mkdir -p "$(dirname "$stamp")" && touch "$stamp"
       else
         /usr/bin/osascript -e 'display notification "pstack plugin tells Claude to run a command the shell guard denies. See ~/Library/Logs/pstack-plugin-scan.log" with title "pstack plugin scan"'
@@ -394,7 +394,16 @@ let
     BASH_MAX_TIMEOUT_MS = "600000";
   };
 
+  claudeHookBins = [ "pre-bash" "browser-file-guard" "vesalius-language-guard" "context-handoff" "shell-routing" ];
   claudeGuardHooks = [
+    { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/pre-bash"; }
+    { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard"; }
+    { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
+    { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff save"; }
+    { event = "SessionStart"; matcher = "clear|compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
+    { event = "SessionStart"; matcher = "startup|clear|compact"; command = "$HOME/.claude/hooks/shell-routing"; }
+  ] ++ claudeHooks.add;
+  retiredClaudeHooks = [
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/search-guard.sh"; }
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/shell-guard.sh"; }
     { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard.sh"; }
@@ -403,8 +412,6 @@ let
     { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff.sh save"; }
     { event = "SessionStart"; matcher = "clear|compact"; command = "$HOME/.claude/hooks/context-handoff.sh resume"; }
     { event = "SessionStart"; matcher = "startup|clear|compact"; command = "$HOME/.claude/hooks/shell-routing.sh"; }
-  ] ++ claudeHooks.add;
-  retiredClaudeHooks = [
     { event = "PostToolUse"; matcher = "Edit"; command = "$HOME/.claude/hooks/edit-batch-nudge.sh"; }
     { event = "PreToolUse"; matcher = "Read"; command = "$HOME/.claude/hooks/read-guard.sh"; }
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/codedb-block-legacy.sh"; }
@@ -528,17 +535,11 @@ in
       ".agents/playbooks/bug-fix-ext.md".source = ./claude/playbooks/bug-fix-ext.md;
       ".agents/playbooks/opening-a-pr-ext.md".source = ./claude/playbooks/opening-a-pr-ext.md;
       ".agents/playbooks/autonomous-ext.md".source = ./claude/playbooks/autonomous-ext.md;
-      ".claude/hooks/search-guard.sh" = { source = ./claude/hooks/search-guard.sh; executable = true; };
-      ".claude/hooks/shell-guard.sh" = { source = ./claude/hooks/shell-guard.sh; executable = true; };
-      ".claude/hooks/browser-file-guard.sh" = { source = ./claude/hooks/browser-file-guard.sh; executable = true; };
-      ".claude/hooks/pr-body-guard.sh" = { source = ./claude/hooks/pr-body-guard.sh; executable = true; };
-      ".claude/hooks/vesalius-language-guard.sh" = { source = ./claude/hooks/vesalius-language-guard.sh; executable = true; };
-      ".claude/hooks/context-handoff.sh" = { source = ./claude/hooks/context-handoff.sh; executable = true; };
-      ".claude/hooks/shell-routing.sh" = { source = ./claude/hooks/shell-routing.sh; executable = true; };
       ".claude/mods/jev-traits".source = ./claude/mods/jev-traits;
       ".claude/mods/jev-report".source = ./claude/mods/jev-report;
       ".config/ripgrep/agent-config".source = ./claude/ripgrep/agent-config;
-    } // lib.optionalAttrs (!pstackPluginEnabled) {
+    } // lib.genAttrs' claudeHookBins (bin: lib.nameValuePair ".claude/hooks/${bin}" { source = "${pkgs.martin.claude-hooks}/bin/${bin}"; })
+    // lib.optionalAttrs (!pstackPluginEnabled) {
       ".claude/agents/poteto-agent.md".source = pkgs.writeText "poteto-agent.md" (pstack.pstackAgentText "poteto-agent.md");
     };
 

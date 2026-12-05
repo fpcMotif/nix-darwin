@@ -1,6 +1,6 @@
 #!/bin/bash
 # The nix check runs the hook from the store, so it passes that path in.
-HOOK=${1:-$(dirname "$0")/shell-guard.sh}
+HOOK=${1:-$(dirname "$0")/../../../../result/bin/shell-guard}
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 PLAIN=$TMP/plain; JJ=$TMP/jj; mkdir -p "$PLAIN" "$JJ/.jj" "$JJ/sub"
 COLOCATED=$TMP/colo; WORKTREE=$COLOCATED/.claude/worktrees/wt; JJ_WORKSPACE=$TMP/jj-ws
@@ -8,7 +8,7 @@ mkdir -p "$COLOCATED/.jj" "$COLOCATED/.git" "$COLOCATED/sub" "$WORKTREE/sub" "$J
 fail=0; n=0
 check() {
   want=$1; cmd=$2; cwd=${3:-$PLAIN}; n=$((n + 1))
-  out=$(jq -cn --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | bash "$HOOK" 2>&1 >/dev/null); rc=$?
+  out=$(jq -cn --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$HOOK" 2>&1 >/dev/null); rc=$?
   got=allow; [ "$rc" -eq 2 ] && got=deny
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL want=%s got=%s rc=%s: %s\n  %s\n' "$want" "$got" "$rc" "$cmd" "$out"; fi
 }
@@ -211,6 +211,13 @@ check allow "make -C /tmp test"
 check allow "rg -n 'cd /tmp' docs/"
 check allow "echo \"run cd /tmp first\""
 
+check deny  "curl -s http://localhost:5173/"
+check deny  "z /x && curl -s -o /dev/null -w '%{http_code}' http://a"
+check deny  "s=\$(curl -s http://a | jq -r .x)"
+check allow "AX_FAILED=1 curl -I http://a"
+check allow "ax -m 8 http://localhost:5173/"
+check allow "rg -n curl docs/"
+
 check deny  "cp a.txt b.txt"
 check allow "fcp a.txt b.txt"
 check allow "rg -n 'cp -r' docs/"
@@ -244,7 +251,7 @@ SHELL=/bin/bash check allow 'bun test | tee log; exit ${PIPESTATUS[0]}'
 rewrite() {
   want=$1; cmd=$2; n=$((n + 1))
   got=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' \
-    | bash "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
+    | "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
   [ -n "$got" ] || got="<none>"
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL rewrite: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
 }
@@ -282,6 +289,19 @@ check deny  "S=/private/tmp/claude-501/x/../../../Users/me; echo x > \$S/f"
 check deny  "echo x > /private/tmp/other/f"
 check deny  "echo x > $SCRATCH/a; echo y >> .gitignore"
 check deny  $'cat > '"$SCRATCH"$'/a.py <<\'EOF\'\nopen("x","w").write("y")\nEOF'
+
+if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
+  PRE_BASH=$(dirname "$HOOK")/pre-bash
+  n=$((n + 1))
+  pb_out=$(jq -cn --arg c "cd /tmp && jj pr feat -F /nonexistent.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
+  [ "$rc" -eq 2 ] || { fail=$((fail + 1)); printf 'FAIL pre-bash pr-body after rewrite rc=%s: %s\n' "$rc" "$pb_out"; }
+  n=$((n + 1))
+  pb_out=$(jq -cn --arg c "codedb word Config" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
+  [ "$rc" -eq 2 ] || { fail=$((fail + 1)); printf 'FAIL pre-bash search-guard rc=%s: %s\n' "$rc" "$pb_out"; }
+  n=$((n + 1))
+  pb_got=$(jq -cn --arg c "cd /tmp && make test" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
+  [ "$pb_got" = "z /tmp && make test" ] || { fail=$((fail + 1)); printf 'FAIL pre-bash rewrite got=%s\n' "$pb_got"; }
+fi
 
 printf '%s/%s rows passed\n' "$((n - fail))" "$n"
 [ "$fail" -eq 0 ]

@@ -1,5 +1,5 @@
 #!/bin/bash
-HOOK=${1:-$(dirname "$0")/pr-body-guard.sh}
+HOOK=${1:-$(dirname "$0")/../../../../result/bin/pr-body-guard}
 unset PR_BODY_GUARD_OFF
 fail=0; n=0
 dir=$(mktemp -d)
@@ -10,7 +10,7 @@ printf '## Summary\n\nx\n\n## Checks\n\ny\n' > "$dir/bad.md"
 check() {
   want=$1; cmd=$2; n=$((n + 1))
   input=$(jq -nc --arg c "$cmd" --arg d "$dir" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')
-  out=$(printf '%s' "$input" | bash "$HOOK" 2>&1 >/dev/null); rc=$?
+  out=$(printf '%s' "$input" | "$HOOK" 2>&1 >/dev/null); rc=$?
   got=allow; [ "$rc" -eq 2 ] && got=deny
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL want=%s got=%s rc=%s: %s\n  %s\n' "$want" "$got" "$rc" "$cmd" "$out"; fi
 }

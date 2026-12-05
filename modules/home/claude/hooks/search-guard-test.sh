@@ -1,6 +1,6 @@
 #!/bin/bash
 # The nix check runs the hook from the store, so it passes that path in.
-HOOK=${1:-$(dirname "$0")/search-guard.sh}
+HOOK=${1:-$(dirname "$0")/../../../../result/bin/search-guard}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 PROJECT="$tmp/proj"
@@ -13,7 +13,7 @@ unset SEARCH_GUARD_OFF READ_GUARD_MAX_LINES
 fail=0; n=0
 check() {
   want=$1; cwd=$2; cmd=$3; n=$((n + 1))
-  out=$(jq -cn --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | bash "$HOOK" 2>&1 >/dev/null); rc=$?
+  out=$(jq -cn --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$HOOK" 2>&1 >/dev/null); rc=$?
   got=allow; [ "$rc" -eq 2 ] && got=deny
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL want=%s got=%s rc=%s: [%s] %s\n  %s\n' "$want" "$got" "$rc" "$cwd" "$cmd" "$out"; fi
 }

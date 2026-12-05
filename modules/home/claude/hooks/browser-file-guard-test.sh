@@ -1,10 +1,10 @@
 #!/bin/bash
-HOOK=${1:-$(dirname "$0")/browser-file-guard.sh}
+HOOK=${1:-$(dirname "$0")/../../../../result/bin/browser-file-guard}
 unset BROWSER_FILE_GUARD_OFF
 fail=0; n=0
 check() {
   want=$1; input=$2; n=$((n + 1))
-  out=$(printf '%s' "$input" | bash "$HOOK" 2>&1 >/dev/null); rc=$?
+  out=$(printf '%s' "$input" | "$HOOK" 2>&1 >/dev/null); rc=$?
   got=allow; [ "$rc" -eq 2 ] && got=deny
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL want=%s got=%s rc=%s: %s\n  %s\n' "$want" "$got" "$rc" "$input" "$out"; fi
 }
