@@ -91,7 +91,7 @@ lib.fix (checks: {
   # fast enough to run on every change.
   unit-adr-files = shellTest "unit-adr-files" {
     script = ./unit/adr-files-test.sh;
-    inputs = [ pkgs.findutils ];
+    inputs = [ pkgs.findutils pkgs.gnugrep ];
     args = [ ../docs/adr ];
   };
   unit-adr-numbers = shellTest "unit-adr-numbers" {
@@ -113,7 +113,7 @@ lib.fix (checks: {
   };
   unit-nix-lint-rules = shellTest "unit-nix-lint-rules" {
     script = ./unit/nix-lint-rules-test.sh;
-    inputs = [ pkgs.findutils pkgs.gnugrep pkgs.gnused ];
+    inputs = [ pkgs.findutils pkgs.gnugrep pkgs.gnused pkgs.statix pkgs.deadnix ];
     args = [ self ];
   };
   unit-doc-checks-fixtures = shellTest "unit-doc-checks-fixtures" {

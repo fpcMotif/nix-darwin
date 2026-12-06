@@ -90,4 +90,5 @@ Colocated repository shares `.git` directly. Tools reading Git see `@-` automati
 - **Initialize**: `jj git init --colocate` in an existing Git checkout.
 - **Create / Advance**: `jj bookmark create <name> -r <rev>` · `jj bookmark move <name> --to <rev> --allow-backwards`
 - **Push / Sync**: `jj git push --bookmark <name>` · `jj git fetch`
+- **Multi-branch merge**: `jj new main <branch> @ -m "merge: land <branch>"`, `jj resolve --list`, `jj bookmark move main --to @ --allow-backwards`, `jj git push --bookmark main`, `jj new main`.
 - **External Git sync**: run `jj git import` after direct Git commands; align Git HEAD with `git checkout <branch>`.

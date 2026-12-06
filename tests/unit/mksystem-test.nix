@@ -75,6 +75,10 @@ let
         && darwinConfig.networking.hostName == "f")
       "Darwin localHostName/hostName must equal the flake attribute name (f) so `darwin-rebuild --flake` resolves without an explicit #name")
 
+    (helpers.assertTest "darwin-computer-name-not-host-handle"
+      ((darwinConfig.networking.computerName or null) != "f")
+      "Darwin ComputerName stays distinct from the technical host handle f")
+
     (helpers.assertTest "darwin-nix-flakes-enabled"
       (builtins.elem "flakes" darwinConfig.nix.settings.experimental-features)
       "Darwin nix settings should enable flakes")

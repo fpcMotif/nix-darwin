@@ -44,4 +44,20 @@ in
       && !(hasPackage "zed-nightly-bin" vmHome.home.packages)
     )
     "Linux Home Manager package lists must never include the Darwin-only zed-nightly-bin")
+
+  (helpers.assertTest "nixos-sudo-exec-wheel-only"
+    (
+      x230Config.security.sudo.execWheelOnly == true
+      && vmConfig.security.sudo.execWheelOnly == true
+    )
+    "NixOS hosts must restrict sudo execution to the wheel group")
+
+  (helpers.assertTest "nixos-ssh-hardened-defaults"
+    (
+      x230Config.services.openssh.settings.PermitRootLogin == "no"
+      && x230Config.services.openssh.settings.PasswordAuthentication == false
+      && vmConfig.services.openssh.settings.PermitRootLogin == "no"
+      && vmConfig.services.openssh.settings.PasswordAuthentication == false
+    )
+    "NixOS hosts must disable SSH root login and password authentication by default")
 ]

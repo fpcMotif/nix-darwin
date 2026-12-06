@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Dropbox rewrites its own `.app` bundle in place and enforces server-side client deprecation. It registers macOS File Provider extensions and `SMAppService` helpers that require `/Applications/Dropbox.app`, and it rotates download URLs. We removed `pkgs/dropbox.nix`, its updater, and `martin.backgroundServices.dropbox`. The user installs and updates Dropbox natively through its macOS GUI installer, as an exception in `AGENTS.md`.
+Dropbox rewrites its own `.app` bundle in place and enforces server-side client deprecation. It registers macOS File Provider extensions and `SMAppService` helpers that require `/Applications/Dropbox.app`, and it rotates download URLs. The user installs and updates Dropbox natively through its macOS GUI installer.
 
 ## Considered options
 

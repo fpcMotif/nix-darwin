@@ -148,4 +148,35 @@ in
       lib.warnIf (failures != [ ]) "unresolved guide pointers: ${lib.concatStringsSep ", " failures}" (failures == [ ])
     )
     "every skill and file a guide points to should be reachable by the harness that reads the guide")
+
+  (helpers.assertTest "darwin-review-host-is-code-review"
+    (
+      builtins.elem "code-review" darwinHome.martin.agentSurface.bundleSkills.ids
+      && !(builtins.elem "review" darwinHome.martin.agentSurface.bundleSkills.ids)
+    )
+    "code-review must remain the sole bundle review host skill")
+
+  (helpers.assertTest "darwin-code-dev-skill-catalog"
+    (
+      let
+        visibility = darwinHome.martin.agentSurface.skillPlacement.visibility;
+        tier1 = [
+          "security-and-hardening"
+          "observability-and-instrumentation"
+          "deprecation-and-migration"
+          "constraint-driven-development"
+        ];
+        retired = [
+          "ubiquitous-language"
+          "design-an-interface"
+          "claude-handoff"
+          "implement"
+          "implement-spec"
+          "handoff"
+        ];
+      in
+      lib.all (id: (visibility.claude.${id} or null) == "on" && (visibility.codex.${id} or null) == "on") tier1
+      && lib.all (id: (visibility.claude.${id} or "absent") == "absent" && (visibility.codex.${id} or "absent") == "absent") retired
+    )
+    "Global catalog must expose Tier-1 code-dev skills and omit retired duplicates")
 ]

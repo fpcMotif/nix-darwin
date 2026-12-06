@@ -2,7 +2,7 @@
 
 Status: accepted
 
-BetterMouse requires macOS Accessibility and Input Monitoring permissions and ships Sparkle auto-updates enabled by default. When Nix copied a writable `BetterMouse.app` to `/Applications` and listed the package in `environment.systemPackages`, three failures compounded. Sparkle updated `/Applications/BetterMouse.app` in place past the Nix pin (from build 8904 to 8905) without triggering the store-path marker check. LaunchServices launched the second copy under `/Applications/Nix Apps/BetterMouse.app`. macOS then stamped the kernel `com.apple.macl` xattr on that store bundle, which blocks `nix.gc` from deleting it. We removed `pkgs/bettermouse.nix`, its updater, and the BetterMouse LaunchAgent; the user manages BetterMouse through its own GUI (`AGENTS.md`).
+BetterMouse requires macOS Accessibility and Input Monitoring permissions and ships Sparkle auto-updates enabled by default. When Nix managed `BetterMouse.app`, Sparkle updated `/Applications/BetterMouse.app` in place past the Nix pin, LaunchServices launched the `/Applications/Nix Apps/BetterMouse.app` copy, and macOS stamped the kernel `com.apple.macl` xattr on the store bundle so `nix.gc` could not delete it. BetterMouse stays GUI-managed outside Nix.
 
 ## Considered options
 

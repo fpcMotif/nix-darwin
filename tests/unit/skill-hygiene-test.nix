@@ -62,6 +62,30 @@ helpers.testSuite "skill-hygiene" (
       (builtins.elem "ste80" personalPlacement.outside-claude)
       "ste80 stays in outside-claude as an opt-in skill for non-Claude hosts.")
 
+    (helpers.assertTest "skill-hygiene-simplify-omits-claude"
+      (!(builtins.elem "claude" personalPlacement.hosts.simplify))
+      "simplify stays off Claude Code so the built-in command is not shadowed")
+
+    (pkgs.runCommandLocal "skill-hygiene-frontmatter-and-links"
+      { nativeBuildInputs = [ pkgs.bash pkgs.gawk pkgs.gnugrep pkgs.coreutils ]; }
+      ''
+        set -euo pipefail
+        check_skill() {
+          local dir=$1 id=$2
+          local file="$dir/SKILL.md"
+          head -n 1 "$file" | grep -qx -- '---' || { echo "$id: missing frontmatter start" >&2; exit 1; }
+          local name
+          name=$(awk 'NR==1{next} /^---$/{exit} /^name:/{sub(/^name:[[:space:]]*/, ""); print; exit}' "$file" | tr -d "\"'[:space:]")
+          [ "$name" = "$id" ] || { echo "$id: frontmatter name '$name' does not match directory '$id'" >&2; exit 1; }
+          echo "$name" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' || { echo "$id: name '$name' is not kebab-case" >&2; exit 1; }
+          awk 'NR==1{next} /^---$/{exit} /^description:[[:space:]]*[^[:space:]]/{found=1; exit} END{exit !found}' "$file" \
+            || { echo "$id: missing non-empty description" >&2; exit 1; }
+        }
+        ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (self + "/modules/home/skills/${id}")} ${lib.escapeShellArg id}'') vendored}
+        ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (personalRoot + "/${id}")} ${lib.escapeShellArg id}'') personalDirs}
+        touch "$out"
+      '')
+
     # 3. claude.nix derives localSkillIds from readDir, so this checks that a
     #    new modules/home/skills/<id> directory is added deliberately.
     (helpers.assertTest "skill-hygiene-vendored-dirs-match"

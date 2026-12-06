@@ -298,4 +298,39 @@ in
   (helpers.assertTest "darwin-zed-settings-force-managed"
     (darwinHome.xdg.configFile."zed/settings.json".force == true)
     "Darwin Home Manager should force-manage Zed settings so an equivalent regular file cannot block activation")
+
+  (helpers.assertTest "darwin-no-vendored-gemini-cli"
+    (
+      !(hasPackage "gemini-cli-preview" darwinConfig.environment.systemPackages)
+      && !(hasPackage "gemini-cli-preview" darwinHome.home.packages)
+      && !(darwinHome.home.sessionVariables ? GOOGLE_API_KEY)
+      && !(darwinHome.programs.zsh.shellAliases ? gy)
+    )
+    "Darwin should not vendor gemini-cli-preview or expose GOOGLE_API_KEY / gy")
+
+  (helpers.assertTest "darwin-no-global-exa-mcp"
+    (
+      !(lib.hasInfix "exa" darwinHome.home.activation.claudeMcp.data)
+      && !(lib.hasInfix "exa" darwinConfig.environment.etc."codex/config.toml".text)
+      && !(lib.hasInfix "exa" darwinHome.home.activation.antigravityMcp.data)
+      && builtins.pathExists ../../../templates/mcp/code-context.mcp.json
+    )
+    "Exa code-context MCP must stay per-project, never in global Claude, Codex, or Antigravity configs")
+
+  (helpers.assertTest "darwin-nix-store-and-builder-defaults"
+    (
+      !(darwinConfig.nix.settings.auto-optimise-store or false)
+      && darwinConfig.nix.optimise.automatic == true
+      && darwinConfig.nix.settings.keep-outputs == true
+      && darwinConfig.nix.settings.keep-derivations == true
+      && darwinConfig.martin.linuxBuilder.enable == false
+    )
+    "Darwin must disable auto-optimise-store, keep dev-shell GC roots, schedule optimise, and leave linuxBuilder off")
+
+  (helpers.assertTest "darwin-mbx-not-nix-managed"
+    (
+      !(hasPackage "mbx" darwinConfig.environment.systemPackages)
+      && !(hasPackage "mbx" darwinHome.home.packages)
+    )
+    "mbx must stay mise-managed outside Nix packages")
 ]

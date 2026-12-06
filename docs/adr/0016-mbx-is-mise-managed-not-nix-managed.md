@@ -2,7 +2,7 @@
 
 Status: accepted
 
-`mise` installs `mbx` (`mr-boxington`, the shared Cargo build cache) from `~/.config/mise/config.toml`. Running `mbx setup` writes a Cargo shim to `~/Library/Application Support/mbx/bin/cargo` that reads a sibling `mbx-target` path. Rather than packaging `mbx` in Nix before testing how its mutable shim behaves in `/nix/store`, Nix leaves `mbx` to `mise`. Nix places `~/Library/Application Support/mbx/bin` in the first **PATH tier** (`modules/home/shell/zsh.nix`) so `cargo` runs through `mbx`.
+`mise` installs `mbx` (`mr-boxington`, the shared Cargo build cache). `mbx setup` writes a mutable Cargo shim to `~/Library/Application Support/mbx/bin/cargo` that reads a sibling `mbx-target` path. Rather than packaging `mbx` before verifying how its mutable shim works from `/nix/store`, Nix leaves `mbx` to `mise` and places `mbx/bin` in the first PATH tier (`modules/home/session.nix`).
 
 ## Considered options
 

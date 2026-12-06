@@ -18,3 +18,19 @@ fi
   echo "docs/adr: no ADRs found in $adr_dir" >&2
   exit 1
 }
+
+while IFS= read -r path; do
+  name=${path#"$adr_dir"/}
+  if ! grep -Eq '^Status:[[:space:]]*(accepted|deferred)$' "$path"; then
+    echo "docs/adr/$name: missing Status: accepted|deferred line" >&2
+    exit 1
+  fi
+  if ! grep -qxF '## Considered options' "$path"; then
+    echo "docs/adr/$name: missing ## Considered options heading" >&2
+    exit 1
+  fi
+  if ! grep -qxF '## Consequences and trade-offs' "$path"; then
+    echo "docs/adr/$name: missing ## Consequences and trade-offs heading" >&2
+    exit 1
+  fi
+done < <(find "$adr_dir" -maxdepth 1 -type f -name '*.md' | sort)

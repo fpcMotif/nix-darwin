@@ -71,8 +71,6 @@
     "macos-drag-drop-permission-onboarding"
     "macos-rust-dyld-linkedit-fix"
     "macos-swift-xcode-build"
-    "nix-agent-skills"
-    "nix-config-land-autoupdate-main"
     "nix-config-zsh-key-plane"
     "obsidian-vault"
     "oklch-color-conversion"

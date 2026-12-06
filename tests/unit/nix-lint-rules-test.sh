@@ -26,4 +26,31 @@ for rule in "${rules[@]}"; do
   fi
 done
 
+for dir in modules hosts pkgs lib; do
+  [ -d "$root/$dir" ] || continue
+  dir_files=$(find "$root/$dir" -type f -name '*.nix' -print)
+  [ -n "$dir_files" ] || continue
+  # shellcheck disable=SC2086
+  if hits=$(printf '%s\n' $dir_files | xargs grep -HnE 'import[[:space:]]+(inputs\.)?nixpkgs\b' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#'); then
+    printf '%s\n' "$hits" | sed "s|^$root/||; s|\$|  <- a second nixpkgs instance: use the module pkgs or an overlay|" >&2
+    fail=1
+  fi
+done
+
+if command -v statix >/dev/null 2>&1; then
+  if [ -f "$root/statix.toml" ]; then
+    statix check --config "$root/statix.toml" "$root" || fail=1
+  else
+    statix check "$root" || fail=1
+  fi
+fi
+
+if command -v deadnix >/dev/null 2>&1; then
+  if [ -d "$root/references" ]; then
+    deadnix --fail "$root" --exclude "$root/references" || fail=1
+  else
+    deadnix --fail "$root" || fail=1
+  fi
+fi
+
 exit "$fail"

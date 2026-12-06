@@ -29,13 +29,3 @@ Source: `~/.claude/projects/<project-slug>/<session-uuid>.jsonl`, with one JSON 
 
 ## Subagents
 `isSidechain == true` records belong to a spawned agent (Task/Agent tool). The parent's `assistant` record contains a `tool_use` named `Agent`/`Task`/`Workflow`; the sidechain shares the same `sessionId`.
-
-## CLI contract
-```
-agent-trace [--root PATH] [--format json|table] <command>
-```
-- `--root` default: `~/.claude/projects`
-- `stats`: aggregate over all transcripts: sessions, records by type, tool_use histogram, models, token totals (input/output/cache-read/cache-creation), API error count, per-project breakdown.
-- `prompts`: first human prompt per session (queue-operation enqueue content, else first non-meta user string), with timestamp, project, sessionId. Flags: `--grep PAT`, `--min-len N`.
-- `flow <session.jsonl>`: render uuid/parentUuid tree: indent by depth, mark sidechains, tool_use names, errors.
-- Streaming line-by-line parse. Never load a whole file into memory as one blob.
