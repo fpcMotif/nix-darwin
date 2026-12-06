@@ -12,5 +12,4 @@ Google Drive and Raycast conflict with `/nix/store` for the same reasons as Drop
 ## Consequences and trade-offs
 
 - The operator installs Google Drive and Raycast manually on a new Mac rather than through `darwin-rebuild switch`.
-- Rolling-pin maintenance covers only font archives (`pkgs/sf-mono.nix`) that have no self-updater or system extension.
 - **Reversal trigger:** Revisit if a pure CLI or declarative tool replaces Raycast or Google Drive without privileged helpers or rolling URLs.

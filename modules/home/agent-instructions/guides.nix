@@ -120,8 +120,6 @@ let
       humanDocumentsTarget = ".claude/guidance/human-documents.md";
       extras = {
         ".claude/search-routing.md" = ../claude/search-routing.md;
-        ".claude/references/search-routing-examples.md" = ../claude/references/search-routing-examples.md;
-        ".claude/search-eval.md" = ../claude/search-eval.md;
       };
     };
     # Antigravity Desktop and agy share this global rules file. It points at

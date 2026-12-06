@@ -12,8 +12,8 @@ trap 'rm -rf "$work"' EXIT
 
 make_tree() {
   mkdir -p "$1/docs/adr" "$1/docs/agents"
-  printf '# One\n' >"$1/docs/adr/0001-one.md"
-  printf '# Two\n\nFollows [one](0001-one.md#context).\n' >"$1/docs/adr/0002-two.md"
+  printf '# One\n\nStatus: accepted\n\n## Considered options\n\n- Option A\n\n## Consequences and trade-offs\n\n- Keep simple.\n' >"$1/docs/adr/0001-one.md"
+  printf '# Two\n\nStatus: deferred\n\nFollows [one](0001-one.md#context).\n\n## Considered options\n\n- Option B\n\n## Consequences and trade-offs\n\n- Revisit later.\n' >"$1/docs/adr/0002-two.md"
   printf '%s\n' \
     '# Domain' \
     '[ADR](../adr/0002-two.md) ![image](<../adr/0001-one.md> "title")' \
@@ -71,6 +71,10 @@ expect_fail adr-files 0002-two.html bash "$adr_files" "$tree/docs/adr"
 tree=$(fresh)
 mkdir "$tree/docs/adr/assets"
 expect_fail adr-files assets bash "$adr_files" "$tree/docs/adr"
+
+tree=$(fresh)
+printf '# Incomplete\n\nStatus: accepted\n\n## Considered options\n' >"$tree/docs/adr/0003-incomplete.md"
+expect_fail adr-files '0003-incomplete.md: missing ## Consequences and trade-offs heading' bash "$adr_files" "$tree/docs/adr"
 
 tree=$(fresh)
 printf '# Duplicate\n' >"$tree/docs/adr/0002-duplicate.md"

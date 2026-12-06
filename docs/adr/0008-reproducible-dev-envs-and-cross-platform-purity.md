@@ -2,11 +2,7 @@
 
 Status: accepted
 
-We keep developer environments reproducible across the active Mac and staged Linux hosts without risking Darwin store corruption or platform leaks:
-1. Replace inline `auto-optimise-store` ([NixOS/nix#7273](https://github.com/NixOS/nix/issues/7273)) with scheduled `nix.optimise.automatic`, and keep `nix-direnv` outputs and derivations across GC.
-2. Expose all dev environments from the flake: `devShells.<system>.default`, `templates.dev-shell`, and `packages.<linux-system>.dev-container`.
-3. Keep the macOS Linux builder VM (`martin.linuxBuilder.enable`) off by default.
-4. Gate macOS-only paths in `modules/home/` behind `pkgs.stdenv.isDarwin`, checked by `tests/integration/home-linux-purity-test.nix`.
+We keep developer environments reproducible across the active Mac and staged Linux hosts without risking Darwin store corruption or platform leaks: scheduled `nix.optimise.automatic` replaces `auto-optimise-store` ([NixOS/nix#7273](https://github.com/NixOS/nix/issues/7273)), `keep-outputs`/`keep-derivations` preserve `nix-direnv` roots, `martin.linuxBuilder.enable` defaults to `false`, and macOS-only paths stay gated behind `pkgs.stdenv.isDarwin`.
 
 ## Considered options
 

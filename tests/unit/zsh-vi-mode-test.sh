@@ -13,6 +13,11 @@ trap 'rm -rf "$work"' EXIT
 export HOME="$work/home" ZDOTDIR="$work/zdot" TERM=xterm-256color
 mkdir -p "$HOME" "$ZDOTDIR"
 
+zsh -n "$init_content" || {
+  echo "FAIL unit-zsh-vi-mode ($scenario): initContent syntax check failed" >&2
+  exit 1
+}
+
 # Home Manager places `bindkey -v` (order 530) before the user initContent and
 # the fzf integration (order 910) after it. The bindings must survive that order.
 {
@@ -40,6 +45,13 @@ expect_widget() {
   out=$(bindkey -M "$keymap_name" -- "$key" 2>&1) || fail "$key unbound in $keymap_name (wanted $want)"
   read -r _ got <<<"$out"
   [[ $got == "$want" ]] || fail "$key in $keymap_name bound to '$got', wanted '$want'"
+}
+
+expect_widget_suffix() {
+  local keymap_name=$1 key=$2 suffix=$3 out got
+  out=$(bindkey -M "$keymap_name" -- "$key" 2>&1) || fail "$key unbound in $keymap_name (wanted *$suffix)"
+  read -r _ got <<<"$out"
+  [[ $got == *"$suffix" ]] || fail "$key in $keymap_name bound to '$got', wanted *$suffix"
 }
 
 # bindkey reports "undefined-key" for an unbound sequence that still prefixes
@@ -89,6 +101,9 @@ default)
     expect_widget "$keymap_name" '^Gf' martin-content-search-widget
     expect_widget "$keymap_name" '^Gd' martin-dir-jump-widget
     expect_widget "$keymap_name" '^Gk' martin-process-kill-widget
+    expect_widget_suffix "$keymap_name" '^G^B' 'fzf-git-branches-widget'
+    expect_widget_suffix "$keymap_name" '^G?' '?list_bindings-widget'
+    expect_unbound "$keymap_name" '^Gb' "plain-letter fzf-git fallback must be stripped"
   done
   ;;
 null-dirjump)
@@ -96,13 +111,15 @@ null-dirjump)
     expect_unbound "$keymap_name" '^Gd' "null dirJump wants it unbound"
     expect_widget "$keymap_name" '^Gk' martin-process-kill-widget
     expect_widget "$keymap_name" '^Gf' martin-content-search-widget
+    expect_widget_suffix "$keymap_name" '^G^B' 'fzf-git-branches-widget'
+    expect_unbound "$keymap_name" '^Gb' "plain-letter fzf-git fallback must be stripped"
   done
   ;;
 off)
   (( ! $+widgets[martin-content-search-widget] )) \
     || fail "martin-content-search-widget exists despite search.enable = false"
   for keymap_name in viins vicmd; do
-    for key in '^Gf' '^Gd' '^Gk'; do
+    for key in '^Gf' '^Gd' '^Gk' '^G^B'; do
       expect_unbound "$keymap_name" "$key" "search off wants it unbound"
     done
   done

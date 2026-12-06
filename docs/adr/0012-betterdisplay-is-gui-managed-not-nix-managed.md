@@ -12,5 +12,4 @@ BetterDisplay shares the same macOS permission and updater mechanics as BetterMo
 ## Consequences and trade-offs
 
 - Fresh-machine setup requires downloading BetterDisplay from `betterdisplay.pro` and enabling "Launch at login" inside its preferences.
-- `darwin-betterdisplay-not-nix-managed` and `darwin-settings-no-betterdisplay-agent` fail CI if a Nix derivation or LaunchAgent for BetterDisplay returns.
 - **Reversal trigger:** Revisit only if macOS decouples TCC Screen Recording grants and `com.apple.macl` from the bundle's store path (ADR-0011).

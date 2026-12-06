@@ -1,82 +1,18 @@
 # Per-project LSP overrides
 
-Drop one of these files at the **project root** to override the
-user-global LSP config from `~/nix-config/modules/home/lsp.nix`.
-
-Claude Code's config cascade (highest priority first):
-
-1. `.lsp.json` / `lsp.json` at project root  ← **these templates**
-2. `~/.claude/lsp.json`                      ← Nix-managed in `lsp.nix`
-3. Enabled plugins from `claude-plugins-official`
-
-Codex CLI honours `.codex/config.toml` at the project root with the
-same `[lsp]` / `[lsp.servers.*]` schema.
-
-## Modern TypeScript stack
-
-The default stack uses Microsoft's TS 7 native `tsc --lsp` for type
-intelligence and `oxlint --lsp` for lint. Both are Rust or Go-native and
-10-30x faster than the legacy `tsserver`. The Vite ecosystem is the
-reference target (rolldown, Vue/Astro/Svelte SFCs, Tailwind).
+Drop one of these files as `.lsp.json` at project root to override `~/.claude/lsp.json` (Nix-managed in `~/nix-config/modules/home/lsp.nix`). Codex honors project `.codex/config.toml` with `[lsp.servers.*]`. Note: global TypeScript LSP in `modules/shared/codex-lsp.nix` now defaults to `tsrs --lsp --stdio`; these templates still pin `tsc --lsp` + `oxlint --lsp`.
 
 | Template | Stack | When |
 |---|---|---|
 | [`ts-effect.lsp.json`](./ts-effect.lsp.json) | tsc + oxlint | TypeScript + Effect-TS |
 | [`vite-react.lsp.json`](./vite-react.lsp.json) | tsc + oxlint + tailwindcss | Vite + React |
-| [`rust-nightly.lsp.json`](./rust-nightly.lsp.json) | rust-analyzer (nightly via devShell) | Rust |
-| [`python-strict.lsp.json`](./python-strict.lsp.json) | basedpyright strict + ruff | Python |
-| [`go-modules.lsp.json`](./go-modules.lsp.json) | gopls + workspace settings | Multi-module Go |
-| [`devshell.flake.nix`](./devshell.flake.nix) | All of the above pinned | Per-project Nix devShell |
-| [`neovim.lua`](./neovim.lua) | nvim-lspconfig | Neovim, same servers |
+| [`rust-nightly.lsp.json`](./rust-nightly.lsp.json) | rust-analyzer | Rust |
+| [`python-strict.lsp.json`](./python-strict.lsp.json) | basedpyright + ruff | Python |
+| [`go-modules.lsp.json`](./go-modules.lsp.json) | gopls | Multi-module Go |
+| [`devshell.flake.nix`](./devshell.flake.nix) | All pinned | Per-project Nix devShell |
+| [`neovim.lua`](./neovim.lua) | nvim-lspconfig | Neovim |
 | [`mcp-bridge.json`](./mcp-bridge.json) | mcp-language-server | Claude Desktop / Codex App |
 
-## Why tsc + oxlint as default
-
-| Concern | tsc --lsp | oxlint --lsp | What it replaces |
-|---|---|---|---|
-| Type-checking, hover, definitions | yes | no | typescript-language-server (tsserver wrapper) |
-| Lint diagnostics | no | yes | eslint-language-server |
-| Vue/Astro/Svelte SFC type-checking | partial (delegate to vue-language-server) | lint only | volar / astro / svelte LSPs supplement |
-| Effect diagnostics | via `@effect/tsgo` (TS 7 loads no tsserver plugins) | n/a | `@effect/language-service` tsserver plugin |
-| Startup time | ~10x faster | ~30x faster | both |
-| Memory | ~3x less | ~5x less | both |
-
-The two servers register the same filetypes and run in parallel.
-Claude Code and Codex merge diagnostics from both. `oxlint` is marked
-`isLinter: true` so hover and definitions come from `tsc`.
-
-## Schema reminder
-
-```jsonc
-{
-  "lspServers": {
-    "<id>": {
-      "command": "<binary>",                  // must be on PATH
-      "args": ["..."],
-      "extensionToLanguage": { ".ext": "lang-id" },
-      "initializationOptions": { },           // passed to LSP initialize
-      "settings": { },                         // didChangeConfiguration
-      "isLinter": true,                        // diagnostics-only role
-      "startupTimeout": 120000
-    }
-  }
-}
-```
-
-Unsupported by the runtime (will reject init): `fileTypes`, `rootMarkers`,
-`restartOnCrash`, `maxRestarts`. Use `extensionToLanguage` for filetype
-binding.
-
-## Disabling the official typescript-lsp plugin
-
-The `typescript-lsp@claude-plugins-official` plugin registers a
-`typescript` server-id pointing at `typescript-language-server`. With
-tsc as our primary, that plugin becomes redundant. To disable it:
-
-```bash
-jq '.enabledPlugins["typescript-lsp@claude-plugins-official"] = false' \
-  ~/.claude/settings.json > /tmp/s.json && mv /tmp/s.json ~/.claude/settings.json
-```
-
-(Leaving it enabled is harmless; it adds another LSP process per
-`.ts` file with overlapping diagnostics.)
+- Use `extensionToLanguage` (runtime rejects `fileTypes`, `rootMarkers`, `restartOnCrash`, `maxRestarts`).
+- Mark linters `"isLinter": true` so hover/definitions stay on the typechecker.
+- `typescript-lsp@claude-plugins-official` is already disabled declaratively in `modules/home/claude.nix`.

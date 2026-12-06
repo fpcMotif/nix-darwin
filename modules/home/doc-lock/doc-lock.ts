@@ -45,6 +45,7 @@ const directives = [
     "mu",
   ),
   /^# frozen_string_literal: (true|false)$|^\/\/ swift-tools-version:\s*[0-9.]+$/mu,
+  /^# shellcheck\b/mu,
 ];
 const scriptBlockStart = /^# \/\/\/ [a-z][a-z0-9-]*$/mu;
 const patchHeader = /^\*\*\* (Add|Update|Delete) File: /u;
