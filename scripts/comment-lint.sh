@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname "$0")/.." >/dev/null && pwd -P)
-doc_lock="$root/modules/home/doc-lock/doc-lock.sh"
+doc_lock=(bun "$root/modules/home/doc-lock/doc-lock.ts")
 
 mode=all
 if [ "${1:-}" = "--candidates" ]; then
@@ -116,7 +116,7 @@ if [ "${#files[@]}" -gt 0 ]; then
         CAND$'\t'*) cand_out+=("${line#CAND$'\t'}") ;;
       esac
     done <<<"$res"
-  done < <(DOC_LOCK_OFF=1 "$doc_lock" parse "${files[@]}")
+  done < <(DOC_LOCK_OFF=1 "${doc_lock[@]}" parse "${files[@]}")
 fi
 
 if [ "$mode" = candidates ]; then

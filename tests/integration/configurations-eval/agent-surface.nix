@@ -8,7 +8,7 @@ in
   (helpers.assertTest "darwin-doc-lock-adapters"
     (darwinConfig.environment.etc ? "codex/requirements.toml"
       && darwinHome.xdg.configFile ? "hk/config.pkl"
-      && darwinHome.home.file ? ".claude/hooks/doc-lock.sh"
+      && darwinHome.home.file ? ".claude/hooks/doc-lock"
       && lib.hasInfix "## Docs lock" darwinHome.home.file.".claude/CLAUDE.md".source.text)
     "host f should wire doc-lock into Codex, hk, Claude hooks, and the agent guides")
 

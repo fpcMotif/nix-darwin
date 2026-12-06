@@ -5,8 +5,8 @@ let
   docLockExe = lib.getExe pkgs.martin.doc-lock;
   hk = pkgs.martin.hk-bin;
   claudeHooks = [
-    { event = "UserPromptSubmit"; matcher = ""; command = "$HOME/.claude/hooks/doc-lock.sh grant"; }
-    { event = "PreToolUse"; matcher = "Edit|Write|MultiEdit"; command = "$HOME/.claude/hooks/doc-lock.sh edit"; }
+    { event = "UserPromptSubmit"; matcher = ""; command = "$HOME/.claude/hooks/doc-lock grant"; }
+    { event = "PreToolUse"; matcher = "Edit|Write|MultiEdit"; command = "$HOME/.claude/hooks/doc-lock edit"; }
   ];
 in
 {
@@ -48,7 +48,7 @@ in
       '';
 
       home.packages = [ pkgs.martin.doc-lock ];
-      home.file.".claude/hooks/doc-lock.sh".source = docLockExe;
+      home.file.".claude/hooks/doc-lock".source = docLockExe;
       home.file.".pi/agent/extensions/doc-lock.ts".source = pkgs.martin.doc-lock-extension;
       home.file.".omp/agent/hooks/pre/doc-lock.ts".source = pkgs.martin.doc-lock-extension;
 

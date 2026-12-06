@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
-LOCK=$(realpath "${1:-$(dirname "$0")/doc-lock.sh}")
+LOCK=$(realpath "$1")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" XDG_STATE_HOME="$tmp/state"

@@ -177,10 +177,11 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.git pkgs.jujutsu pkgs.coreutils ];
     args = [ (lib.getExe pkgs.martin.doc-lock) ];
   };
-  unit-comment-lint = pkgs.runCommand "unit-comment-lint" { nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.ast-grep pkgs.findutils pkgs.gnugrep pkgs.coreutils ]; } ''
+  unit-comment-lint = pkgs.runCommand "unit-comment-lint" { nativeBuildInputs = [ pkgs.bash pkgs.bun pkgs.jq pkgs.ast-grep pkgs.findutils pkgs.gnugrep pkgs.coreutils ]; } ''
     cp -R ${self} src
     chmod -R u+w src
     cd src
+    export HOME=$TMPDIR
     patchShebangs scripts tests/unit modules/home/doc-lock
     bash ./tests/unit/comment-lint-test.sh ./scripts/comment-lint.sh
     bash ./scripts/comment-lint.sh
