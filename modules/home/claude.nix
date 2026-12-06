@@ -418,6 +418,8 @@ let
     { event = "PostToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/auto-verify-edit.sh"; }
     { event = "PostToolUseFailure"; matcher = "Bash"; command = "$HOME/.claude/hooks/auto-log-error.sh"; }
     { event = "PreCompact"; matcher = ""; command = "$HOME/.claude/hooks/pre-compact-save.sh"; }
+    { event = "UserPromptSubmit"; matcher = ""; command = "$HOME/.claude/hooks/doc-lock.sh grant"; }
+    { event = "PreToolUse"; matcher = "Edit|Write|MultiEdit"; command = "$HOME/.claude/hooks/doc-lock.sh edit"; }
     { event = "SessionStart"; matcher = ""; command = "$HOME/.claude/hooks/search-warmup.sh"; }
     { event = "SessionStart"; matcher = ""; command = "$HOME/.claude/hooks/codedb-warmup.sh"; }
     { event = "SessionStart"; matcher = "compact"; command = "$HOME/.claude/hooks/post-compact-reload.sh"; }
