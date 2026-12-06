@@ -197,6 +197,13 @@ lib.fix (checks: {
     bun ${../modules/home/doc-lock/agent-extension-test.ts} ${pkgs.martin.doc-lock-extension}
     touch $out
   '';
+  unit-prompt-router = pkgs.runCommand "unit-prompt-router" { nativeBuildInputs = [ pkgs.bun ]; } ''
+    export HOME=$TMPDIR
+    cp ${../modules/home/prompt-router/prompt-router.ts} prompt-router.ts
+    cp ${../modules/home/prompt-router/prompt-router.test.ts} prompt-router.test.ts
+    bun test ./prompt-router.test.ts
+    touch $out
+  '';
   unit-claude-settings-ownership = callTest ./unit/claude-settings-ownership-test.nix { };
   unit-cleanup-legacy-dotfiles = onlyOn "darwin" "unit-cleanup-legacy-dotfiles"
     (shellTest "unit-cleanup-legacy-dotfiles" {

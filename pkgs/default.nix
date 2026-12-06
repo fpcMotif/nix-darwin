@@ -68,6 +68,11 @@ final: _prev:
     doc-lock-extension = final.replaceVars ../modules/home/doc-lock/agent-extension.ts {
       docLock = final.lib.getExe final.martin.doc-lock;
     };
+    prompt-router = final.writeShellApplication {
+      name = "prompt-router";
+      runtimeInputs = [ (if final.stdenv.hostPlatform.isDarwin then final.martin.bun-canary-bin else final.bun) ];
+      text = ''exec bun ${../modules/home/prompt-router/prompt-router.ts} "$@"'';
+    };
     dojjo-bin = final.callPackage ./dojjo-bin.nix { };
     drafts-mcp-server = final.callPackage ./drafts-mcp-server.nix { };
     fff-mcp = final.callPackage ./fff-mcp.nix { };
