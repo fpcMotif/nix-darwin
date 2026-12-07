@@ -19,12 +19,17 @@ let
     (builtins.readDir (self + "/modules/home/skills")));
 
   sorted = lib.sort (a: b: a < b);
-  personalRoot = self + "/modules/home/skills/personal";
-  personalPlacement = import (personalRoot + "/placement.nix");
-  personalIds = lib.concatLists (builtins.attrValues (removeAttrs personalPlacement [ "hosts" ]))
-    ++ builtins.attrNames personalPlacement.hosts;
-  personalDirs = builtins.attrNames (lib.filterAttrs (_: type: type == "directory")
-    (builtins.readDir personalRoot));
+  userRoot = self + "/modules/home/skills/user";
+  projectRoot = self + "/modules/home/skills/project";
+  skillPlacement = import (self + "/modules/home/skills/placement.nix");
+  placementIds = lib.concatLists (builtins.attrValues (removeAttrs skillPlacement [ "hosts" ]))
+    ++ builtins.attrNames skillPlacement.hosts;
+  dirNames = root: builtins.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir root));
+  userDirs = dirNames userRoot;
+  projectDirs = dirNames projectRoot;
+  overlapDirs = lib.intersectLists userDirs projectDirs;
+  allClassifiedDirs = userDirs ++ projectDirs;
+  dirPathOf = id: if builtins.elem id userDirs then userRoot + "/${id}" else projectRoot + "/${id}";
 in
 helpers.testSuite "skill-hygiene" (
   # 1. Every exclusion term must still name a live upstream skill so upstream
@@ -46,24 +51,30 @@ helpers.testSuite "skill-hygiene" (
 
   ++ [
     (helpers.assertTest "skill-hygiene-personal-source-complete"
-      (personalIds != [ ] && sorted personalDirs == sorted (lib.unique personalIds)
+      (placementIds != [ ]
+      && overlapDirs == [ ]
+      && sorted allClassifiedDirs == sorted (lib.unique placementIds)
       && lib.all
         (id:
-          builtins.pathExists (personalRoot + "/${id}/SKILL.md")
-          && builtins.readFile (personalRoot + "/${id}/SKILL.md") != "")
-        personalIds
-      && lib.all (hosts: hosts != [ ]) (builtins.attrValues personalPlacement.hosts))
-      "every personal skill dir must have a nonempty SKILL.md and appear in placement.nix")
+          let dir = dirPathOf id; in
+          builtins.pathExists (dir + "/SKILL.md")
+          && builtins.readFile (dir + "/SKILL.md") != "")
+        placementIds
+      && lib.all (hosts: hosts != [ ]) (builtins.attrValues skillPlacement.hosts))
+      "every user and project skill dir must have a nonempty SKILL.md, appear in skills/placement.nix, and live in only one scope")
 
     (helpers.assertTest "skill-hygiene-prompt-coach-everywhere"
-      (builtins.elem "prompt-coach" personalPlacement.everywhere)
+      (builtins.elem "prompt-coach" skillPlacement.everywhere)
       "prompt-coach must reach every harness, Claude Code included")
+    (helpers.assertTest "skill-hygiene-eli5-everywhere"
+      (builtins.elem "eli5" skillPlacement.everywhere)
+      "eli5 must reach every harness, Claude Code included")
     (helpers.assertTest "skill-hygiene-ste80-targets"
-      (builtins.elem "ste80" personalPlacement.outside-claude)
+      (builtins.elem "ste80" skillPlacement.outside-claude)
       "ste80 stays in outside-claude as an opt-in skill for non-Claude hosts.")
 
     (helpers.assertTest "skill-hygiene-simplify-omits-claude"
-      (!(builtins.elem "claude" personalPlacement.hosts.simplify))
+      (!(builtins.elem "claude" skillPlacement.hosts.simplify))
       "simplify stays off Claude Code so the built-in command is not shadowed")
 
     (pkgs.runCommandLocal "skill-hygiene-frontmatter-and-links"
@@ -82,7 +93,8 @@ helpers.testSuite "skill-hygiene" (
             || { echo "$id: missing non-empty description" >&2; exit 1; }
         }
         ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (self + "/modules/home/skills/${id}")} ${lib.escapeShellArg id}'') vendored}
-        ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (personalRoot + "/${id}")} ${lib.escapeShellArg id}'') personalDirs}
+        ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (userRoot + "/${id}")} ${lib.escapeShellArg id}'') userDirs}
+        ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (projectRoot + "/${id}")} ${lib.escapeShellArg id}'') projectDirs}
         touch "$out"
       '')
 

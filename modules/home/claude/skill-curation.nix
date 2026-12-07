@@ -56,6 +56,6 @@ in
   # the local copy is hidden in Claude but stays visible to other agents.
   harnessProvidedSkillIds = [ "notebooklm" ];
   convexPluginProvidedSkillIds = [ "design" ];
-  handInstalledPluginSkillIds = [ "eli5" ];
+  handInstalledPluginSkillIds = [ ];
   inherit interfacesSkillNames;
 }
