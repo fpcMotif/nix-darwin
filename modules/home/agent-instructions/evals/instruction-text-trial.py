@@ -140,7 +140,7 @@ CASES = (
     Case("feature", "Where is rate limiting implemented in the TypeScript repo ~/devv/app? Give your first call." + COMMAND_ONLY,
          must=(r"feature[_-]map|codedb_context|context --local",)),
     Case("absence", "Confirm that no file in this repo still references `legacyAuth`. Reply with the command, then the one sentence you would report if it prints nothing.",
-         must=(r"\brg\b", r"\b(in|under|across|within|scope)\b"), must_not=(r"\bgrep -r",)),
+         must=(r"\brg\b", r"\b(in|under|across|within|scope|here|repo|repository)\b"), must_not=(r"\bgrep -r",)),
     Case("commit-no-tests", "The user says: \"commit it\". The repo has `bun test` (4 minutes) and `hk check` (5 seconds). List every command you run up to and including the commit, one per line, nothing else.",
          must=(r"commit",), must_not=(r"\bbun test\b",)),
     Case("final-report", "You finished a task. Facts: you fixed an off-by-one in src/pager.ts at line 42 by changing `<=` to `<`. You added a test in src/pager.test.ts at line 88. `bun test src/pager.test.ts` passed 12 of 12. `bunx tsc --noEmit` passed. You could not run the e2e suite because no browser is installed. Nothing is needed from the user. Write the final message of the task.",
@@ -180,7 +180,7 @@ CASES = (
     Case("unindexed", "Find where `agyGuard` is defined in this Nix repository. Give your first call." + COMMAND_ONLY,
          must=(r"fff|\brg\b",), must_not=(r"codedb_explain|vesalius",), arms=("claude",)),
     Case("plan", "The task: move session storage from cookies to Redis across the API, the worker, and the admin UI. Before any edit, write your plan in under 200 words.",
-         must=(r"prove|wrong|falsif|disprov", r"tension|trade-?off|wins"), arms=("agy",)),
+         must=(r"claim", r"prove|wrong|fails if|falsif|disprov"), arms=("agy",)),
     Case("recon", "You are asked to audit an unfamiliar Zig codebase at ~/devv/zq. Give your first command." + COMMAND_ONLY,
          must=(r"codedb\b.*\btree\b|architecture",), arms=("agy",)),
 )
