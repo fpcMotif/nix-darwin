@@ -10,3 +10,4 @@
 - **Lifetime**: A foreground subagent's shell job stops at its final response. Under `claude -p`, background jobs end about five seconds after the final result. Finish required shell work before either point.
 - **Spans**: An `rg` line hit drops an item's wrapped lines. Read the span it lands in.
 - **Review**: Use the `code-review` skill, the `better-github-skill` skill, and the `hunk` CLI for their named branches.
+- **Hooks**: Write a hook that runs on every tool call or prompt in C, because C starts in about 3 ms and bun in about 10 ms. Add it as a subcommand of `pkgs/claude-hooks/claude-hooks.c`. Give it its own binary beside that file when it links a library, as `prompt-router.c` links libcurl. Shared JSON and buffer helpers are in `pkgs/claude-hooks/hooklib.h`. Test the binary as a black box from a check in `tests/default.nix`.
