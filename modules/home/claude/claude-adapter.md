@@ -14,30 +14,10 @@
   └──────┘   └───────┘   └──────┘
   ```
 
-## Search
+## Tools
 
-Search with fff, codedb, and vesalius first: one call returns a ranked, bounded answer. These routes own symbol and feature questions. `rg`, `fd`, and `bat` serve raw text and known paths.
+Hooks enforce these routes. Use the right form the first time.
 
-- **Users**: `mcp__vesalius__usages` for who calls, imports, or depends on a symbol or file. Add `change` before a rename, signature change, or removal.
-- **Feature**: `mcp__vesalius__feature_map` with the question, for where a behaviour is implemented.
-- **Long file**: Outline a file over 300 lines before Read. Use `mcp__vesalius__outline` for TypeScript and Swift, and `codedb <repo> outline FILE` for other languages.
-- **Known path**: Read the needed span with offset and limit.
-- **File name**: `mcp__fff__find_files` with one or two terms.
-- **Identifier**: `mcp__fff__grep`; batch spellings in one `mcp__fff__multi_grep`.
-- **Symbol**: `mcp__codedb__codedb_explain` with `name` and `project=<repo>`.
-- **Call chain**: `mcp__codedb__codedb_callpath`.
-- **Task**: `mcp__codedb__codedb_context` with `semantic=local` and `project=<repo>`.
-- **Folder**: `mcp__codedb__codedb_list_dir` or `eza --tree -L 2 DIR`.
-- **Other repo**: Run `codedb DIR outline FILE` or `codedb DIR search TEXT` first so `project=DIR` works. Confirm the checkout before editing.
-- **Unindexed**: Nix, shell, and Markdown have no symbol index. Use fff for those files.
-- **Fallback**: After an MCP call fails, use scoped `rg`, `fd`, or Read, and name the failure.
-- **Detail**: `~/.claude/search-routing.md` for unclear routing.
-
-## Agents
-
-- **Read-only**: Send searches and lookups to the Explore agent, which cannot edit. Mark review briefs read-only.
-- **Search brief**: Name the search route in every brief that explores code. The CLI forms run in a subagent's Bash: `vesalius usages X --repo DIR`, `vesalius feature-map "QUESTION" --repo DIR`, `codedb DIR explain SYM`. Scoped `rg` serves raw text.
-- **Haiku**: Pass the exact spans or candidates in the brief. Ask Haiku to classify or rewrite that input in place, with no file searching or reading.
-- **Fork**: A fork sees this whole conversation, so its brief names the one task it owns.
-- **Subagent**: A subagent reports in its final message. The task list and `wrap_up` belong to the main conversation.
-- **Workflow**: In a workflow run, give each verifier a whole review dimension or file with all its findings. This keeps a run near its size guideline.
+- **Packages**: Use bun/bunx for JavaScript, pnpm when required, uv for Python, and mbx for Rust.
+- **Search**: Ask vesalius who uses a symbol and where a feature lives. Ask fff for a file name or text. Ask codedb for a symbol or a call path. Scoped `rg` proves a count or an absence.
+- **Land**: In a `.jj` workspace, use `jj` and land with `jj pr`.

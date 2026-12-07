@@ -89,6 +89,17 @@ let
     "Terra"
     "Luna"
   ];
+  contractSections = [
+    "## Working contract"
+    "## Completion"
+    "## Code quality"
+    "## Current-state integrity"
+  ];
+  sectionsFor = name: sections:
+    if name == "claude"
+    then lib.subtractLists contractSections sections
+    else sections;
+  contractHosts = lib.attrValues (removeAttrs hosts [ "claude" ]);
   checkHost = name: host:
     let
       content = contentForHost host;
@@ -99,8 +110,8 @@ let
         host.guides;
       tools = requiredTools ++ lib.optional (name == "claude") "fff";
     in
-    assert lib.all (section: lib.hasInfix section content) requiredSections;
-    assert lib.all (section: count section content == 1) onceSections;
+    assert lib.all (section: lib.hasInfix section content) (sectionsFor name requiredSections);
+    assert lib.all (section: count section content == 1) (sectionsFor name onceSections);
     assert lib.all
       (term: !(lib.hasInfix (lib.toLower term) (lib.toLower content)))
       bannedTerms;
@@ -132,12 +143,15 @@ assert lib.all
   (lib.attrValues hosts);
 assert lib.all
   (host: count "## Guides" host.startup.content == 1
-    && count "## Search rules" host.startup.content == 1
-    && count "**Code Mode**" host.startup.content == 1
-    && count "**Trust**" host.startup.content == 1
     && count "**Develop**" host.startup.content == 1
     && lib.hasInfix "## Filesystem and Nix lookups" host.development.content)
   (lib.attrValues hosts);
+assert lib.all
+  (host: count "## Search rules" host.startup.content == 1
+    && count "**Code Mode**" host.startup.content == 1
+    && count "**Trust**" host.startup.content == 1)
+  contractHosts;
+assert lib.all (section: !(lib.hasInfix section hosts.claude.startup.content)) contractSections;
 assert lib.all
   (adapter: lib.all (label: !(lib.hasInfix label (builtins.readFile adapter)))
     [ "**Develop**" "**Languages**" "**Documents**" "**Workspaces**" "**Trust**" "**Coverage**" ])
@@ -154,7 +168,7 @@ assert lib.all (name: !(lib.hasInfix "## Planning" hosts.${name}.startup.content
 assert lib.all
   (host: count "**Inputs**" host.startup.content == 1
     && count "**Left out**" host.startup.content == 1)
-  (lib.attrValues hosts);
+  contractHosts;
 assert lib.all documentsTriggerNamesAdr
   (builtins.filter (host: host ? humanDocuments) (lib.attrValues hosts));
 assert lib.all workspacesTriggerNamesJj (lib.attrValues hosts ++ lib.attrValues dojjoHosts);

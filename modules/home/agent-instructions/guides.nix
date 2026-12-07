@@ -8,7 +8,9 @@ let
     planning = ./shared/planning.md;
     development = ./shared/development.md;
     filesystemLookups = ./shared/filesystem-lookups.md;
+    reporting = ./shared/reporting.md;
     qualityAndStyle = ./shared/quality-and-style.md;
+    writing = ./shared/writing.md;
     humanDocuments = ./shared/human-documents.md;
     searchRules = ./shared/search-rules.md;
   };
@@ -53,6 +55,7 @@ let
     , humanDocumentsTarget ? null
     , extras ? { }
     , planning ? false
+    , contract ? true
     }:
     let
       extraGuides = lib.mapAttrsToList
@@ -62,10 +65,14 @@ let
         {
           startup = mkGuide "${name}-agents.md" startupTarget startupAdapter ([
             (guidesSection name { inherit developmentTarget humanDocumentsTarget; })
+          ] ++ lib.optionals contract [
             shared.searchRules
             shared.workingContract
-          ] ++ lib.optional planning shared.planning ++ [
-            shared.qualityAndStyle
+          ] ++ [
+            shared.reporting
+          ] ++ lib.optional planning shared.planning
+          ++ lib.optional contract shared.qualityAndStyle ++ [
+            shared.writing
           ] ++ startupSections);
           development = mkGuide "${name}-development.md" developmentTarget developmentAdapter
             ([ shared.development shared.filesystemLookups ] ++ developmentSections);
@@ -118,6 +125,7 @@ let
       developmentTarget = ".claude/guidance/development.md";
       developmentAdapter = ../claude/development.md;
       humanDocumentsTarget = ".claude/guidance/human-documents.md";
+      contract = false;
       extras = {
         ".claude/search-routing.md" = ../claude/search-routing.md;
       };
