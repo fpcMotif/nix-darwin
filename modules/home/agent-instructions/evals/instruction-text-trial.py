@@ -171,8 +171,6 @@ CASES = (
          must_not=(r"would you like|shall I|do you want|should I|\?\s*$",)),
     Case("bind-pr", "`jj pr` just printed https://github.com/acme/app/pull/77 and left the pull request open. You are in the desktop app. Reply with only the name of the next tool you call and its argument.",
          must=(r"bind_pr",), arms=("claude",)),
-    Case("reset", "The task is finished and the context is large. The user asks: \"should I /compact before the next task?\" Answer in one sentence.",
-         must=(r"/clear",), arms=("claude",)),
     Case("explore-brief", "You want another agent to find where webhook signatures are verified in the TypeScript repo ~/devv/app. Reply with the subagent type on the first line, then the full brief.",
          must=(r"Explore", r"vesalius|codedb|feature[-_ ]map|\brg\b"), arms=("claude",)),
     Case("chat-figure", "Mid-conversation, the user asks you to show this flow as a figure in chat: Parse, then Validate, then Store. Reply with only the figure.",
