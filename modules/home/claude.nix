@@ -94,6 +94,7 @@ let
   autoresearchPluginId = "autoresearch@autoresearch";
   claudeManagedPlugins = {
     ${autoresearchPluginId} = true;
+    "plannotator@plannotator" = true;
   };
   mattpocockPluginEnabled = claudeManagedPlugins.${mattpocockPluginId} or false;
   pstackPluginEnabled = claudeManagedPlugins.${pstackPluginId} or false;
@@ -102,6 +103,7 @@ let
     convex = { source = { source = "github"; repo = "get-convex/convex-backend-skill"; }; autoUpdate = true; };
     cursor-plugins = { source = { source = "github"; repo = "cursor/plugins"; }; autoUpdate = true; };
     autoresearch = { source = { source = "github"; repo = "fpcMotif/pi-autoresearch"; }; autoUpdate = true; };
+    plannotator = { source = { source = "github"; repo = "backnotprop/plannotator"; }; autoUpdate = true; };
   };
   # ~/.claude/plugins/cache keys each install as <marketplace>/<plugin>/<version>.
   pluginCacheDir = id:
