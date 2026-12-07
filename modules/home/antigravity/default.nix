@@ -22,6 +22,10 @@ let
       command = "/etc/profiles/per-user/${config.home.username}/bin/drafts-mcp-server";
       args = [ ];
     };
+    plannotator-inbox = {
+      command = "/etc/profiles/per-user/${config.home.username}/bin/plannotator";
+      args = [ "inbox" "mcp" ];
+    };
   };
   mcpSeedJson = builtins.toJSON (
     mcpSeed // {

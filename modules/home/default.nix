@@ -27,6 +27,7 @@
     ./jujutsu.nix
     ./workspace-backend
     ./ghostty.nix
+    ./rex
     ./kitty.nix
     ./yazi.nix
     ./prompt.nix
