@@ -179,4 +179,17 @@ in
       && lib.all (id: (visibility.claude.${id} or "absent") == "absent" && (visibility.codex.${id} or "absent") == "absent") retired
     )
     "Global catalog must expose Tier-1 code-dev skills and omit retired duplicates")
+
+  (helpers.assertTest "darwin-eli5-claude-only-generative-ui"
+    (
+      let
+        visibility = darwinHome.martin.agentSurface.skillPlacement.visibility;
+      in
+      (visibility.claude.eli5 or null) == "on"
+      && (visibility.antigravity.eli5 or null) == "on"
+      && !(darwinHome.home.file ? ".claude/skills/generative-ui")
+      && darwinHome.home.file.".claude/skills/eli5".source.name == "agent-skill-eli5-claude"
+      && darwinHome.home.file.".gemini/config/skills/eli5".source.name == "agent-skill-eli5-standard"
+    )
+    "eli5 should reach Claude with its Claude-only generative-ui overlay, leave Antigravity on the standard copy, and never expose generative-ui globally in Claude")
 ]

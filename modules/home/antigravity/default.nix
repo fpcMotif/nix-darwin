@@ -17,11 +17,6 @@ let
       tools = eager [ "codedb_context" "codedb_explain" "codedb_callpath" "codedb_list_dir" ];
     };
   } // lib.optionalAttrs isDarwin {
-    vesalius = {
-      command = "/etc/profiles/per-user/${config.home.username}/bin/vesalius";
-      args = [ "mcp" ];
-      tools = eager [ "feature_map" "usages" "outline" "architecture" "dependency_cycles" ];
-    };
     drafts = {
       command = "/etc/profiles/per-user/${config.home.username}/bin/drafts-mcp-server";
       args = [ ];
@@ -74,7 +69,7 @@ in
         if [ -f "$target" ]; then
           current=$("$jqBin" -c '.' "$target" 2>/dev/null || echo "{}")
         fi
-        next=$("$jqBin" --argjson s "$seed" '.mcpServers = ((.mcpServers // {}) + $s)' <<<"$current")
+        next=$("$jqBin" --argjson s "$seed" '.mcpServers = (((.mcpServers // {}) | del(.vesalius)) + $s)' <<<"$current")
         if [ "$("$jqBin" -c '.' <<<"$next")" != "$current" ]; then
           tmp=$(mktemp)
           printf '%s\n' "$next" > "$tmp" && mv "$tmp" "$target"

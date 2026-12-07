@@ -46,18 +46,33 @@ let
     in
     map (host: lib.throwIfNot (hostDirs ? ${host}) "skill ${id}: unknown host '${host}'" host) names;
 
-  personalRoot = ./skills/personal;
-  personalPlacement = import ./skills/personal/placement.nix;
-  personalAudienceIds = removeAttrs personalPlacement [ "hosts" ];
-  personalIds = lib.concatLists (lib.attrValues personalAudienceIds) ++ lib.attrNames personalPlacement.hosts;
-  duplicateIds = lib.filter (id: lib.count (x: x == id) personalIds > 1) (lib.unique personalIds);
-  personalSkills =
-    lib.throwIf (duplicateIds != [ ]) "skills/personal/placement.nix lists ${toString duplicateIds} more than once"
+  skillRoots = [ ./skills/user ./skills/project ];
+  skillSource = id:
+    let
+      matches = lib.filter (root: builtins.pathExists (root + "/${id}")) skillRoots;
+    in
+    lib.throwIf (builtins.length matches != 1)
+      "skill '${id}' must exist in exactly one of skills/user or skills/project (found ${toString (builtins.length matches)})"
+      ((builtins.head matches) + "/${id}");
+  skillPlacementSpec = import ./skills/placement.nix;
+  placedAudienceIds = removeAttrs skillPlacementSpec [ "hosts" ];
+  placedIds = lib.concatLists (lib.attrValues placedAudienceIds) ++ lib.attrNames skillPlacementSpec.hosts;
+  duplicateIds = lib.filter (id: lib.count (x: x == id) placedIds > 1) (lib.unique placedIds);
+  placedSkills =
+    lib.throwIf (duplicateIds != [ ]) "skills/placement.nix lists ${toString duplicateIds} more than once"
       (lib.concatMapAttrs
-        (audience: ids: lib.genAttrs ids (id: { source = personalRoot + "/${id}"; inherit audience; }))
-        personalAudienceIds
-      // lib.mapAttrs (id: hosts: { source = personalRoot + "/${id}"; audience = hosts; }) personalPlacement.hosts);
+        (audience: ids: lib.genAttrs ids (id: { source = skillSource id; inherit audience; }))
+        placedAudienceIds
+      // lib.mapAttrs (id: hosts: { source = skillSource id; audience = hosts; }) skillPlacementSpec.hosts);
 
+  hasClaudeOverlay = source: builtins.isPath source && builtins.pathExists (source + "/claude");
+  claudeOverlayCopy = id: source: pkgs.runCommandLocal "agent-skill-${id}-claude" { } ''
+    mkdir -p "$out"
+    cp -R "${source}/." "$out/"
+    chmod -R u+w "$out"
+    rm -rf "$out/claude"
+    cp -R "${source}/claude/." "$out/"
+  '';
   needsStandardCopy = source:
     builtins.isPath source
     && builtins.pathExists (source + "/SKILL.md")
@@ -66,7 +81,10 @@ let
     mkdir -p "$out"
     cp -R "${source}/." "$out/"
     chmod -R u+w "$out"
-    sed -i '/^[[:space:]]*disable-model-invocation:[[:space:]]*true[[:space:]]*$/d' "$out/SKILL.md"
+    rm -rf "$out/claude"
+    if [ -f "$out/SKILL.md" ]; then
+      sed -i '/^[[:space:]]*disable-model-invocation:[[:space:]]*true[[:space:]]*$/d' "$out/SKILL.md"
+    fi
   '';
 
   # Each agent sees only its confirmed folders. An unconfirmed folder's
@@ -114,8 +132,13 @@ let
       (host: dir: {
         name = "${dir}/${id}";
         value =
-          let source = cfg.skills.${id}.source;
-          in if !(lib.hasSuffix "claude" host) && needsStandardCopy source then standardCopy id source else source;
+          let
+            source = cfg.skills.${id}.source;
+            isClaude = lib.hasSuffix "claude" host;
+          in
+          if isClaude && hasClaudeOverlay source then claudeOverlayCopy id source
+          else if !isClaude && (hasClaudeOverlay source || needsStandardCopy source) then standardCopy id source
+          else source;
       })
       dirsByHost)
     placed));
@@ -172,7 +195,7 @@ in
   };
 
   config = {
-    martin.agentSurface.skills = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin personalSkills;
+    martin.agentSurface.skills = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin placedSkills;
 
     martin.agentSurface.skillPlacement = {
       inherit hostDirs links harnessReads visibility offLinks;
@@ -184,7 +207,7 @@ in
 
     home.file = lib.mapAttrs (_: source: { inherit source; }) links // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
       ".config/agent-skills/personal-manifest.json".source = pkgs.writeText "personal-manifest.json"
-        (builtins.toJSON (lib.getAttrs (lib.attrNames personalSkills) config.martin.agentSurface.skillPlacement.targetsById));
+        (builtins.toJSON (lib.getAttrs (lib.attrNames placedSkills) config.martin.agentSurface.skillPlacement.targetsById));
     };
   };
 }

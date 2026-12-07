@@ -1,6 +1,7 @@
 {
   everywhere = [
     "annotated-screenshot"
+    "eli5"
     "installer"
     "lint-baseline"
     "notebooklm"
@@ -56,7 +57,6 @@
     "drafts-ledger-audit-pipeline"
     "drafts-youtube-key-abstracts"
     "edit-article"
-    "eli5"
     "feishu-docx-markdown-importer"
     "feishu-sop-mermaid-table-extraction"
     "floodlight-ci-diagnosis"
