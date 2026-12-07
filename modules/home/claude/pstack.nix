@@ -28,7 +28,7 @@ let
   pstackAliases = [
     { name = "`verify`"; use = "the **web-browser** skill, or the harness's browser and simulator tools"; }
     { name = "`/deslop`"; use = "the **simplify** skill (`/simplify`)"; }
-    { name = "`/no-comments`"; use = "the Code Quality comment rule in CLAUDE.md: a comment only for what the code cannot say"; }
+    { name = "`/no-comments`"; use = "the Docs lock rule in CLAUDE.md: comments change only in docs work"; }
     { name = "`unslop`, `/unslop`"; use = "the Writing section of CLAUDE.md"; }
     { name = "`/technical-writing`"; use = "`~/.claude/guidance/human-documents.md` and the Writing section of CLAUDE.md; agent-facing docs follow the **writing-for-agents** skill"; }
     { name = "the bundled `babysit` skill"; use = "the Babysit playbook; no babysit skill is installed"; }
