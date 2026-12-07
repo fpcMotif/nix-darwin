@@ -8,7 +8,7 @@ let
       inherit event;
       matcher = "Bash";
       command = "${atuinExe} hook claude-code";
-      async = event != "PreToolUse";
+      async = true;
     })
     hookEvents;
   codexHooks = lib.concatMapStrings

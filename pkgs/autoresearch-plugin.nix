@@ -26,6 +26,9 @@ stdenvNoCC.mkDerivation {
       --replace-quiet '"bun ' '"${lib.getExe bun} ' \
       --replace-quiet '"command": "bun"' '"command": "${lib.getExe bun}"' \
       --replace-quiet 'exec bun ' 'exec ${lib.getExe bun} '
+    substituteInPlace $out/harness/hook.ts \
+      --replace-fail 'if (loop.mode === "off" || !fs.existsSync(sessionFilePath(workDir, "log"))) return;' \
+                     'if (loop.mode !== "on" || !fs.existsSync(sessionFilePath(workDir, "log"))) return;'
     mkdir -p $out/skills/autoresearch
     {
       printf -- '---\nname: autoresearch\n'

@@ -199,9 +199,8 @@ lib.fix (checks: {
   '';
   unit-prompt-router = pkgs.runCommand "unit-prompt-router" { nativeBuildInputs = [ pkgs.bun ]; } ''
     export HOME=$TMPDIR
-    cp ${../modules/home/prompt-router/prompt-router.ts} prompt-router.ts
     cp ${../modules/home/prompt-router/prompt-router.test.ts} prompt-router.test.ts
-    bun test ./prompt-router.test.ts
+    PROMPT_ROUTER_BIN=${lib.getExe pkgs.martin.prompt-router} bun test ./prompt-router.test.ts
     touch $out
   '';
   unit-claude-settings-ownership = callTest ./unit/claude-settings-ownership-test.nix { };
