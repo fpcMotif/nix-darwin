@@ -4,19 +4,23 @@ let
   inherit (pkgs.stdenv.hostPlatform) isDarwin;
   homeDir = config.home.homeDirectory;
   agyGuard = "${pkgs.martin.claude-hooks}/bin/agy-guard";
+  eager = tools: lib.genAttrs tools (_: { eager = true; });
   mcpSeed = {
     fff = {
-      command = "${homeDir}/.nix-profile/bin/fff-mcp";
+      command = "/etc/profiles/per-user/${config.home.username}/bin/fff-mcp";
       args = [ "--no-update-check" ];
+      tools = eager [ "grep" "multi_grep" "find_files" ];
     };
     codedb = {
       command = "${homeDir}/bin/codedb";
       args = [ "mcp" ];
+      tools = eager [ "codedb_context" "codedb_explain" "codedb_callpath" "codedb_list_dir" ];
     };
   } // lib.optionalAttrs isDarwin {
     vesalius = {
       command = "/etc/profiles/per-user/${config.home.username}/bin/vesalius";
       args = [ "mcp" ];
+      tools = eager [ "feature_map" "usages" "outline" "architecture" "dependency_cycles" ];
     };
     drafts = {
       command = "/etc/profiles/per-user/${config.home.username}/bin/drafts-mcp-server";
@@ -27,11 +31,7 @@ let
       args = [ "inbox" "mcp" ];
     };
   };
-  mcpSeedJson = builtins.toJSON (
-    mcpSeed // {
-      fff.command = "/etc/profiles/per-user/${config.home.username}/bin/fff-mcp";
-    }
-  );
+  mcpSeedJson = builtins.toJSON mcpSeed;
 in
 {
   home.file = {
@@ -48,7 +48,7 @@ in
         ];
         PreToolUse = [
           {
-            matcher = "run_command|read_file";
+            matcher = "run_command";
             hooks = [
               {
                 type = "command";
