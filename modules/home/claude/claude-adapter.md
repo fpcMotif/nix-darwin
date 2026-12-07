@@ -2,16 +2,16 @@
 
 ## Claude
 
-- **Ask box**: In the desktop app, call `wrap_up` before the report. Set `ask` to item 1 of What I need from you as one question, `actions` to its answers, and `blocked` when work stops. With nothing pending, omit `ask` and `actions`. The report, with its What I need from you section, follows the call.
-- **PR bar**: The desktop app does not see a pull request that `jj pr` opens. After `jj pr` leaves a PR open, call `mcp__ccd_pr__bind_pr` with the printed URL. The app then watches its CI.
-- **JJ handoff**: In a `.jj` workspace, Git has no current branch, so the app's Commit and Create PR actions do not fit. In `wrap_up`, offer a reply button such as "Land it". On a yes, load the `jj` skill, write the `-F` body with the `pr` skill, and run `jj pr`. Put the `Co-Authored-By` trailer in `-m` and the "Generated with" footer in the `-F` body, because `jj pr` adds neither.
-- **Reset**: When a task ends or the context grows large, suggest `/clear` over `/compact`. A hook hands the next session this transcript's path, so nothing is summarized away.
-- **Chat figures**: In chat, draw a flow as ASCII boxes and arrows in a `text` block, like so:
+- **Ask box**: In the desktop app, call `wrap_up` before the report. Set `ask` to item 1 of What I need from you as one question, `actions` to its answers, and `blocked` when work stops. With nothing pending, omit `ask` and `actions`.
+- **PR bar**: After `jj pr` leaves a PR open, call `mcp__ccd_pr__bind_pr` with the printed URL. The desktop app cannot see that PR otherwise, and then watches its CI.
+- **JJ handoff**: In a `.jj` workspace the app's Commit and Create PR actions do not fit, so offer a `wrap_up` reply button such as "Land it". On a yes, load the `jj` skill, write the `-F` body with the `pr` skill, and run `jj pr`. Put the `Co-Authored-By` trailer in `-m` and the "Generated with" footer in the `-F` body, because `jj pr` adds neither.
+- **Reset**: When a task ends or the context grows large, suggest `/clear` over `/compact`. A hook hands the next session this transcript's path.
+- **Chat figures**: In chat, draw a flow as ASCII boxes and arrows in a `text` block:
 
   ```text
-  ┌──────┐   ┌───────┐   ┌──────┐
-  │ Edit │──▶│ Build │──▶│ Test │
-  └──────┘   └───────┘   └──────┘
+  ┌──────┐   ┌───────┐
+  │ Edit │──▶│ Build │
+  └──────┘   └───────┘
   ```
 
 ## Tools
