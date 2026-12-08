@@ -12,6 +12,7 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
+import { isatty } from "node:tty";
 import { basename, dirname, resolve } from "node:path";
 
 type Comment = { text: string; start: number; end: number; line: number; file: string; raw: unknown };
@@ -701,6 +702,9 @@ function usage(text: string): never {
 function main(args: string[]): void {
   const mode = args[0] ?? "";
   if (env.DOC_LOCK_OFF && mode !== "parse") return;
+  if ((mode === "grant" || mode === "edit") && isatty(0)) {
+    usage(`doc-lock ${mode} is a hook that reads JSON on standard input. Ask for docs work in chat to open the lock.`);
+  }
   switch (mode) {
     case "grant":
       return grant();
