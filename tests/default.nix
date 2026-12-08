@@ -174,7 +174,7 @@ lib.fix (checks: {
   };
   unit-doc-lock = shellTest "unit-doc-lock" {
     script = ../modules/home/doc-lock/doc-lock-test.sh;
-    inputs = [ pkgs.jq pkgs.git pkgs.jujutsu pkgs.coreutils ];
+    inputs = [ pkgs.jq pkgs.git pkgs.jujutsu pkgs.coreutils pkgs.python3 ];
     args = [ (lib.getExe pkgs.martin.doc-lock) ];
   };
   unit-comment-lint = pkgs.runCommand "unit-comment-lint" { nativeBuildInputs = [ pkgs.bash pkgs.bun pkgs.jq pkgs.ast-grep pkgs.findutils pkgs.gnugrep pkgs.coreutils ]; } ''
