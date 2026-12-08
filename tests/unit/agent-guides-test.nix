@@ -58,11 +58,11 @@ let
     "## Rust"
     "## Zig"
   ];
-  # The adapter line that links human-documents.md must name ADRs, or an
+  # The adapter line that links documents.md must name ADRs, or an
   # agent writing one never loads the ADR rules.
   documentsTriggerNamesAdr = host:
     lib.any
-      (line: lib.hasInfix "~/${host.humanDocuments.target}" line && lib.hasInfix "ADR" line)
+      (line: lib.hasInfix "~/${host.documents.target}" line && lib.hasInfix "ADR" line)
       (lib.splitString "\n" host.startup.content);
   # The adapter line that links development.md must name JJ workspaces, or
   # an agent reaches for a Git worktree before it loads Parallel checkouts.
@@ -129,8 +129,8 @@ assert workspaceGuideFits hosts [ "wt switch --create" ] [ "djo" ];
 assert workspaceGuideFits dojjoHosts
   [ "djo switch --create" "jj workspace forget" "never a Git worktree" ]
   [ "wt switch" "wt remove" ];
-assert lib.hasInfix "The document is done when" hosts.claude.humanDocuments.content;
-assert lib.hasInfix "## ADRs and domain documents" hosts.claude.humanDocuments.content;
+assert lib.hasInfix "The document is done when" hosts.claude.documents.content;
+assert lib.hasInfix "## ADRs and domain documents" hosts.claude.documents.content;
 assert lib.all
   (host:
   !(lib.hasInfix "## Plain English" host.startup.content)
@@ -170,7 +170,7 @@ assert lib.all
     && count "**Left out**" host.startup.content == 1)
   contractHosts;
 assert lib.all documentsTriggerNamesAdr
-  (builtins.filter (host: host ? humanDocuments) (lib.attrValues hosts));
+  (builtins.filter (host: host ? documents) (lib.attrValues hosts));
 assert lib.all workspacesTriggerNamesJj (lib.attrValues hosts ++ lib.attrValues dojjoHosts);
 assert lib.all languagesTriggerNamesEach (lib.attrValues hosts);
 assert lib.all

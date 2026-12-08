@@ -327,7 +327,7 @@ in
       (path: lib.hasInfix (lib.escapeShellArg path) homeActivation.backupAgentInstructions.data)
       (guideTargets ++ [
         ".codex/guidance/setup.md"
-        ".claude/search-routing.md"
+        ".claude/routing.md"
       ]))
     "${prefix} must archive every catalog guide, extras included, before Home Manager links it")
 
