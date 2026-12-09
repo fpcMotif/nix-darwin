@@ -96,7 +96,9 @@ On the Mac, `nix`, `nix-build`, and `nix-shell` are iets, a faster Rust Nix clie
 
 - **Commit intent**: Commands like `jj commit`, `git commit`, `push`, and `land` are VCS operations, not test requests. Execute them directly. Do not run full test suites or build targets (`just check`, `bun build`, `test`) unless explicitly requested. Run at most `hk check`. Chain deterministic VCS operations in one command (`jj pr ... --land` or compound `&&` pipelines) instead of calling one command per turn.
 - Detect a `.jj` workspace before the first version-control operation.
-- Use `jj` in a Jujutsu workspace. Before a pull request in a Git-only checkout, colocate it with `jj git init --colocate`, as the `jj` skill describes. Local Git work without a pull request stays on Git.
+- Use `jj` in a Jujutsu workspace. Start a new repository with `jj git init --colocate`.
+- In a Git-only repository, colocate the main checkout with `jj git init --colocate` before a pull request or a parallel checkout, as the `jj` skill describes.
+- A Git worktree stays on Git and `gh` until it lands, because JJ never initializes inside one. Colocate its main checkout afterward.
 - In a Jujutsu workspace, map Git or GitHub steps to their JJ equivalents from the `jj` skill. Keep Git and `gh` for steps outside JJ.
 - Read the diff before every commit. Use `type(scope): message`.
 - Run `jj diff --stat` before `jj squash`. Pass explicit paths (`jj squash PATH...`) when another session or editor can write to the working copy.

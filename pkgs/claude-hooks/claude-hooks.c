@@ -1247,6 +1247,180 @@ static bool match_exact_re(const char *s, const char *pat) {
   return ok;
 }
 
+static bool git_words_name_scratch(const StrList *words) {
+  for (size_t i = 1; i < words->len; i++) {
+    if (strstr(words->items[i], "..") == NULL &&
+        match_exact_re(words->items[i], "^['\"]?((/private)?/tmp/claude-[0-9]+/|.*/scratchpad(/|['\"]?$))")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool git_words_have(const StrList *words, size_t from, const char *flag) {
+  for (size_t i = from; i < words->len; i++) {
+    if (strcmp(words->items[i], flag) == 0) return true;
+  }
+  return false;
+}
+
+enum RepoKind { REPO_NONE, REPO_GIT, REPO_JJ, REPO_GIT_WORKTREE };
+
+static enum RepoKind repo_kind(const char *start_dir, char **root_out) {
+  *root_out = NULL;
+  if (!start_dir || !start_dir[0]) return REPO_NONE;
+  char *dir = xstrdup(start_dir);
+  size_t len = strlen(dir);
+  while (len > 1 && dir[len - 1] == '/') dir[--len] = '\0';
+  enum RepoKind kind = REPO_NONE;
+  while (dir[0] && strcmp(dir, "/") != 0) {
+    struct stat st;
+    Buf p;
+    buf_init(&p);
+    buf_printf(&p, "%s/.jj", dir);
+    bool has_jj = stat(p.data, &st) == 0 && S_ISDIR(st.st_mode);
+    buf_free(&p);
+    if (has_jj) {
+      kind = REPO_JJ;
+      break;
+    }
+    buf_init(&p);
+    buf_printf(&p, "%s/.git", dir);
+    int git_rc = lstat(p.data, &st);
+    buf_free(&p);
+    if (git_rc == 0) {
+      kind = S_ISDIR(st.st_mode) ? REPO_GIT : REPO_GIT_WORKTREE;
+      break;
+    }
+    char *slash = strrchr(dir, '/');
+    if (!slash) break;
+    if (slash == dir) {
+      dir[1] = '\0';
+    } else {
+      *slash = '\0';
+    }
+  }
+  if (kind == REPO_NONE) {
+    free(dir);
+  } else {
+    *root_out = dir;
+  }
+  return kind;
+}
+
+static char *jj_route_git_init(const StrList *w, size_t i, const char *cdir, Buf *why) {
+  const char *dest = NULL;
+  for (size_t k = i + 1; k < w->len; k++) {
+    const char *a = w->items[k];
+    if (strcmp(a, "-q") == 0 || strcmp(a, "--quiet") == 0 || strncmp(a, "--initial-branch=", 17) == 0) continue;
+    if ((strcmp(a, "-b") == 0 || strcmp(a, "--initial-branch") == 0) && k + 1 < w->len) {
+      k++;
+      continue;
+    }
+    if (a[0] == '-' || dest) return NULL;
+    dest = a;
+  }
+  if (git_words_name_scratch(w)) return NULL;
+  Buf b;
+  buf_init(&b);
+  buf_put(&b, "jj git init --colocate");
+  if (cdir && dest && dest[0] != '/') {
+    buf_printf(&b, " %s/%s", cdir, dest);
+  } else if (dest) {
+    buf_printf(&b, " %s", dest);
+  } else if (cdir) {
+    buf_printf(&b, " %s", cdir);
+  }
+  buf_put(why, "git init -> jj git init --colocate");
+  return buf_take(&b);
+}
+
+static char *jj_route_git_worktree_add(const StrList *w, size_t i, const char *cdir, const char *cwd,
+                                       bool at_start, Buf *why) {
+  const char *branch = NULL, *path = NULL, *rev = NULL;
+  for (size_t k = i + 2; k < w->len; k++) {
+    const char *a = w->items[k];
+    if (strcmp(a, "-q") == 0 || strcmp(a, "--quiet") == 0) continue;
+    if ((strcmp(a, "-b") == 0 || strcmp(a, "-B") == 0) && k + 1 < w->len) {
+      branch = w->items[++k];
+      continue;
+    }
+    if (a[0] == '-') return NULL;
+    if (!path) {
+      path = a;
+    } else if (!rev) {
+      rev = a;
+    } else {
+      return NULL;
+    }
+  }
+  if (!path || strchr(path, '$') || git_words_name_scratch(w)) return NULL;
+  const char *rel_base = at_start ? cwd : NULL;
+  char *base = resolve_dir(rel_base, cdir ? cdir : ".");
+  if (!base[0]) {
+    free(base);
+    return NULL;
+  }
+  char *root = NULL;
+  enum RepoKind kind = repo_kind(base, &root);
+  if (kind != REPO_GIT && kind != REPO_JJ) {
+    free(base);
+    free(root);
+    return NULL;
+  }
+  const char *name = branch;
+  if (!name) {
+    const char *slash = strrchr(path, '/');
+    name = slash ? slash + 1 : path;
+  }
+  Buf b;
+  buf_init(&b);
+  if (kind == REPO_GIT) buf_printf(&b, "jj git init --colocate %s && ", root);
+  buf_printf(&b, "jj -R %s workspace add --name %s", root, name);
+  if (rev) buf_printf(&b, " -r %s", rev);
+  if (path[0] == '/') {
+    buf_printf(&b, " %s", path);
+  } else {
+    buf_printf(&b, " %s/%s", base, path);
+  }
+  if (branch) {
+    buf_printf(why, "git worktree add -> jj workspace add, open its PR with 'jj pr %s'", branch);
+  } else {
+    buf_put(why, "git worktree add -> jj workspace add");
+  }
+  free(base);
+  free(root);
+  return buf_take(&b);
+}
+
+static char *jj_route_git(const char *seg, const char *cwd, bool at_start, Buf *why) {
+  if (strpbrk(seg, "'\"\\`")) return NULL;
+  StrList w;
+  strlist_init(&w);
+  const char *p = seg;
+  while (*p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (!*p) break;
+    const char *s = p;
+    while (*p && *p != ' ' && *p != '\t') p++;
+    strlist_push(&w, xstrdup_n(s, (size_t)(p - s)));
+  }
+  size_t i = 1;
+  const char *cdir = NULL;
+  if (i + 1 < w.len && strcmp(w.items[i], "-C") == 0) {
+    cdir = w.items[i + 1];
+    i += 2;
+  }
+  char *out = NULL;
+  if (i < w.len && strcmp(w.items[i], "init") == 0) {
+    out = jj_route_git_init(&w, i, cdir, why);
+  } else if (i + 1 < w.len && strcmp(w.items[i], "worktree") == 0 && strcmp(w.items[i + 1], "add") == 0) {
+    out = jj_route_git_worktree_add(&w, i, cdir, cwd, at_start, why);
+  }
+  strlist_free(&w);
+  return out;
+}
+
 static const char *shell_basename(void) {
   const char *sh = getenv("SHELL");
   if (!sh || !sh[0]) return "";
@@ -1313,6 +1487,37 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
       strlist_push_unique(&rewrites, "sed -n 'A,Bp' -> bat -pp -r A:B");
     }
     regfree(&sed_re);
+
+    regex_t git_re;
+    regcomp(&git_re, "(^|[;&|][[:space:]]*)(git[[:space:]][^;&|<>()]*)", REG_EXTENDED);
+    char *guard_cwd = get_cwd_fallback(root);
+    size_t off = 0;
+    while (off < strlen(cmd) && regexec(&git_re, cmd + off, 3, m, off ? REG_NOTBOL : 0) == 0) {
+      size_t so = off + (size_t)m[2].rm_so;
+      size_t eo = off + (size_t)m[2].rm_eo;
+      if (cmd[eo] == '>' || cmd[eo] == '<') {
+        while (eo > so && isdigit((unsigned char)cmd[eo - 1])) eo--;
+      }
+      while (eo > so && isspace((unsigned char)cmd[eo - 1])) eo--;
+      char *seg = xstrdup_n(cmd + so, eo - so);
+      Buf why;
+      buf_init(&why);
+      char *rep = jj_route_git(seg, guard_cwd, so == 0, &why);
+      free(seg);
+      if (rep) {
+        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, rep);
+        off = so + strlen(rep);
+        free(cmd);
+        cmd = next;
+        strlist_push_unique(&rewrites, why.data);
+        free(rep);
+      } else {
+        off = eo;
+      }
+      buf_free(&why);
+    }
+    free(guard_cwd);
+    regfree(&git_re);
 
     if (strstr(cmd, "/nix/store") == NULL) {
       regex_t cp_re;
@@ -1743,6 +1948,18 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
           rc = 2;
           goto done;
         }
+      } else if (strcmp(sub, "init") == 0) {
+        if (!git_words_name_scratch(&words) && !git_words_have(&words, wi + 1, "--bare")) {
+          buf_put(deny_out,
+                  "shell-guard: start version control with 'jj git init --colocate', not 'git init'. "
+                  "Git commands keep working in a colocated repository. "
+                  "Put a throwaway test repository in the scratchpad.");
+          free(git_dir);
+          strlist_free(&words);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
       } else if (strcmp(sub, "worktree") == 0) {
         const char *sub2 = (wi + 1 < words.len) ? words.items[wi + 1] : "";
         if (strcmp(sub2, "add") == 0 && in_jj_workspace(git_dir)) {
@@ -1751,6 +1968,18 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
                      "does not track. Run 'jj workspace add --name NAME -r REV ../REPO.NAME'. "
                      "Bring a checkout's commits back under @ with 'agent-checkout land NAME'.",
                      git_dir);
+          free(git_dir);
+          strlist_free(&words);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+        if (strcmp(sub2, "add") == 0 && !git_words_name_scratch(&words)) {
+          buf_put(deny_out,
+                  "shell-guard: make a parallel checkout as a jj workspace, not with 'git worktree add'. "
+                  "Run 'jj git init --colocate' in the main checkout, "
+                  "then 'jj workspace add --name NAME ../REPO.NAME'. "
+                  "Use 'wt switch --create BRANCH' only when the user asks for a Git worktree.");
           free(git_dir);
           strlist_free(&words);
           free(work_dir);
