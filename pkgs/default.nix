@@ -68,7 +68,7 @@ final: _prev:
     doc-lock-extension = final.replaceVars ../modules/home/doc-lock/agent-extension.ts {
       docLock = final.lib.getExe final.martin.doc-lock;
     };
-    prompt-router = final.callPackage ./prompt-router.nix { };
+    signpost = final.callPackage ./signpost.nix { };
     dojjo-bin = final.callPackage ./dojjo-bin.nix { };
     drafts-mcp-server = final.callPackage ./drafts-mcp-server.nix { };
     fff-mcp = final.callPackage ./fff-mcp.nix { };

@@ -1,13 +1,16 @@
 { config, lib, pkgs, ... }:
 
 let
-  enabled = config.martin.development.promptRouter;
+  enabled = config.martin.development.signpost;
   claudeHooks = [
+    { event = "UserPromptSubmit"; matcher = ""; command = "$HOME/.claude/hooks/signpost"; }
+  ];
+  retiredHooks = [
     { event = "UserPromptSubmit"; matcher = ""; command = "$HOME/.claude/hooks/prompt-router"; }
   ];
 in
 {
-  options.martin.development.promptRouter = lib.mkOption {
+  options.martin.development.signpost = lib.mkOption {
     type = lib.types.bool;
     default = true;
     example = false;
@@ -17,16 +20,17 @@ in
 
       The hook reads GEMINI_API_KEY, then the Keychain item gemini-api-key.
       Without a key, on an API error, or after 2.5 seconds it adds nothing.
-      Each call is logged to ~/.local/state/prompt-router/log.jsonl. Start
-      Claude Code with PROMPT_ROUTER_OFF=1 to skip it without a rebuild.
+      Each call is logged to ~/.local/state/signpost/log.jsonl. Start
+      Claude Code with SIGNPOST_OFF=1 to skip it without a rebuild.
     '';
   };
 
   config = lib.mkMerge [
     { martin.agentSurface.claudeHooks.${if enabled then "add" else "remove"} = claudeHooks; }
+    { martin.agentSurface.claudeHooks.remove = retiredHooks; }
 
     (lib.mkIf enabled {
-      home.file.".claude/hooks/prompt-router".source = lib.getExe pkgs.martin.prompt-router;
+      home.file.".claude/hooks/signpost".source = lib.getExe pkgs.martin.signpost;
     })
   ];
 }

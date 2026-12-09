@@ -775,7 +775,7 @@ static char *render(const Route *route, RepoKind kind) {
   if (!route->nskills && !route->nsearch) return NULL;
   Buf b;
   buf_init(&b);
-  buf_put(&b, "prompt-router (Gemini Decision 1) suggests:");
+  buf_put(&b, "signpost (Gemini Decision 1) suggests:");
   if (route->nskills) {
     buf_put(&b, "\n- Skills that may fit: ");
     for (size_t i = 0; i < route->nskills; i++) {
@@ -811,8 +811,8 @@ static void log_entry(const char *fields) {
   const char *state = getenv("XDG_STATE_HOME");
   Buf dir;
   buf_init(&dir);
-  if (state && *state) buf_printf(&dir, "%s/prompt-router", state);
-  else buf_printf(&dir, "%s/.local/state/prompt-router", getenv("HOME") ? getenv("HOME") : "");
+  if (state && *state) buf_printf(&dir, "%s/signpost", state);
+  else buf_printf(&dir, "%s/.local/state/signpost", getenv("HOME") ? getenv("HOME") : "");
   if (!mkdir_p(dir.data)) {
     buf_free(&dir);
     return;
@@ -902,7 +902,7 @@ static char *run(const JVal *hook) {
   headers = curl_slist_append(headers, header.data);
   Buf response;
   buf_init(&response);
-  const char *endpoint = getenv("PROMPT_ROUTER_ENDPOINT");
+  const char *endpoint = getenv("SIGNPOST_ENDPOINT");
   curl_easy_setopt(curl, CURLOPT_URL, endpoint && *endpoint ? endpoint : ENDPOINT);
   curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
   curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
@@ -975,7 +975,7 @@ static char *run(const JVal *hook) {
 }
 
 int main(void) {
-  const char *off = getenv("PROMPT_ROUTER_OFF");
+  const char *off = getenv("SIGNPOST_OFF");
   if (off && strcmp(off, "1") == 0) return 0;
   char *raw = read_fd_all(STDIN_FILENO, NULL);
   JVal *hook = jparse(raw);
