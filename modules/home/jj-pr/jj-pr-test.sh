@@ -37,6 +37,16 @@ flag() {
   done
 }
 key() { printf '%s/%s' "$GH_STATE" "${1//\//_}"; }
+merge_now() {
+  local name base head_rev
+  name=$(cat "$GH_STATE/number-$1")
+  base=$(cat "$(key "$name")" 2>/dev/null || echo "main")
+  head_rev=$(git --git-dir="$GH_REMOTE" rev-parse -q --verify "refs/heads/$name" || true)
+  if [ -n "$head_rev" ]; then
+    git --git-dir="$GH_REMOTE" update-ref "refs/heads/$base" "$head_rev"
+  fi
+  printf '{"status":"merged","details":{"sha":"%s"}}\n' "$head_rev"
+}
 case "$1 $2" in
   "pr list")
     state=$(key "$(flag --head "$@")")
@@ -48,22 +58,32 @@ case "$1 $2" in
     fi
     ;;
   "pr create")
-    flag --base "$@" >"$(key "$(flag --head "$@")")"
-    echo "https://github.com/acme/widget/pull/$(flag --head "$@")"
+    head=$(flag --head "$@")
+    flag --base "$@" >"$(key "$head")"
+    number=$(($(ls "$GH_STATE" | grep -c '^number-') + 1))
+    printf '%s' "$head" >"$GH_STATE/number-$number"
+    printf '%s' "$number" >"$(key "$head").number"
+    echo "https://github.com/acme/widget/pull/$head"
+    ;;
+  "pr view")
+    cat "$(key "$3").number"
     ;;
   "pr edit")
     base=$(flag --base "$@")
     [ -z "$base" ] || printf '%s' "$base" >"$(key "$3")"
     echo "https://github.com/acme/widget/pull/$3"
     ;;
-  "pr merge")
-    name=$3
-    base=$(cat "$(key "$name")" 2>/dev/null || echo "main")
-    head_rev=$(git --git-dir="$GH_REMOTE" rev-parse -q --verify "refs/heads/$name" || true)
-    if [ -n "$head_rev" ]; then
-      git --git-dir="$GH_REMOTE" update-ref "refs/heads/$base" "$head_rev"
-    fi
-    echo "https://github.com/acme/widget/pull/$name"
+  "api -X")
+    number=${4#repos/acme/widget/pulls/}
+    number=${number%/merge-async}
+    case $(cat "$GH_STATE/merge-mode" 2>/dev/null || echo merged) in
+      pending) printf '{"status":"pending","details":{"uuid":"u-%s"}}\n' "$number" ;;
+      failed) echo '{"status":"failed","details":{"message":"Merge conflict"}}' ;;
+      *) merge_now "$number" ;;
+    esac
+    ;;
+  "api repos/"*)
+    merge_now "${2##*/u-}"
     ;;
   "pr checks")
     mode=$(cat "$GH_STATE/checks-mode" 2>/dev/null || echo pass)
@@ -249,7 +269,8 @@ write f.txt f
 write keep.txt keep
 "$jj_pr" feat/f -m "feat(f): add f" -F "$body" --land -- f.txt >"$work/out" 2>&1
 expect_output "$GH_LOG" "pr create -R acme/widget --head feat/f --base main --title feat(f): add f" "pr create with -m"
-expect_output "$GH_LOG" "pr merge feat/f -R acme/widget --merge" "pr merge called"
+expect_output "$GH_LOG" "pr view feat/f -R acme/widget --json number" "PR number not looked up"
+expect_output "$GH_LOG" "/merge-async -f merge_method=merge -f merge_action=direct_merge" "async merge not called"
 expect_output "$work/out" "https://github.com/acme/widget/pull/feat/f" "PR URL printed"
 [ "$(commit_id 'trunk()')" = "$(commit_id @-)" ] || fail "trunk not advanced to landed commit"
 [ "$(remote_at main)" = "$(commit_id @-)" ] || fail "remote main not updated"
@@ -279,7 +300,7 @@ echo fail >"$GH_STATE/checks-mode"
 expect_failure "$work/out" "$jj_pr" feat/k -F "$body" --land --wait
 expect_output "$work/out" "checks failed" "failed checks are not reported"
 expect_output "$GH_LOG" "pr checks feat/k -R acme/widget --watch --fail-fast" "checks were not watched"
-if grep -qF "pr merge" "$GH_LOG"; then fail "PR merged although its checks failed"; fi
+if grep -qF "merge-async" "$GH_LOG"; then fail "PR merged although its checks failed"; fi
 [ "$(remote_at main)" = "$main_before" ] || fail "remote main moved although checks failed"
 pass "--land --wait leaves the PR open when its checks fail"
 
@@ -292,7 +313,27 @@ echo late >"$GH_STATE/checks-mode"
 "$jj_pr" feat/k --land --wait >"$work/out" 2>&1
 [ "$(grep -cF -- "--json name" "$GH_LOG")" -eq 2 ] || fail "did not ask again for checks that register late"
 watch_line=$(grep -nF "pr checks feat/k -R acme/widget --watch" "$GH_LOG" | cut -d: -f1)
-merge_line=$(grep -nF "pr merge feat/k" "$GH_LOG" | cut -d: -f1)
+merge_line=$(grep -nF "merge-async -f" "$GH_LOG" | cut -d: -f1)
 [ -n "$watch_line" ] && [ -n "$merge_line" ] && [ "$watch_line" -lt "$merge_line" ] || fail "merge did not follow the watched checks"
 [ "$(remote_at main)" = "$(commit_id @-)" ] || fail "remote main not updated after checks passed"
 pass "--land --wait merges after late checks pass"
+
+: >"$GH_LOG"
+j new 'trunk()' >/dev/null 2>&1
+write m.txt m
+j commit -m "feat(m): add m" >/dev/null 2>&1
+echo pending >"$GH_STATE/merge-mode"
+"$jj_pr" feat/m -F "$body" --land >"$work/out" 2>&1
+expect_output "$GH_LOG" "/merge-async/u-" "a pending merge was not polled"
+[ "$(remote_at main)" = "$(commit_id @-)" ] || fail "remote main not updated after the pending merge finished"
+pass "--land polls a pending async merge until GitHub reports it merged"
+
+j new 'trunk()' >/dev/null 2>&1
+write n.txt n
+j commit -m "feat(n): add n" >/dev/null 2>&1
+echo failed >"$GH_STATE/merge-mode"
+main_before=$(remote_at main)
+expect_failure "$work/out" "$jj_pr" feat/n -F "$body" --land
+expect_output "$work/out" "merge of feat/n ended failed: Merge conflict" "a failed merge is not reported"
+[ "$(remote_at main)" = "$main_before" ] || fail "remote main moved although the merge failed"
+pass "--land stops when GitHub reports the async merge failed"

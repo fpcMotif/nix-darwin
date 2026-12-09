@@ -64,6 +64,25 @@ nearest_pushed_bookmark_below() {
   done < <(j log -r "(trunk()..$head_id-) & bookmarks()" --no-graph \
     -T 'local_bookmarks.map(|b| b.name()).join(" ") ++ "\n"')
 }
+merge_pr() {
+  local number reply status
+  number=$(gh pr view "$name" -R "$repo" --json number -q .number)
+  reply=$(gh api -X PUT "repos/$repo/pulls/$number/merge-async" \
+    -f merge_method=merge -f merge_action=direct_merge) ||
+    die "GitHub refused to merge $name; the PR stays open: $reply"
+  for _ in {1..120}; do
+    status=$(jq -r .status <<<"$reply")
+    case "$status" in
+      merged) return ;;
+      pending) ;;
+      *) die "merge of $name ended $status: $(jq -r '.details.message // .message // empty' <<<"$reply")" ;;
+    esac
+    sleep 5
+    reply=$(gh api "repos/$repo/pulls/$number/merge-async/$(jq -r .details.uuid <<<"$reply")") ||
+      die "cannot read the merge result of $name: $reply"
+  done
+  die "merge of $name is still pending after 10 minutes; check the PR"
+}
 
 name="" rev="" body="" title="" base="" msg="" rev_set=false title_set=false draft=false land=false wait=false dry_run=false
 paths=()
@@ -285,7 +304,7 @@ if $wait; then
     die "checks failed on $name; the PR stays open"
 fi
 if $land; then
-  gh pr merge "$name" -R "$repo" --merge
+  merge_pr
   j git fetch --remote "$remote"
   if [ -n "$(commit_ids "remote_bookmarks(exact:\"$base\", exact:\"$remote\")")" ]; then
     j bookmark move "exact:$base" --to "exact:$base@$remote" --allow-backwards 2>/dev/null || true
