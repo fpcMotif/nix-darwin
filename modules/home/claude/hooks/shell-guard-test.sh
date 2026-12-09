@@ -2,7 +2,8 @@
 # The nix check runs the hook from the store, so it passes that path in.
 HOOK=${1:-$(dirname "$0")/../../../../result/bin/shell-guard}
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-PLAIN=$TMP/plain; JJ=$TMP/jj; mkdir -p "$PLAIN" "$JJ/.jj" "$JJ/sub"
+PLAIN=$TMP/plain; JJ=$TMP/jj; GITONLY=$TMP/gitonly; mkdir -p "$PLAIN" "$JJ/.jj" "$JJ/sub" "$GITONLY/.git"
+SCRATCH=/private/tmp/claude-501/s/1/scratchpad
 COLOCATED=$TMP/colo; WORKTREE=$COLOCATED/.claude/worktrees/wt; JJ_WORKSPACE=$TMP/jj-ws
 mkdir -p "$COLOCATED/.jj" "$COLOCATED/.git" "$COLOCATED/sub" "$WORKTREE/sub" "$JJ_WORKSPACE/.jj"; touch "$WORKTREE/.git" "$JJ_WORKSPACE/.git"
 fail=0; n=0
@@ -11,6 +12,13 @@ check() {
   out=$(jq -cn --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$HOOK" 2>&1 >/dev/null); rc=$?
   got=allow; [ "$rc" -eq 2 ] && got=deny
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL want=%s got=%s rc=%s: %s\n  %s\n' "$want" "$got" "$rc" "$cmd" "$out"; fi
+}
+rewrite() {
+  want=$1; cmd=$2; cwd=${3:-$PLAIN}; n=$((n + 1))
+  got=$(jq -cn --arg c "$cmd" --arg d "$cwd" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' \
+    | "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
+  [ -n "$got" ] || got="<none>"
+  if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL rewrite: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
 }
 
 check deny  "python3 script.py"
@@ -198,7 +206,35 @@ check deny  "git worktree add -b feat ../repo.feat" "$JJ"
 check deny  "git -C $COLOCATED worktree add ../x HEAD" "$PLAIN"
 check allow "git worktree list" "$JJ"
 check allow "git worktree remove ../repo.feat" "$JJ"
-check allow "git worktree add -b feat ../repo.feat" "$PLAIN"
+check deny  "git worktree add -b feat ../repo.feat" "$GITONLY"
+check deny  "git -C $GITONLY worktree add ../pastepalette-zig.nsh -b nsh-port main" "$PLAIN"
+check allow "git worktree add $SCRATCH/wt HEAD" "$GITONLY"
+check allow "wt switch --create feat" "$GITONLY"
+check deny  "git init" "$PLAIN"
+check deny  "git -C $PLAIN init -q -b main" "$JJ"
+check deny  "git init -b main newrepo" "$PLAIN"
+check deny  "git init && git add -A" "$PLAIN"
+check allow "git init $SCRATCH/fixture" "$PLAIN"
+check allow "git -C $SCRATCH init -q" "$PLAIN"
+check allow "git init --bare remote.git" "$PLAIN"
+check allow "jj git init --colocate" "$PLAIN"
+G=$(cd "$GITONLY" && pwd -P); J=$(cd "$JJ" && pwd -P)
+rewrite "jj git init --colocate" "git init" "$PLAIN"
+rewrite "jj git init --colocate newrepo" "git init -q -b main newrepo" "$PLAIN"
+rewrite "jj git init --colocate \$D && git -C \$D add -A --dry-run | wc -l" "git -C \$D init -q -b main && git -C \$D add -A --dry-run | wc -l" "$PLAIN"
+rewrite "D=/x; jj git init --colocate /x/sub" "D=/x; git -C /x init --initial-branch=main sub" "$PLAIN"
+rewrite "<none>" "git init --bare remote.git" "$PLAIN"
+rewrite "<none>" "git init $SCRATCH/fixture" "$PLAIN"
+rewrite "<none>" "git init --template=/t repo" "$PLAIN"
+rewrite "jj git init --colocate $G && jj -R $G workspace add --name feat $G/../repo.feat" "git worktree add -b feat ../repo.feat" "$GITONLY"
+rewrite "jj git init --colocate $G && jj -R $G workspace add --name nsh-port -r main $G/../pastepalette-zig.nsh" "git -C $GITONLY worktree add ../pastepalette-zig.nsh -b nsh-port main" "$PLAIN"
+rewrite "jj git init --colocate $G && jj -R $G workspace add --name nsh-port -r main $G/../x 2>&1 | tail -2" "git -C $GITONLY worktree add ../x -b nsh-port main 2>&1 | tail -2" "$PLAIN"
+rewrite "jj git init --colocate repo >/dev/null" "git init repo >/dev/null" "$PLAIN"
+rewrite "jj -R $J workspace add --name repo.feat /abs/repo.feat" "git worktree add /abs/repo.feat" "$JJ/sub"
+rewrite "<none>" "git worktree add -b feat ../x" "$WORKTREE"
+rewrite "<none>" "git worktree add -b feat ../x" "$PLAIN"
+rewrite "<none>" "git worktree add --detach ../x" "$GITONLY"
+rewrite "<none>" "z $GITONLY && git worktree add -b feat ../x" "$PLAIN"
 TOOL_GUARD_OFF=1 check deny  "cd $JJ && git rebase main" "$PLAIN"
 TOOL_GUARD_OFF=1 check allow "cd $PLAIN && git commit -m x" "$JJ"
 
@@ -247,14 +283,6 @@ SHELL=/bin/zsh check allow 'nix build x 2>&1 | tail -5; echo "exit=${pipestatus[
 SHELL=/bin/zsh check allow "bash -c 'false | true; echo \${PIPESTATUS[0]}'"
 SHELL=/bin/zsh check allow $'bash <<\'EOF\'\nfalse | true; echo ${PIPESTATUS[0]}\nEOF'
 SHELL=/bin/bash check allow 'bun test | tee log; exit ${PIPESTATUS[0]}'
-
-rewrite() {
-  want=$1; cmd=$2; n=$((n + 1))
-  got=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' \
-    | "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
-  [ -n "$got" ] || got="<none>"
-  if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL rewrite: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
-}
 
 rewrite "z /tmp && make test" "cd /tmp && make test"
 rewrite "z /tmp; ls" "cd /tmp; ls"
