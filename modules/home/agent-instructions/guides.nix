@@ -4,17 +4,17 @@ let
   renderAgentGuide = parts: lib.concatStringsSep "\n\n"
     (map (path: lib.removeSuffix "\n" (builtins.readFile path)) parts) + "\n";
   shared = {
-    workingContract = ./shared/working-contract.md;
+    contract = ./shared/contract.md;
     planning = ./shared/planning.md;
     development = ./shared/development.md;
-    filesystemLookups = ./shared/filesystem-lookups.md;
+    machine = ./shared/machine.md;
     reporting = ./shared/reporting.md;
-    qualityAndStyle = ./shared/quality-and-style.md;
+    quality = ./shared/quality.md;
     writing = ./shared/writing.md;
-    humanDocuments = ./shared/human-documents.md;
-    searchRules = ./shared/search-rules.md;
+    documents = ./shared/documents.md;
+    search = ./shared/search.md;
   };
-  guidesSection = name: { developmentTarget, humanDocumentsTarget }:
+  guidesSection = name: { developmentTarget, documentsTarget }:
     let
       languagesDir = "~/${builtins.dirOf developmentTarget}/languages";
     in
@@ -23,8 +23,8 @@ let
 
       - **Develop**: Before choosing a shell command, adding an environment variable, using version control, or setting up Git hooks, read `~/${developmentTarget}`.
       - **Languages**: Before writing or running TypeScript, Python, Go, Rust, or Zig, read that language's file: `${languagesDir}/typescript.md`, `python.md`, `go.md`, `rust.md`, or `zig.md`.
-    '' + lib.optionalString (humanDocumentsTarget != null) ''
-      - **Documents**: Before writing an issue, specification, PRD, analysis, ADR, or GLOSSARY.md, read `~/${humanDocumentsTarget}`.
+    '' + lib.optionalString (documentsTarget != null) ''
+      - **Documents**: Before writing an issue, specification, PRD, analysis, ADR, or GLOSSARY.md, read `~/${documentsTarget}`.
     '' + ''
       - **Workspaces**: Before creating a Git worktree or JJ workspace, or landing a subagent's checkout, read Parallel checkouts in `~/${developmentTarget}`.
     '');
@@ -52,7 +52,7 @@ let
     , startupAdapter
     , developmentTarget
     , developmentAdapter ? null
-    , humanDocumentsTarget ? null
+    , documentsTarget ? null
     , extras ? { }
     , planning ? false
     , contract ? true
@@ -64,32 +64,32 @@ let
       host =
         {
           startup = mkGuide "${name}-agents.md" startupTarget startupAdapter ([
-            (guidesSection name { inherit developmentTarget humanDocumentsTarget; })
+            (guidesSection name { inherit developmentTarget documentsTarget; })
           ] ++ lib.optionals contract [
-            shared.searchRules
-            shared.workingContract
+            shared.search
+            shared.contract
           ] ++ [
             shared.reporting
           ] ++ lib.optional planning shared.planning
-          ++ lib.optional contract shared.qualityAndStyle ++ [
+          ++ lib.optional contract shared.quality ++ [
             shared.writing
           ] ++ startupSections);
           development = mkGuide "${name}-development.md" developmentTarget developmentAdapter
-            ([ shared.development shared.filesystemLookups ] ++ developmentSections);
+            ([ shared.development shared.machine ] ++ developmentSections);
           languages = lib.genAttrs languageNames (languageGuide (builtins.dirOf developmentTarget));
         }
-        // lib.optionalAttrs (humanDocumentsTarget != null) {
-          humanDocuments = {
-            target = humanDocumentsTarget;
-            source = shared.humanDocuments;
-            content = builtins.readFile shared.humanDocuments;
+        // lib.optionalAttrs (documentsTarget != null) {
+          documents = {
+            target = documentsTarget;
+            source = shared.documents;
+            content = builtins.readFile shared.documents;
           };
         };
     in
     host // {
       guides = [ host.startup host.development ]
       ++ lib.attrValues host.languages
-      ++ lib.optionals (host ? humanDocuments) [ host.humanDocuments ]
+      ++ lib.optionals (host ? documents) [ host.documents ]
       ++ extraGuides;
       extras = extraGuides;
     };
@@ -99,7 +99,7 @@ let
       startupTarget = "AGENTS.md";
       startupAdapter = ./AGENTS.md;
       developmentTarget = ".config/agent-guidance/development.md";
-      humanDocumentsTarget = ".config/agent-guidance/human-documents.md";
+      documentsTarget = ".config/agent-guidance/documents.md";
     };
     codex = mkHost {
       name = "codex";
@@ -107,7 +107,7 @@ let
       startupAdapter = ./codex/AGENTS.md;
       developmentTarget = ".codex/guidance/development.md";
       developmentAdapter = ./codex/guidance/development.md;
-      humanDocumentsTarget = ".codex/guidance/human-documents.md";
+      documentsTarget = ".codex/guidance/documents.md";
       extras.".codex/guidance/setup.md" = ./codex/guidance/setup.md;
     };
     omp = mkHost {
@@ -116,7 +116,7 @@ let
       startupAdapter = ./omp/agent/AGENTS.md;
       developmentTarget = ".omp/agent/guidance/development.md";
       developmentAdapter = ./omp/agent/guidance/development.md;
-      humanDocumentsTarget = ".omp/agent/guidance/human-documents.md";
+      documentsTarget = ".omp/agent/guidance/documents.md";
     };
     claude = mkHost {
       name = "claude";
@@ -124,10 +124,10 @@ let
       startupAdapter = ../claude/claude-adapter.md;
       developmentTarget = ".claude/guidance/development.md";
       developmentAdapter = ../claude/development.md;
-      humanDocumentsTarget = ".claude/guidance/human-documents.md";
+      documentsTarget = ".claude/guidance/documents.md";
       contract = false;
       extras = {
-        ".claude/search-routing.md" = ../claude/search-routing.md;
+        ".claude/routing.md" = ../claude/routing.md;
       };
     };
     # Antigravity Desktop and agy share this global rules file. It points at
@@ -139,7 +139,7 @@ let
           startupTarget = ".gemini/config/AGENTS.md";
           startupAdapter = ./AGENTS.md;
           developmentTarget = ".config/agent-guidance/development.md";
-          humanDocumentsTarget = ".config/agent-guidance/human-documents.md";
+          documentsTarget = ".config/agent-guidance/documents.md";
           planning = true;
         };
       in

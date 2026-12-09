@@ -15,7 +15,7 @@
 ## Delegation
 
 - **Default**: Do the work in this thread. Delegate only independent pieces on disjoint files, sweeps that flood this context, and fresh checks of finished work. Use one agent per piece and, unless the user asks for scale, under ten per request.
-- **Brief**: The brief is the agent's whole task. State the goal and why, the constraints, the paths the agent owns, and a done-when check. Settle shared types, formats, and names before fan-out, and paste them into every brief.
+- **Brief**: The brief is the agent's whole task. State the goal and why, the constraints, the paths the agent owns, and a done-when check. Settle shared types, formats, and names before fan-out, and paste them into every brief. Name a delegate's checkout by its path, and leave the version-control command to the delegate's guide.
 - **Scope**: A delegate edits only the paths its brief assigns and reports other problems instead of fixing them.
 - **Reply**: Ask for changed paths, checks run, findings with `file:line`, and open questions, without raw logs. Treat each reply as a claim. Check it against the diff or a test before you build on it.
 

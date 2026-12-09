@@ -64,6 +64,7 @@ static inline void buf_free(Buf *b) {
 }
 
 static inline void buf_reserve(Buf *b, size_t extra) {
+  if (extra >= (size_t)PTRDIFF_MAX - b->len) abort();
   size_t need = b->len + extra + 1;
   if (need <= b->cap) return;
   size_t ncap = b->cap ? b->cap * 2 : 256;

@@ -32,14 +32,14 @@ GUIDES = """## Guides
 
 - **Develop**: Before choosing a shell command, adding an environment variable, using version control, or setting up Git hooks, read `~/{dir}/development.md`.
 - **Languages**: Before writing or running TypeScript, Python, Go, Rust, or Zig, read that language's file: `~/{dir}/languages/typescript.md`, `python.md`, `go.md`, `rust.md`, or `zig.md`.
-- **Documents**: Before writing an issue, specification, PRD, analysis, ADR, or GLOSSARY.md, read `~/{dir}/human-documents.md`.
+- **Documents**: Before writing an issue, specification, PRD, analysis, ADR, or GLOSSARY.md, read `~/{dir}/documents.md`.
 - **Workspaces**: Before creating a Git worktree or JJ workspace, or landing a subagent's checkout, read Parallel checkouts in `~/{dir}/development.md`."""
 ON_DEMAND = (
     SHARED / "development.md",
-    SHARED / "filesystem-lookups.md",
-    SHARED / "human-documents.md",
+    SHARED / "machine.md",
+    SHARED / "documents.md",
     ROOT / "modules/home/claude/development.md",
-    ROOT / "modules/home/claude/search-routing.md",
+    ROOT / "modules/home/claude/routing.md",
     *sorted((SHARED / "languages").glob("*.md")),
 )
 NEUTRAL = "You are a coding agent working in a terminal."
@@ -68,7 +68,7 @@ def startup_text(arm: str) -> str:
         parts = [
             read(ROOT / "modules/home/claude/claude-adapter.md"),
             GUIDES.format(dir=".claude/guidance"),
-            read(SHARED / "search-rules.md"),
+            read(SHARED / "search.md"),
             read(SHARED / "reporting.md"),
             read(SHARED / "writing.md"),
             *sections,
@@ -78,11 +78,11 @@ def startup_text(arm: str) -> str:
         parts = [
             read(INSTRUCTIONS / "AGENTS.md"),
             GUIDES.format(dir=".config/agent-guidance"),
-            read(SHARED / "search-rules.md"),
-            read(SHARED / "working-contract.md"),
+            read(SHARED / "search.md"),
+            read(SHARED / "contract.md"),
             read(SHARED / "reporting.md"),
             read(SHARED / "planning.md"),
-            read(SHARED / "quality-and-style.md"),
+            read(SHARED / "quality.md"),
             read(SHARED / "writing.md"),
             *sections,
         ]

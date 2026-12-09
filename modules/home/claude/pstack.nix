@@ -30,7 +30,7 @@ let
     { name = "`/deslop`"; use = "the **simplify** skill (`/simplify`)"; }
     { name = "`/no-comments`"; use = "the Docs lock rule in CLAUDE.md: comments change only in docs work"; }
     { name = "`unslop`, `/unslop`"; use = "the Writing section of CLAUDE.md"; }
-    { name = "`/technical-writing`"; use = "`~/.claude/guidance/human-documents.md` and the Writing section of CLAUDE.md; agent-facing docs follow the **writing-for-agents** skill"; }
+    { name = "`/technical-writing`"; use = "`~/.claude/guidance/documents.md` and the Writing section of CLAUDE.md; agent-facing docs follow the **writing-for-agents** skill"; }
     { name = "the bundled `babysit` skill"; use = "the Babysit playbook; no babysit skill is installed"; }
     { name = "`/tdd`"; use = "the mattpocock **tdd** skill: red-green slices, tests at seams"; }
     { name = "`plugin-dev:skill-development`, `skill-creator`"; use = "the **writing-for-agents** skill"; }
@@ -96,7 +96,7 @@ let
           "effort-"
           "The agent lives in `~/.claude/agents`, so the bare name resolves."
           "The agent lives in `~/.claude/agents`, so the bare name resolves."
-          "- Prose, your reply included → the Writing section of CLAUDE.md, and **Writing the reply** below. Docs, PR descriptions, commit messages → `~/.claude/guidance/human-documents.md` on top of that. Agent-facing prose → the **writing-for-agents** skill."
+          "- Prose, your reply included → the Writing section of CLAUDE.md, and **Writing the reply** below. Docs, PR descriptions, commit messages → `~/.claude/guidance/documents.md` on top of that. Agent-facing prose → the **writing-for-agents** skill."
           "Write it through the Writing section of CLAUDE.md"
           "Run `find-transcript.mjs` inside `reflect/scripts/`"
           "node ~/.claude/skills/reflect/scripts/"

@@ -11,7 +11,7 @@ stdenv.mkDerivation {
 
   buildPhase = ''
     runHook preBuild
-    $CC -O2 -Wall -Wextra -Werror -std=c11 -o prompt-router prompt-router.c -lcurl
+    $CC -O2 -Wall -Wextra -Werror -std=c11 -o prompt-router prompt-router.c -lcurl -lm
     runHook postBuild
   '';
 
