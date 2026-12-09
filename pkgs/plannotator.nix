@@ -1,6 +1,7 @@
 { lib
-, stdenvNoCC
+, stdenv
 , fetchurl
+, autoPatchelfHook
 }:
 
 let
@@ -25,14 +26,16 @@ let
     };
   };
 
-  source = sources.${stdenvNoCC.hostPlatform.system}
-    or (throw "plannotator: unsupported platform ${stdenvNoCC.hostPlatform.system}");
+  source = sources.${stdenv.hostPlatform.system}
+    or (throw "plannotator: unsupported platform ${stdenv.hostPlatform.system}");
 in
-stdenvNoCC.mkDerivation {
+stdenv.mkDerivation {
   pname = "plannotator";
   inherit version;
 
   src = fetchurl { inherit (source) url hash; };
+
+  nativeBuildInputs = lib.optionals stdenv.hostPlatform.isLinux [ autoPatchelfHook ];
 
   dontUnpack = true;
   # Stripping cuts the Bun single-file payload appended to the binary.
