@@ -30,6 +30,19 @@ let
   overlapDirs = lib.intersectLists userDirs projectDirs;
   allClassifiedDirs = userDirs ++ projectDirs;
   dirPathOf = id: if builtins.elem id userDirs then userRoot + "/${id}" else projectRoot + "/${id}";
+  skillMdOf = id:
+    if id == "eli5/claude" then userRoot + "/eli5/claude/SKILL.md"
+    else if builtins.elem id vendored then self + "/modules/home/skills/${id}/SKILL.md"
+    else (dirPathOf id) + "/SKILL.md";
+  hasDisableModelInvocation = id:
+    let
+      text = builtins.readFile (skillMdOf id);
+      fm = lib.splitString "\n" (builtins.head (lib.splitString "\n---" (lib.removePrefix "---\n" text)));
+    in
+    lib.hasPrefix "---\n" text
+    && builtins.any (line: builtins.match "[[:space:]]*disable-model-invocation:[[:space:]]*true[[:space:]]*" line != null) fm;
+  modelInvokedSkills = [ "jj" "browser-checks" "show-me" "prompt-coach" ];
+  userOnlySkills = [ "clean" "surge" "term-radar" "review-diagrams" "verified-architecture-review" "eli5/claude" ];
 in
 helpers.testSuite "skill-hygiene" (
   # 1. Every exclusion term must still name a live upstream skill so upstream
@@ -104,4 +117,14 @@ helpers.testSuite "skill-hygiene" (
       (sorted vendoredOnDisk == sorted vendored)
       "modules/home/skills/ holds ${toString vendoredOnDisk} but this test expects ${toString vendored} — add the new skill here deliberately")
   ]
+  ++ (map
+    (id: helpers.assertTest "skill-hygiene-model-invoked-${id}"
+      (!(hasDisableModelInvocation id))
+      "skill '${id}' must stay model-invoked without disable-model-invocation: true")
+    modelInvokedSkills)
+  ++ (map
+    (id: helpers.assertTest "skill-hygiene-user-only-${lib.replaceStrings [ "/" ] [ "-" ] id}"
+      (hasDisableModelInvocation id)
+      "skill '${id}' must set disable-model-invocation: true")
+    userOnlySkills)
 )
