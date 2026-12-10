@@ -35,6 +35,40 @@ let
 
   inherit (mattpocock) enabledIds;
 
+  mkSlimSkill = drvName: src: frontmatter:
+    let
+      raw = builtins.readFile (src + "/SKILL.md");
+      body = lib.concatStringsSep "\n---\n" (lib.drop 1 (lib.splitString "\n---\n" raw));
+      skillFile = pkgs.writeText "SKILL.md" (frontmatter + body);
+    in
+    pkgs.runCommandLocal drvName { passthru.hasDisableModelInvocation = lib.hasInfix "disable-model-invocation:" frontmatter; } ''
+      mkdir -p "$out"
+      shopt -s nullglob
+      for f in ${src}/*; do
+        fname="$(basename "$f")"
+        if [ "$fname" != "SKILL.md" ]; then
+          ln -s "$f" "$out/$fname"
+        fi
+      done
+      cp ${skillFile} "$out/SKILL.md"
+      chmod 0444 "$out/SKILL.md"
+    '';
+
+  webBrowserDrv = mkSlimSkill "web-browser-slim" (inputs.dotfiles + "/dot_pi/agent/skills/web-browser") ''
+    ---
+    name: web-browser
+    description: "CDP browser automation for live UI testing, screenshots, and DOM inspection."
+    ---
+  '';
+
+  autoOptimizeDrv = mkSlimSkill "auto-optimize-code-slim" (inputs.auto-optimize + "/skills/auto-optimize-code") ''
+    ---
+    name: auto-optimize-code
+    disable-model-invocation: true
+    description: "Autonomous benchmark-driven optimization loop (/auto-optimize-code)."
+    ---
+  '';
+
   # `link` points every target at the same store SKILL.md files. Pi de-dupes
   # skills by realpath, so the shared store paths collapse across picker dirs.
   linkTarget = name: dest: {
@@ -65,7 +99,7 @@ in
   config = {
     martin.agentSurface.skills = {
       web-browser = {
-        source = inputs.dotfiles + "/dot_pi/agent/skills/web-browser";
+        source = webBrowserDrv;
         audience = "pickers";
       };
       impeccable = {
@@ -73,7 +107,7 @@ in
         audience = "pickers-outside-claude";
       };
       auto-optimize-code = {
-        source = inputs.auto-optimize + "/skills/auto-optimize-code";
+        source = autoOptimizeDrv;
         audience = "pickers";
       };
     }

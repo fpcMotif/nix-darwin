@@ -48,6 +48,7 @@ let
     "**no-comments**"
     "**technical-writing**"
     "**unslop**"
+    "**in-your-own-words**"
     "unslop rule"
     "leaf SKILL.md"
     "—"
@@ -114,4 +115,13 @@ helpers.testSuite "pstack-hygiene" [
   (helpers.assertTest "pstack-hygiene-role-sheet"
     (builtins.length sheetLines == 15)
     "pstack-models.md has ${toString (builtins.length sheetLines)} role lines, expected 15")
+
+  (helpers.assertTest "pstack-hygiene-principles-typescript"
+    (!(has principlesSkill "**typescript-best-practices**"))
+    "pstack-principles still mentions **typescript-best-practices**")
+
+  (helpers.assertTest "pstack-hygiene-slash-only-frontmatter"
+    (lib.all (id: has (built id) "disable-model-invocation: true") [ "arena" "swarm" "interrogate" "architect" "figure-it-out" ]
+      && !(has poteto "disable-model-invocation: true"))
+    "slash-only pstack skills must set disable-model-invocation: true while poteto-mode stays model-invoked")
 ]
