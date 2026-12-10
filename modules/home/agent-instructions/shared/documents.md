@@ -9,12 +9,12 @@ The document is done when **At a glance** alone states cause, change, and unchan
 ## Issues
 
 1. **Vet**: Verify code behind findings, drop contradicted ones, cite read `file:line`.
-2. **Write**: Include **At a glance**, **Background** (context + how to change), **Diagram** (checked `review-diagrams` skill flowchart/sequence + `file:line` evidence list, only place `to-spec` names paths), and **Related issues** (links or "None"). `to-spec` keeps its template between Background and Diagram.
+2. **Write**: Include **At a glance**, **Background** (context + how to change), **Diagram** (for complex or multi-part issues: checked `review-diagrams` skill flowchart/sequence + `file:line` evidence list, only place `to-spec` names paths), and **Related issues** (links or "None"). `to-spec` keeps its template between Background and Diagram.
 3. **Label**: Apply `ready-for-agent`, `ready-for-human`, or `needs-triage`.
-4. **Explain**: Link an `eli5` skill page at the foot.
+4. **Explain**: Link an `eli5` skill page at the foot when the mechanism is subtle or multi-layered.
 5. **Link**: Create batch issues first, then fill real **Related issues** links.
 
-Done when each issue has 4 parts, 1 label, its `eli5` link, and dropped findings listed.
+Done when each issue has the required sections, 1 label, any needed `eli5` link, and dropped findings listed.
 
 ## ADRs and domain documents
 

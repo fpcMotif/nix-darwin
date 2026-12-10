@@ -133,11 +133,15 @@ static char *get_cwd_fallback(const JVal *root) {
   return xstrdup(".");
 }
 
-static int run_shell_routing(void) {
+static int run_shell_routing(const JVal *root) {
+  if (root) {
+    const char *src = jobj_str(root, "source");
+    if (src && strcmp(src, "resume") == 0) return 0;
+  }
   const char *route =
-      "`z DIR && CMD` or `git -C DIR`; `fcp SRC DST`; Read or `bat -pp -r A:B`; "
-      "`fd` paths; Search symbols; `uv run` Python; `ax URL` HTTP; "
-      "Edit/Write. shell-guard rewrites cd, sed -n, cp, tsc --noEmit, PIPESTATUS.";
+      "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
+      "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
+      "shell-guard rewrites git init, git worktree add, and zsh PIPESTATUS.";
   Buf msg, out;
   buf_init(&msg);
   buf_init(&out);
@@ -205,134 +209,26 @@ static int run_vesalius_language_guard(const JVal *root) {
   return 0;
 }
 
-static uint32_t posix_cksum(const unsigned char *data, size_t len) {
-  static const uint32_t crctab[256] = {
-    0x00000000u, 0x04c11db7u, 0x09823b6eu, 0x0d4326d9u, 0x130476dcu, 0x17c56b6bu, 0x1a864db2u, 0x1e475005u,
-    0x2608edb8u, 0x22c9f00fu, 0x2f8ad6d6u, 0x2b4bcb61u, 0x350c9b64u, 0x31cd86d3u, 0x3c8ea00au, 0x384fbdbdu,
-    0x4c11db70u, 0x48d0c6c7u, 0x4593e01eu, 0x4152fda9u, 0x5f15adacu, 0x5bd4b01bu, 0x569796c2u, 0x52568b75u,
-    0x6a1936c8u, 0x6ed82b7fu, 0x639b0da6u, 0x675a1011u, 0x791d4014u, 0x7ddc5da3u, 0x709f7b7au, 0x745e66cdu,
-    0x9823b6e0u, 0x9ce2ab57u, 0x91a18d8eu, 0x95609039u, 0x8b27c03cu, 0x8fe6dd8bu, 0x82a5fb52u, 0x8664e6e5u,
-    0xbe2b5b58u, 0xbaea46efu, 0xb7a96036u, 0xb3687d81u, 0xad2f2d84u, 0xa9ee3033u, 0xa4ad16eau, 0xa06c0b5du,
-    0xd4326d90u, 0xd0f37027u, 0xddb056feu, 0xd9714b49u, 0xc7361b4cu, 0xc3f706fbu, 0xceb42022u, 0xca753d95u,
-    0xf23a8028u, 0xf6fb9d9fu, 0xfbb8bb46u, 0xff79a6f1u, 0xe13ef6f4u, 0xe5ffeb43u, 0xe8bccd9au, 0xec7dd02du,
-    0x34867077u, 0x30476dc0u, 0x3d044b19u, 0x39c556aeu, 0x278206abu, 0x23431b1cu, 0x2e003dc5u, 0x2ac12072u,
-    0x128e9dcfu, 0x164f8078u, 0x1b0ca6a1u, 0x1fcdbb16u, 0x018aeb13u, 0x054bf6a4u, 0x0808d07du, 0x0cc9cdcau,
-    0x7897ab07u, 0x7c56b6b0u, 0x71159069u, 0x75d48ddeu, 0x6b93dddbu, 0x6f52c06cu, 0x6211e6b5u, 0x66d0fb02u,
-    0x5e9f46bfu, 0x5a5e5b08u, 0x571d7dd1u, 0x53dc6066u, 0x4d9b3063u, 0x495a2dd4u, 0x44190b0du, 0x40d816bau,
-    0xaca5c697u, 0xa864db20u, 0xa527fdf9u, 0xa1e6e04eu, 0xbfa1b04bu, 0xbb60adccu, 0xb6238b25u, 0xb2e29692u,
-    0x8aad2b2fu, 0x8e6c3698u, 0x832f1041u, 0x87ee0df6u, 0x99a95df3u, 0x9d684044u, 0x902b669du, 0x94ea7b2au,
-    0xe0b41de7u, 0xe4750050u, 0xe9362689u, 0xedf73b3eu, 0xf3b06b3bu, 0xf771768cu, 0xfa325055u, 0xfef34de2u,
-    0xc6bcf05fu, 0xc27dede8u, 0xcf3ecb31u, 0xcbffd686u, 0xd5b88683u, 0xd1799b34u, 0xdc3abdedu, 0xd8fba05au,
-    0x690ce0eeu, 0x6dcdfd59u, 0x608edb80u, 0x644fc637u, 0x7a089632u, 0x7ec98b85u, 0x738aad5cu, 0x774bb0ebu,
-    0x4f040d56u, 0x4bc510e1u, 0x46863638u, 0x42472b8fu, 0x5c007b8au, 0x58c1663du, 0x558240e4u, 0x51435d53u,
-    0x251d3b9eu, 0x21dc2629u, 0x2c9f00f0u, 0x285e1d47u, 0x36194d42u, 0x32d850f5u, 0x3f9b762cu, 0x3b5a6b9bu,
-    0x0315d626u, 0x07d4cb91u, 0x0a97ed48u, 0x0e56f0ffu, 0x1011a0fau, 0x14d0bd4du, 0x19939b94u, 0x1d528623u,
-    0xf12f560eu, 0xf5ee4bb9u, 0xf8ad6d60u, 0xfc6c70d7u, 0xe22b20d2u, 0xe6ea3d65u, 0xeba91bbcu, 0xef68060bu,
-    0xd727bbb6u, 0xd3e6a601u, 0xdea580d8u, 0xda649d6fu, 0xc423cd6au, 0xc0e2d0ddu, 0xcda1f604u, 0xc960ebb3u,
-    0xbd3e8d7eu, 0xb9ff90c9u, 0xb4bcb610u, 0xb07daba7u, 0xae3afba2u, 0xaafbe615u, 0xa7b8c0ccu, 0xa379dd7bu,
-    0x9b3660c6u, 0x9ff77d71u, 0x92b45ba8u, 0x9675461fu, 0x8832161au, 0x8cf30badu, 0x81b02d74u, 0x857130c3u,
-    0x5d8a9099u, 0x594b8d2eu, 0x5408abf7u, 0x50c9b640u, 0x4e8ee645u, 0x4a4ffbf2u, 0x470cdd2bu, 0x43cdc09cu,
-    0x7b827d21u, 0x7f436096u, 0x7200464fu, 0x76c15bf8u, 0x68860bfdu, 0x6c47164au, 0x61043093u, 0x65c52d24u,
-    0x119b4be9u, 0x155a565eu, 0x18197087u, 0x1cd86d30u, 0x029f3d35u, 0x065e2082u, 0x0b1d065bu, 0x0fdc1becu,
-    0x3793a651u, 0x3352bbe6u, 0x3e119d3fu, 0x3ad08088u, 0x2497d08du, 0x2056cd3au, 0x2d15ebe3u, 0x29d4f654u,
-    0xc5a92679u, 0xc1683bceu, 0xcc2b1d17u, 0xc8ea00a0u, 0xd6ad50a5u, 0xd26c4d12u, 0xdf2f6bcbu, 0xdbee767cu,
-    0xe3a1cbc1u, 0xe760d676u, 0xea23f0afu, 0xeee2ed18u, 0xf0a5bd1du, 0xf464a0aau, 0xf9278673u, 0xfde69bc4u,
-    0x89b8fd09u, 0x8d79e0beu, 0x803ac667u, 0x84fbdbd0u, 0x9abc8bd5u, 0x9e7d9662u, 0x933eb0bbu, 0x97ffad0cu,
-    0xafb010b1u, 0xab710d06u, 0xa6322bdfu, 0xa2f33668u, 0xbcb4666du, 0xb8757bdau, 0xb5365d03u, 0xb1f740b4u
-  };
-  uint32_t crc = 0;
-  for (size_t i = 0; i < len; i++) {
-    crc = (crc << 8) ^ crctab[((crc >> 24) ^ data[i]) & 0xFFu];
-  }
-  for (size_t n = len; n > 0; n >>= 8) {
-    crc = (crc << 8) ^ crctab[((crc >> 24) ^ (uint32_t)(n & 0xFFu)) & 0xFFu];
-  }
-  return ~crc;
-}
-
-
 static int run_context_handoff(const JVal *root, const char *mode) {
-  if (!root || !mode) return 0;
-  const char *cwd = jobj_str(root, "cwd");
-  if (!cwd || !cwd[0]) return 0;
-  const char *sdir = getenv("CONTEXT_HANDOFF_DIR");
-  Buf state_dir;
-  buf_init(&state_dir);
-  if (sdir && sdir[0]) {
-    buf_put(&state_dir, sdir);
-  } else {
-    const char *xdg = getenv("XDG_STATE_HOME");
-    if (xdg && xdg[0]) {
-      buf_put(&state_dir, xdg);
-    } else {
-      const char *home = getenv("HOME");
-      buf_printf(&state_dir, "%s/.local/state", home ? home : "");
-    }
-    buf_put(&state_dir, "/claude-handoff");
-  }
-  uint32_t crc = posix_cksum((const unsigned char *)cwd, strlen(cwd));
-  Buf key_path;
-  buf_init(&key_path);
-  buf_printf(&key_path, "%s/%u", state_dir.data, crc);
-
-  if (strcmp(mode, "save") == 0) {
-    const char *t = jobj_str(root, "transcript_path");
-    struct stat st;
-    if (t && t[0] && stat(t, &st) == 0 && S_ISREG(st.st_mode)) {
-      if (mkdir_p(state_dir.data)) {
-        FILE *f = fopen(key_path.data, "w");
-        if (f) {
-          fprintf(f, "%s\n", t);
-          fclose(f);
-        }
-      }
-    }
-  } else if (strcmp(mode, "resume") == 0) {
-    const char *src = jobj_str(root, "source");
-    char *transcript = NULL;
-    Buf lead;
-    buf_init(&lead);
-    if (src && strcmp(src, "clear") == 0) {
-      size_t tlen = 0;
-      transcript = read_file_all(key_path.data, &tlen);
-      if (transcript) {
-        while (tlen > 0 && (transcript[tlen - 1] == '\n' || transcript[tlen - 1] == '\r')) {
-          transcript[--tlen] = '\0';
-        }
-        buf_printf(&lead, "Prior session record: %s", transcript);
-      }
-    } else if (src && strcmp(src, "compact") == 0) {
-      const char *t = jobj_str(root, "transcript_path");
-      if (t && t[0]) {
-        transcript = xstrdup(t);
-        buf_printf(&lead, "Compacted session record: %s", transcript);
-      }
-    }
-    struct stat st;
-    if (transcript && transcript[0] && stat(transcript, &st) == 0 && S_ISREG(st.st_mode)) {
-      Buf ctx, out;
-      buf_init(&ctx);
-      buf_init(&out);
-      buf_printf(
-          &ctx,
-          "%s\n\nJSONL (corrections, decisions, errors).\n"
-          "User msgs: jq -r 'select(.type==\"user\" and (.isMeta|not)) | .message.content | if type==\"string\" then . else (map(select(.type==\"text\").text) | join(\"\\n\")) end | select(length>0) | .[0:600]' %s | tail -n 60\n"
-          "Search: rg -o '.{0,300}TERM.{0,300}' %s | tail -n 20\n"
-          "Verify vs live state.",
-          lead.data, transcript, transcript);
-      buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":");
-      jwrite_str(&out, ctx.data);
-      buf_put(&out, "}}\n");
-      fwrite(out.data, 1, out.len, stdout);
-      buf_free(&ctx);
-      buf_free(&out);
-    }
-    free(transcript);
-    buf_free(&lead);
-  }
-
-  buf_free(&state_dir);
-  buf_free(&key_path);
+  if (!root || !mode || strcmp(mode, "resume") != 0) return 0;
+  const char *src = jobj_str(root, "source");
+  if (!src || strcmp(src, "compact") != 0) return 0;
+  const char *transcript = jobj_str(root, "transcript_path");
+  struct stat st;
+  if (!transcript || !transcript[0] || stat(transcript, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+  Buf ctx, out;
+  buf_init(&ctx);
+  buf_init(&out);
+  buf_printf(
+      &ctx,
+      "Compaction summarized earlier turns; the full JSONL transcript remains at %s if you need an exact prior string or decision.",
+      transcript);
+  buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":");
+  jwrite_str(&out, ctx.data);
+  buf_put(&out, "}}\n");
+  fwrite(out.data, 1, out.len, stdout);
+  buf_free(&ctx);
+  buf_free(&out);
   return 0;
 }
 
@@ -494,7 +390,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out)
 static void pr_deny(Buf *deny_out, const char *msg) {
   buf_printf(deny_out,
              "pr-body-guard: %s Write body (## Summary, ## Evidence, ## Merge Danger) "
-             "via `pr` skill and pass -F FILE (or PR_BODY_GUARD_OFF=1).",
+             "via `pr` skill and pass -F FILE.",
              msg);
 }
 
@@ -536,10 +432,10 @@ static int run_pr_body_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out
   if (env_nonempty("PR_BODY_GUARD_OFF") || !cmd || !cmd[0]) return 0;
 
   const char *kind = NULL;
-  if (re_match_line(cmd, "(^|[;&|(])[[:space:]]*(jj[[:space:]]+pr|nix[[:space:]]+run[[:space:]]+[^;&|]*jj-pr)([[:space:]]|$)", 0)) {
+  if (re_match_line(cmd, "(^|[;&|(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*(jj[[:space:]]+pr|nix[[:space:]]+run[[:space:]]+[^;&|]*jj-pr)([[:space:]]|$)", 0)) {
     kind = "jj";
     if (re_match_line(cmd, "[[:space:]](-n|--dry-run|-h|--help)([[:space:]]|$)", 0)) return 0;
-  } else if (re_match_line(cmd, "(^|[;&|(])[[:space:]]*gh[[:space:]]+pr[[:space:]]+(create|edit)([[:space:]]|$)", 0)) {
+  } else if (re_match_line(cmd, "(^|[;&|(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*gh[[:space:]]+pr[[:space:]]+(create|edit)([[:space:]]|$)", 0)) {
     kind = "gh";
   } else {
     return 0;
@@ -1439,7 +1335,7 @@ static char *replace_span(const char *s, regoff_t so, regoff_t eo, const char *r
   return buf_take(&b);
 }
 
-static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
+static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
   if (!orig_cmd || !orig_cmd[0]) return 0;
   char *cmd = xstrdup(orig_cmd);
   StrList rewrites;
@@ -1452,37 +1348,6 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
 
   if (hook_evt && strcmp(hook_evt, "PreToolUse") == 0 && !tool_off && strstr(cmd, "<<") == NULL) {
     regmatch_t m[8];
-    if (re_match_whole(cmd, "^cd[[:space:]]+[^[:space:];&|]+[[:space:]]*(&&|;)", 0, m, 2)) {
-      char *next = xmalloc(strlen(cmd));
-      next[0] = 'z';
-      strcpy(next + 1, cmd + 2);
-      free(cmd);
-      cmd = next;
-      strlist_push_unique(&rewrites, "cd DIR -> z DIR");
-    }
-
-    regex_t sed_re;
-    regcomp(&sed_re, "(^|[[:space:]|;&(])sed[[:space:]]+-n[[:space:]]+['\"]?([0-9]+)(,([0-9]+))?p['\"]?([[:space:]]|$)", REG_EXTENDED);
-    while (regexec(&sed_re, cmd, 6, m, 0) == 0) {
-      Buf r;
-      buf_init(&r);
-      buf_put_n(&r, cmd + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-      buf_put(&r, "bat -pp -r ");
-      buf_put_n(&r, cmd + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
-      buf_putc(&r, ':');
-      if (m[4].rm_so >= 0) {
-        buf_put_n(&r, cmd + m[4].rm_so, (size_t)(m[4].rm_eo - m[4].rm_so));
-      } else {
-        buf_put_n(&r, cmd + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
-      }
-      buf_put_n(&r, cmd + m[5].rm_so, (size_t)(m[5].rm_eo - m[5].rm_so));
-      char *next = replace_span(cmd, m[0].rm_so, m[0].rm_eo, r.data);
-      buf_free(&r);
-      free(cmd);
-      cmd = next;
-      strlist_push_unique(&rewrites, "sed -n 'A,Bp' -> bat -pp -r A:B");
-    }
-    regfree(&sed_re);
 
     regex_t git_re;
     regcomp(&git_re, "(^|[;&|][[:space:]]*)(git[[:space:]][^;&|<>()]*)", REG_EXTENDED);
@@ -1514,65 +1379,6 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
     }
     free(guard_cwd);
     regfree(&git_re);
-
-    if (strstr(cmd, "/nix/store") == NULL) {
-      regex_t cp_re;
-      regcomp(&cp_re, "(^|[;&|][[:space:]]*)cp([[:space:]]+-[rRpa]+)*[[:space:]]+([^-[:space:]])", REG_EXTENDED);
-      while (regexec(&cp_re, cmd, 4, m, 0) == 0) {
-        Buf r;
-        buf_init(&r);
-        buf_put_n(&r, cmd + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-        buf_put(&r, "fcp ");
-        buf_put_n(&r, cmd + m[3].rm_so, (size_t)(m[3].rm_eo - m[3].rm_so));
-        char *next = replace_span(cmd, m[0].rm_so, m[0].rm_eo, r.data);
-        buf_free(&r);
-        free(cmd);
-        cmd = next;
-        strlist_push_unique(&rewrites, "cp [-rRpa] -> fcp");
-      }
-      regfree(&cp_re);
-    }
-
-    regex_t tsc_re;
-    regcomp(&tsc_re,
-            "(^|[;&|][[:space:]]*)((bunx|npx|pnpx|bun[[:space:]]+x)[[:space:]]+(--bun[[:space:]]+)?)?tsc(([[:space:]]+(--noEmit|-p[[:space:]]+[^-[:space:];&|][^[:space:];&|]*|--project[[:space:]]+[^-[:space:];&|][^[:space:];&|]*|--(no[A-Z]|strict|exactOptional)[A-Za-z]*))+)",
-            REG_EXTENDED);
-    while (regexec(&tsc_re, cmd, 6, m, 0) == 0) {
-      char *flags = xstrdup_n(cmd + m[5].rm_so, (size_t)(m[5].rm_eo - m[5].rm_so));
-      if (strstr(flags, "--noEmit") == NULL) {
-        free(flags);
-        break;
-      }
-      char *stripped = str_replace_all(flags, "--noEmit", "");
-      free(flags);
-      Buf sq;
-      buf_init(&sq);
-      bool in_ws = false;
-      for (const char *sp = stripped; *sp; sp++) {
-        if (isspace((unsigned char)*sp)) {
-          if (!in_ws) {
-            buf_putc(&sq, ' ');
-            in_ws = true;
-          }
-        } else {
-          buf_putc(&sq, *sp);
-          in_ws = false;
-        }
-      }
-      free(stripped);
-      Buf r;
-      buf_init(&r);
-      buf_put_n(&r, cmd + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-      buf_put(&r, "bun check --no-script");
-      if (sq.data) buf_put(&r, sq.data);
-      buf_free(&sq);
-      char *next = replace_span(cmd, m[0].rm_so, m[0].rm_eo, r.data);
-      buf_free(&r);
-      free(cmd);
-      cmd = next;
-      strlist_push_unique(&rewrites, "tsc --noEmit -> bun check --no-script");
-    }
-    regfree(&tsc_re);
 
     if (is_zsh) {
       regex_t ps_re;
@@ -1611,7 +1417,29 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
   int rc = 0;
 
   if (!env_nonempty("EDIT_GUARD_OFF")) {
-    if (re_match_line(cmd, "<<|[[:space:]]-c[[:space:]]|[[:space:]]-e[[:space:]]", 0) &&
+    bool only_scratch_heredoc = false;
+    if (strstr(cmd, "<<") != NULL &&
+        !re_match_line(cmd_no_hd, "[[:space:]]-c[[:space:]]|[[:space:]]-e[[:space:]]", 0)) {
+      bool all_hd_are_cat_tee = true;
+      bool saw_hd_seg = false;
+      for (size_t i = 0; i < segs_blank.len; i++) {
+        if (strstr(segs_blank.items[i], "<<") == NULL) continue;
+        saw_hd_seg = true;
+        if (!re_match_line(segs_blank.items[i], "^(cat|tee)([[:space:]]|$)", 0)) {
+          all_hd_are_cat_tee = false;
+          break;
+        }
+      }
+      if (saw_hd_seg && all_hd_are_cat_tee) {
+        StrList stgts;
+        strlist_init(&stgts);
+        collect_write_targets(&segs, "^(cat|tee)([[:space:]]|$)", true, &stgts);
+        only_scratch_heredoc = writes_only_scratch(&stgts, cmd);
+        strlist_free(&stgts);
+      }
+    }
+    if (!only_scratch_heredoc &&
+        re_match_line(cmd, "<<|[[:space:]]-c[[:space:]]|[[:space:]]-e[[:space:]]", 0) &&
         re_match_line(cmd, "open\\([^)]*,[[:space:]]*(mode[[:space:]]*=[[:space:]]*)?['\"][wax]|write_text\\(|writelines\\(|\\.write\\(|writeFile", 0)) {
       buf_put(deny_out,
               "shell-guard: Inline scripts that call open(...,'w')/.write() are denied. "
@@ -1671,7 +1499,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
         if (!scratch_ok) {
           buf_put(deny_out,
                   "shell-guard: heredoc redirected into a file is denied. "
-                  "Use the Write tool or the Edit tool.");
+                  "Use the Write tool or the Edit tool (writes inside the session scratchpad are allowed).");
           rc = 2;
           goto done;
         }
@@ -1686,7 +1514,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
       if (!scratch_ok) {
         buf_put(deny_out,
                 "shell-guard: echo/printf into a file is denied. "
-                "Use the Edit tool or the Write tool.");
+                "Use the Edit tool or the Write tool (writes inside the session scratchpad are allowed).");
         rc = 2;
         goto done;
       }
@@ -1718,32 +1546,6 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
     }
 
     if (!tool_off) {
-      if ((strcmp(fw, "sed") == 0) && !sed_reads_stdin(seg)) {
-        buf_put(deny_out,
-                "shell-guard: sed is denied on files. Read: 'bat -pp -r A:B FILE'; "
-                "edit: the Edit tool; pipes ok.");
-        free(fw);
-        free(work_dir);
-        rc = 2;
-        goto done;
-      }
-      if (strcmp(fw, "sd") == 0) {
-        buf_put(deny_out,
-                "shell-guard: sd is not installed. Use the Edit tool, 'CMD | sed s/A/B/', "
-                "or 'sg -p PAT -r REPL --lang X DIR' (-U).");
-        free(fw);
-        free(work_dir);
-        rc = 2;
-        goto done;
-      }
-      if (strcmp(fw, "find") == 0) {
-        buf_put(deny_out,
-                "shell-guard: find is denied. Use 'fd PATTERN [DIR]' (-e, -t f|d, -H, -i, -d N, -E GLOB).");
-        free(fw);
-        free(work_dir);
-        rc = 2;
-        goto done;
-      }
       if (strcmp(fw, "awk") == 0 && match_exact_re(seg, "^awk[[:space:]]-i.*")) {
         buf_put(deny_out,
                 "shell-guard: in-place awk is denied. Use the Edit tool or 'sg ... -U'.");
@@ -1752,96 +1554,124 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, Buf *den
         rc = 2;
         goto done;
       }
-      if (strcmp(fw, "cd") == 0) {
-        buf_put(deny_out,
-                "shell-guard: use 'z DIR && CMD' instead of cd, or dir flags "
-                "('git -C DIR', 'make -C DIR', 'rg PAT DIR').");
-        free(fw);
-        free(work_dir);
-        rc = 2;
-        goto done;
-      }
-      if (strcmp(fw, "cp") == 0) {
-        buf_put(deny_out,
-                "shell-guard: cp is denied. Use 'fcp SRC DST' (no -r/-R/-p/-a). "
-                "For /nix/store read-only trees: 'tar -C SRC -cf - . | tar -C DST -xf - && chmod -R u+w DST'.");
-        free(fw);
-        free(work_dir);
-        rc = 2;
-        goto done;
-      }
-      if (strcmp(fw, "curl") == 0 && strstr(cmd, "AX_FAILED=1 curl") == NULL) {
-        buf_put(deny_out,
-                "shell-guard: use 'ax URL' (status/ms/headers/JSON; supports -X/-H/-d/-u/-I/-o/-k/-m/-f, "
-                "or '--body | jq'). On ax failure, use 'AX_FAILED=1 curl ...' and explain why.");
-        free(fw);
-        free(work_dir);
-        rc = 2;
-        goto done;
-      }
-      if (strcmp(fw, "cat") == 0 || strcmp(fw, "bat") == 0) {
-        char *lf = NULL;
-        long ll = 0;
-        if (read_too_long(seg, cmd_no_hd, work_dir, &lf, &ll)) {
-          buf_printf(deny_out,
-                     "shell-guard: %s has %ld lines. Find span with 'rg -n PAT %s', "
-                     "then 'bat -pp -r A:B %s' or Read offset/limit (or pipe to head).",
-                     lf, ll, lf, lf);
-          free(lf);
+      if (enforce_cosmetic) {
+        if ((strcmp(fw, "sed") == 0) && !sed_reads_stdin(seg)) {
+          buf_put(deny_out,
+                  "shell-guard: sed is denied on files. Read: 'bat -pp -r A:B FILE'; "
+                  "edit: the Edit tool; pipes ok.");
           free(fw);
           free(work_dir);
           rc = 2;
           goto done;
         }
-      }
+        if (strcmp(fw, "sd") == 0) {
+          buf_put(deny_out,
+                  "shell-guard: sd is not installed. Use the Edit tool, 'CMD | sed s/A/B/', "
+                  "or 'sg -p PAT -r REPL --lang X DIR' (-U).");
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+        if (strcmp(fw, "find") == 0) {
+          buf_put(deny_out,
+                  "shell-guard: find is denied. Use 'fd PATTERN [DIR]' (-e, -t f|d, -H, -i, -d N, -E GLOB).");
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+        if (strcmp(fw, "cd") == 0) {
+          buf_put(deny_out,
+                  "shell-guard: use 'z DIR && CMD' instead of cd, or dir flags "
+                  "('git -C DIR', 'make -C DIR', 'rg PAT DIR').");
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+        if (strcmp(fw, "cp") == 0) {
+          buf_put(deny_out,
+                  "shell-guard: cp is denied. Use 'fcp SRC DST' (no -r/-R/-p/-a). "
+                  "For /nix/store read-only trees: 'tar -C SRC -cf - . | tar -C DST -xf - && chmod -R u+w DST'.");
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+        if (strcmp(fw, "curl") == 0 && strstr(cmd, "AX_FAILED=1 curl") == NULL) {
+          buf_put(deny_out,
+                  "shell-guard: use 'ax URL' (status/ms/headers/JSON; supports -X/-H/-d/-u/-I/-o/-k/-m/-f, "
+                  "or '--body | jq'). On ax failure, use 'AX_FAILED=1 curl ...' and explain why.");
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+        if (strcmp(fw, "cat") == 0 || strcmp(fw, "bat") == 0) {
+          char *lf = NULL;
+          long ll = 0;
+          if (read_too_long(seg, cmd_no_hd, work_dir, &lf, &ll)) {
+            buf_printf(deny_out,
+                       "shell-guard: %s has %ld lines. Find span with 'rg -n PAT %s', "
+                       "then 'bat -pp -r A:B %s' or Read offset/limit (or pipe to head).",
+                       lf, ll, lf, lf);
+            free(lf);
+            free(fw);
+            free(work_dir);
+            rc = 2;
+            goto done;
+          }
+        }
 
-      const char *js = seg;
-      if (strncmp(js, "bunx", 4) == 0 && isspace((unsigned char)js[4])) {
-        js += 4;
-      } else if ((strncmp(js, "npx", 3) == 0 || strncmp(js, "pnpx", 4) == 0)) {
-        size_t pfx = (js[0] == 'n') ? 3 : 4;
-        if (isspace((unsigned char)js[pfx])) js += pfx;
-      } else if (strncmp(js, "bun x ", 6) == 0) {
-        js += 6;
-      } else if (strncmp(js, "pnpm exec ", 10) == 0 || strncmp(js, "pnpm dlx ", 9) == 0 ||
-                 strncmp(js, "yarn dlx ", 9) == 0) {
-        js += strcspn(js, " ");
-        while (*js == ' ') js++;
-        js += strcspn(js, " ");
-      }
-      while (*js && isspace((unsigned char)*js)) js++;
-      if (strncmp(js, "--bun ", 6) == 0) js += 6;
-      size_t jfw_len = strcspn(js, " \t\n\r");
-      char *jfw = xstrdup_n(js, jfw_len);
-      if (match_exact_re(jfw, "^(tsc|.*/tsc|vue-tsc|.*/vue-tsc)$")) {
-        buf_put(deny_out,
-                "shell-guard: tsc is denied. Use 'bun check -b', 'bun check -p DIR', "
-                "'bun check FILE', or 'bun run typecheck'.");
+        const char *js = seg;
+        if (strncmp(js, "bunx", 4) == 0 && isspace((unsigned char)js[4])) {
+          js += 4;
+        } else if ((strncmp(js, "npx", 3) == 0 || strncmp(js, "pnpx", 4) == 0)) {
+          size_t pfx = (js[0] == 'n') ? 3 : 4;
+          if (isspace((unsigned char)js[pfx])) js += pfx;
+        } else if (strncmp(js, "bun x ", 6) == 0) {
+          js += 6;
+        } else if (strncmp(js, "pnpm exec ", 10) == 0 || strncmp(js, "pnpm dlx ", 9) == 0 ||
+                   strncmp(js, "yarn dlx ", 9) == 0) {
+          js += strcspn(js, " ");
+          while (*js == ' ') js++;
+          js += strcspn(js, " ");
+        }
+        while (*js && isspace((unsigned char)*js)) js++;
+        if (strncmp(js, "--bun ", 6) == 0) js += 6;
+        size_t jfw_len = strcspn(js, " \t\n\r");
+        char *jfw = xstrdup_n(js, jfw_len);
+        if (match_exact_re(jfw, "^(tsc|.*/tsc|vue-tsc|.*/vue-tsc)$")) {
+          buf_put(deny_out,
+                  "shell-guard: tsc is denied. Use 'bun check -b', 'bun check -p DIR', "
+                  "'bun check FILE', or 'bun run typecheck'.");
+          free(jfw);
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+        if (match_exact_re(jfw, "^(eslint|.*/eslint|oxlint|.*/oxlint)$")) {
+          buf_put(deny_out,
+                  "shell-guard: eslint/oxlint denied. Use 'bun lint --type-aware [--fix]' or 'bun run lint'.");
+          free(jfw);
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+        if (match_exact_re(jfw, "^(prettier|.*/prettier|oxfmt|.*/oxfmt)$")) {
+          buf_put(deny_out,
+                  "shell-guard: prettier/oxfmt denied. Use 'bun fmt [--check]' or 'bun run format[:check]'.");
+          free(jfw);
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
         free(jfw);
-        free(fw);
-        free(work_dir);
-        rc = 2;
-        goto done;
       }
-      if (match_exact_re(jfw, "^(eslint|.*/eslint|oxlint|.*/oxlint)$")) {
-        buf_put(deny_out,
-                "shell-guard: eslint/oxlint denied. Use 'bun lint --type-aware [--fix]' or 'bun run lint'.");
-        free(jfw);
-        free(fw);
-        free(work_dir);
-        rc = 2;
-        goto done;
-      }
-      if (match_exact_re(jfw, "^(prettier|.*/prettier|oxfmt|.*/oxfmt)$")) {
-        buf_put(deny_out,
-                "shell-guard: prettier/oxfmt denied. Use 'bun fmt [--check]' or 'bun run format[:check]'.");
-        free(jfw);
-        free(fw);
-        free(work_dir);
-        rc = 2;
-        goto done;
-      }
-      free(jfw);
     }
 
     free(fw);
@@ -2106,7 +1936,7 @@ static int run_shell_guard(const JVal *root) {
   Buf deny, rjson;
   buf_init(&deny);
   buf_init(&rjson);
-  int rc = run_shell_guard_core(root, cmd, &deny, NULL, &rjson);
+  int rc = run_shell_guard_core(root, cmd, false, &deny, NULL, &rjson);
   if (rc == 2 && deny.len > 0) {
     fprintf(stderr, "%s\n", deny.data);
   } else if (rc == 0 && rjson.len > 0) {
@@ -2129,7 +1959,7 @@ static int run_pre_bash(const JVal *root) {
   char *rewritten = NULL;
 
   int rc = run_search_guard_cmd(cmd, cwd, &deny);
-  if (rc == 0) rc = run_shell_guard_core(root, cmd, &deny, &rewritten, &rjson);
+  if (rc == 0) rc = run_shell_guard_core(root, cmd, false, &deny, &rewritten, &rjson);
   if (rc == 0) rc = run_pr_body_guard_cmd(rewritten ? rewritten : cmd, cwd, &deny);
 
   if (rc == 2 && deny.len > 0) {
@@ -2405,7 +2235,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     if (strcmp(base, "search-guard") == 0 || strcmp(base, "search-guard.sh") == 0) {
       grc = run_search_guard_cmd(cmd, cwd[0] ? cwd : ".", &reason);
     } else if (strcmp(base, "shell-guard") == 0 || strcmp(base, "shell-guard.sh") == 0) {
-      grc = run_shell_guard_core(croot, cmd, &reason, NULL, NULL);
+      grc = run_shell_guard_core(croot, cmd, true, &reason, NULL, NULL);
     } else if (strcmp(base, "pr-body-guard") == 0 || strcmp(base, "pr-body-guard.sh") == 0) {
       grc = run_pr_body_guard_cmd(cmd, cwd[0] ? cwd : ".", &reason);
     } else if (access(g, F_OK) == 0) {
@@ -2446,17 +2276,14 @@ int main(int argc, char **argv) {
   if (clen > 3 && strcmp(raw_cmd + clen - 3, ".sh") == 0) clen -= 3;
   char *cmd = xstrdup_n(raw_cmd, clen);
 
-  if (strcmp(cmd, "shell-routing") == 0) {
-    free(cmd);
-    return run_shell_routing();
-  }
-
   char *raw = read_fd_all(STDIN_FILENO, NULL);
   JVal *root = jparse(raw);
   free(raw);
 
   int rc = 0;
-  if (strcmp(cmd, "pre-bash") == 0) {
+  if (strcmp(cmd, "shell-routing") == 0) {
+    rc = run_shell_routing(root);
+  } else if (strcmp(cmd, "pre-bash") == 0) {
     rc = run_pre_bash(root);
   } else if (strcmp(cmd, "shell-guard") == 0) {
     rc = run_shell_guard(root);

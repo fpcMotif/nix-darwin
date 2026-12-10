@@ -26,7 +26,7 @@ let
 
   # Keep the trigger-line rewrites in pstackTransform in step with this.
   pstackAliases = [
-    { name = "`verify`"; use = "the **web-browser** skill, or the harness's browser and simulator tools"; }
+    { name = "`verify`"; use = "the **browser-checks** skill, or the harness's browser and simulator tools"; }
     { name = "`/deslop`"; use = "the **simplify** skill (`/simplify`)"; }
     { name = "`/no-comments`"; use = "the Docs lock rule in CLAUDE.md: comments change only in docs work"; }
     { name = "`unslop`, `/unslop`"; use = "the Writing section of CLAUDE.md"; }
@@ -69,6 +69,8 @@ let
           "Write it through `unslop`"
           "Run the finder at `skills/reflect/scripts/find-transcript.mjs` under the installed plugin"
           "node <plugin>/skills/reflect/scripts/"
+          "node \"<plugin>/skills/reflect/scripts/"
+          "node <plugin>/skills/poteto-mode/scripts/check-playbooks.mjs"
           "For a pstack skill, also say that the copy becomes a separate skill named `<skill>`, beside the plugin's own copy (`pstack:<skill>` on Claude Code). pstack's routing can keep invoking the plugin's copy, so the edit is certain to apply only when the copy is invoked by its own name."
           "plugin-dev:skill-development"
           "- Before commit → `/deslop`. Before review → **no-comments**.\n"
@@ -77,17 +79,28 @@ let
           "- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking."
           "Read the leaf skill in full for any principle you apply. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name."
           "Cite only principles whose leaf SKILL.md you read this session."
+          " principle skill"
+          "Use the session's task-tracking tools for the todolist. On Claude Code these are `TaskCreate` and `TaskUpdate`, or `TodoWrite` when configured. Availability depends on the model; `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` enables them through the environment or a project's `.claude/settings.local.json` `env` block. See the [task-tool documentation](https://code.claude.com/docs/en/tools-reference#task-tool-availability). If no task-tracking tool is available, keep an uncommitted `todo.md` Markdown checklist in the work dir, next to the decision trail, with the playbook steps verbatim and each `skip: <reason>` line. When several sessions share the checkout, name it `.audit/<task-slug>.todo.md`, beside that session's `.audit/<task-slug>.tsv` trail, so they never write one file. In the Claude desktop app, `mcp__ccd_turn__update_plan` asks for items of about seven words. Give it that short plan, and keep this checklist as well, with the playbook steps verbatim and each `skip: <reason>` line."
+          "Spawn one `Agent` subagent with `subagent_type: \"general-purpose\"` and `readonly: true` that explores and explains in one pass. Give it the user's question and this brief:"
+          "For changed: one PR of proven corrections, re-read every changed file first."
+          "Before handing back, spawn a subagent on a model from another family than the one that did the work. Self-review is not a substitute."
           "Keep every item the playbook's reply names, each rendered as prose, with no section headers."
           "Role defaults, stamped from `plugins/pstack/models.json` (edit there, rerun `tools/generate.mjs`). A matching role line in the `pstack-models.md` override sheet overrides each at runtime; `/setup-pstack` writes it and lists its path per runtime."
+          "`/setup-pstack` writes `pstack-models.md`, whose per-role lines"
           "`/setup-pstack` writes it and lists its path per runtime"
           "(`/setup-pstack` lists its path per runtime)"
           "`/setup-pstack`"
+          "claude-opus-5-5"
           "claude-opus-5"
           "claude-opus-4-8"
           "claude-opus-4-6"
+          "claude-fable-5-2"
+          "claude-fable-5-1"
           "claude-fable-5"
+          "claude-sonnet-5-5"
           "claude-sonnet-5"
           "claude-sonnet-4-6"
+          "claude-haiku-5-5"
           "claude-haiku-4-5"
           " — "
           "—"
@@ -101,25 +114,38 @@ let
           "Write it through the Writing section of CLAUDE.md"
           "Run `find-transcript.mjs` inside `reflect/scripts/`"
           "node ~/.claude/skills/reflect/scripts/"
+          "node \"~/.claude/skills/reflect/scripts/"
+          "node ~/.claude/skills/poteto-mode/scripts/check-playbooks.mjs"
           "These skills are Nix-managed symlinks under `~/.claude/skills/` and `~/.agents/skills/`, so route edits back to the source repository."
           "writing-for-agents"
           (pstackTddTrigger + "- Before commit → the **simplify** skill (`/simplify`). Before review → check comments. " + pstackCommentRule + "\n")
           "(the Writing section of CLAUDE.md applies to log text too)"
-          "- Shipping UI / IDE / CLI → the driver skill: `run` (a Claude Code built-in) for CLIs and TUIs. For UIs, the **web-browser** skill or the harness's browser and simulator tools, which the playbooks call `verify`."
+          "- Shipping UI / IDE / CLI → the driver skill: `run` (a Claude Code built-in) for CLIs and TUIs. For UIs, the **browser-checks** skill or the harness's browser and simulator tools, which the playbooks call `verify`."
           "- A fork you could settle by running something → sketch it with the **prototype** skill (`/prototype`) instead of asking. It keeps the sketch as a primary source on a `prototype/<name>` branch."
           "Every **principle-…** id below is a section of the **pstack-principles** skill. Read that section in full for any principle you apply. Each entry names when it applies."
           "Cite only principles whose section you read this session."
+          " section in pstack-principles"
+          "Use the session's task-tracking tools (`TaskCreate` and `TaskUpdate` on Claude Code) for multi-step playbooks. Skip verbatim checklist copies on single-context tasks."
+          "Answer narrow lookups directly with `fff`, `codedb`, or `vesalius`. For broad subsystem walkthroughs, spawn one `Agent` subagent with `subagent_type: \"general-purpose\"` (instructing it not to edit files) that explores and explains in one pass. Give it the user's question and this brief:"
+          "For changed: one PR of proven corrections, verified with `jj diff`."
+          "For high-stakes, contested, or multi-hour unattended runs, spawn an independent reviewer (a different model family when available) before handing back. Skip for short or low-risk runs where direct verification proves the outcome."
           "Keep every item the playbook's reply names, in the shape the Final report section of CLAUDE.md sets."
           pstackModelsIntro
+          "Nix writes `~/.claude/pstack-models.md`, whose per-role lines"
           "nix installs it at `~/.claude/pstack-models.md`"
           "(nix installs it at `~/.claude/pstack-models.md`)"
           "`~/.claude/pstack-models.md`"
           "opus"
           "opus"
           "opus"
+          "opus"
+          "fable"
+          "fable"
           "fable"
           "sonnet"
           "sonnet"
+          "sonnet"
+          "haiku"
           "haiku"
           ", "
           ", "
@@ -130,14 +156,28 @@ let
 
   # The 23 principle leaves as one module, one section per upstream id, so
   # poteto-mode's index still names each id. Upstream edits flow through.
+  extractDesc = raw:
+    let
+      fm = builtins.head (lib.splitString "\n---\n" raw);
+      descLines = builtins.filter (lib.hasPrefix "description:") (lib.splitString "\n" fm);
+      trimmed =
+        if descLines == [ ] then ""
+        else lib.strings.trim (lib.removePrefix "description:" (builtins.head descLines));
+    in
+    if lib.hasPrefix "\"" trimmed && lib.hasSuffix "\"" trimmed
+    then builtins.substring 1 (builtins.stringLength trimmed - 2) trimmed
+    else if lib.hasPrefix "'" trimmed && lib.hasSuffix "'" trimmed
+    then builtins.substring 1 (builtins.stringLength trimmed - 2) trimmed
+    else trimmed;
   pstackPrincipleSections = lib.concatMapStringsSep "\n"
     (id:
       let
         raw = builtins.readFile (pstackSkillsRoot + "/${id}/SKILL.md");
+        desc = extractDesc raw;
         leafBody = lib.concatStringsSep "\n---\n" (lib.drop 1 (lib.splitString "\n---\n" raw));
         linked = lib.replaceStrings [ "(../principle-" "/SKILL.md)" ] [ "(#principle-" ")" ] leafBody;
       in
-      "## ${id}\n${linked}")
+      "## ${id}\n" + lib.optionalString (desc != "") "\n${desc}\n" + linked)
     pstackPrinciples;
   pstackPrinciplesSkill = ''
     ---
@@ -155,19 +195,14 @@ let
   # default model, so this sheet is the one place model routing lives.
   pstackModelRoles = [
     { role = "feature, refactoring"; models = "opus"; }
-    { role = "bug-fix"; models = "fable"; }
-    { role = "perf-issue"; models = "fable"; }
+    { role = "bug-fix"; models = "opus"; }
+    { role = "perf-issue"; models = "opus"; }
     { role = "hillclimb"; models = "fable"; }
     { role = "judgment and prose"; models = "opus"; }
     { role = "strongest judgment"; models = "fable"; }
-    { role = "how explorer"; models = "opus"; }
-    { role = "how explainer"; models = "opus"; }
-    { role = "why investigators"; models = "opus"; }
-    { role = "why synthesizer"; models = "opus"; }
     { role = "arena runners"; models = "opus, fable, sonnet"; }
     { role = "arena cross-judge pool"; models = "opus, fable, sonnet"; }
     { role = "swarm workers"; models = "opus"; }
-    { role = "architect runners"; models = "opus, fable, sonnet"; }
     { role = "interrogate reviewers"; models = "opus, fable, sonnet"; }
   ];
   pstackModelsSheetText = ''
@@ -208,6 +243,17 @@ let
       > "$out/node_modules/.poteto-mode-tools-install-key"
   '';
 
+  pstackWorkerText =
+    let
+      raw = builtins.readFile (pstackSkillsRoot + "/poteto-mode/worker.md");
+      rewritten = lib.replaceStrings
+        [ "- PR body: 40 lines at most, with these `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast Radius`, `Verification`." ]
+        [ "- PR body: use the `pr` skill template (`## Summary`, `## Evidence`, `## Merge Danger`) and pass `-F FILE`." ]
+        raw;
+    in
+    assert lib.assertMsg (rewritten != raw) "pstack worker.md PR body line drifted upstream";
+    rewritten;
+
   pstackSkillDrv = id: pkgs.runCommand "pstack-skill-${id}" { preferLocalBuild = true; } ''
     mkdir -p "$out"
     shopt -s nullglob
@@ -215,6 +261,9 @@ let
       fname="$(basename "$f")"
       if [ "${id}/$fname" = "poteto-mode/scripts" ]; then
         cp -r ${pstackPotetoScripts} "$out/scripts"
+      elif [ "${id}/$fname" = "poteto-mode/worker.md" ]; then
+        cp ${pkgs.writeText "worker.md" pstackWorkerText} "$out/worker.md"
+        chmod 0444 "$out/worker.md"
       elif [ "$fname" != "SKILL.md" ]; then
         ln -s "$f" "$out/$fname"
       fi
@@ -243,7 +292,7 @@ let
       "Navigate to a leaf `principle-*` skill whenever you apply that principle."
     ]
     [
-      "description: Subagent for poteto-mode playbook steps. It reads poteto-mode's SKILL.md and principles before working, which general-purpose does not. Use as `subagent_type` for any delegate a pstack playbook spawns; resume an existing poteto-agent instead of spawning a sibling."
+      "description: Subagent for poteto-mode playbook steps. It reads poteto-mode's SKILL.md and principles before working, which general-purpose does not. Spawn a fresh poteto-agent per task; resume an existing one only when you need its checkout, uncommitted changes, or live process."
       "With no path, before any other work, read `~/.claude/skills/poteto-mode/SKILL.md` (or `~/.agents/skills/poteto-mode/SKILL.md`)."
       "Read the matching section of the `pstack-principles` skill whenever you apply a principle."
     ]

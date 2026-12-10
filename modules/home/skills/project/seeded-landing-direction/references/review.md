@@ -32,4 +32,4 @@ Walk this list on every capture. Tick a line only after looking at the image or 
 - [ ] The file header carries the seed and the five findings.
 - [ ] Every colour in the file is a token; a grep for `#` inside style objects finds only the one gradient.
 
-Done when two consecutive captures tick every line.
+Done when the latest capture after the final fix ticks every line.

@@ -20,9 +20,9 @@ Let the user describe the problem in their own words. Ask **at most 2-3 short cl
 
 Do NOT over-interview. If the description is clear enough to file, move on.
 
-### 2. Explore the codebase in the background
+### 2. Explore the codebase for context
 
-While talking to the user, kick off an Agent (subagent_type=Explore) in the background to understand the relevant area. The goal is NOT to find a fix — it's to:
+Inspect the relevant area directly with `fff`, `codedb`, or `vesalius` when the scope is narrow; kick off a background Agent (`subagent_type=Explore`) only when exploring a large or unfamiliar subsystem. The goal is NOT to find a fix — it's to:
 
 - Learn the domain language used in that area (check GLOSSARY.md)
 - Understand what the feature is supposed to do

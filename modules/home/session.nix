@@ -61,9 +61,6 @@ in
     BUN_INSTALL = "$HOME/.bun";
 
     CLAUDE_CODE_NO_FLICKER = "1";
-    # Baseline effort floor for every `claude` launched from a shell, the
-    # ai-cli.nix `claude`/`cc` wrappers included: medium (Claude's recommended default).
-    CLAUDE_CODE_EFFORT_LEVEL = "medium";
 
     OBSIDIAN_VAULT = "$HOME/Documents/obsidian";
     TERMINFO = "$HOME/.terminfo";

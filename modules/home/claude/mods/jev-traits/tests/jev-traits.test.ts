@@ -121,161 +121,29 @@ const edit = (new_string: string, file_path = '/repo/src/api.ts') =>
 const flagValue = (argv: readonly string[], flag: string) => argv[argv.indexOf(flag) + 1]
 
 describe('session start', () => {
-  test('keeps check_traits when a project skill already owns /traits', KEYED, async ($, on) => {
+  test('registers check_traits deferred and keeps it when a project skill owns /traits', KEYED, async ($, on) => {
     const { statuses } = world(on)
-    const tools: string[] = []
+    const tools: { name: string; isDeferred?: boolean }[] = []
     on('command.register', () => ({ deny: 'it is the user\'s /traits' }))
     on('tool.register', (_, e) => {
-      tools.push(e.name)
+      tools.push({ name: e.name, isDeferred: e.isDeferred })
       return { value: undefined }
     })
     on('session.start', (_, e) => e)
     await $.session.start({ cwd: '/repo' })
 
-    expect(tools).toEqual(['check_traits'])
+    expect(tools).toEqual([{ name: 'check_traits', isDeferred: true }])
     expect(statuses.some(line => line?.includes('/traits not added'))).toBe(true)
   })
 })
 
-describe('per-edit check', () => {
-  test('sends the edit to traits on stdin with the configured flags', KEYED, async ($, on) => {
+describe('edit calls stay unhooked', () => {
+  test('does not spawn traits on Edit', KEYED, async ($, on) => {
     const { spawns } = world(on)
-    await $.tool.call(edit('const res = await fetch(url)'))
-
-    expect(spawns.length).toBe(1)
-    const [spawn] = spawns
-    expect(spawn?.argv.slice(0, 6)).toEqual(['traits', 'check', '--stdin', '--stdin-filepath', 'src/api.ts', '--kind'])
-    expect(flagValue(spawn?.argv ?? [], '--kind')).toBe('edit')
-    expect(spawn?.argv).toContain('--json')
-    expect(flagValue(spawn?.argv ?? [], '--fail-on')).toBe('never')
-    expect(flagValue(spawn?.argv ?? [], '--fix-threshold')).toBe('0.8')
-    expect(flagValue(spawn?.argv ?? [], '--check-threshold')).toBe('0.5')
-    expect(flagValue(spawn?.argv ?? [], '--pass-threshold')).toBe('0.9')
-    expect(spawn?.argv).not.toContain('--model')
-    expect(spawn?.stdin).toBe('const res = await fetch(url)')
-    expect(spawn?.cwd).toBe('/repo')
-    expect(spawn?.timeoutMs).toBe(6000)
-  })
-
-  test('maps a custom model and thresholds to flags', { options: { ...KEYED.options, model: 'jev-1.13.0', fix_threshold: 0.7, check_threshold: 0.4, pass_threshold: 0.95 } }, async ($, on) => {
-    const { spawns } = world(on)
-    await $.tool.call(edit('const res = await fetch(url)'))
-
-    const argv = spawns[0]?.argv ?? []
-    expect(flagValue(argv, '--model')).toBe('jev-1.13.0')
-    expect(flagValue(argv, '--fix-threshold')).toBe('0.7')
-    expect(flagValue(argv, '--check-threshold')).toBe('0.4')
-    expect(flagValue(argv, '--pass-threshold')).toBe('0.95')
-  })
-
-  test('passes the key to traits through the environment only', KEYED, async ($, on) => {
-    const { spawns } = world(on)
-    await $.tool.call(edit('const res = await fetch(url)'))
-
-    expect(spawns[0]?.env).toEqual({ TYPESAFE_API_KEY: 'test-key' })
-    expect(spawns[0]?.argv.join(' ')).not.toContain('test-key')
-    expect(spawns[0]?.stdin).not.toContain('test-key')
-  })
-
-  test('adds a likely violation after the edit result', KEYED, async ($, on) => {
-    const { statuses } = world(on, { exitCode: 0, stdout: cliReport([{ verdict: 'fix', violation: 0.93 }]) })
     const ran = await $.tool.call(edit('const res = await fetch(url)'))
 
-    expect(ran.text).toBe('The file was updated.')
-    const feedback = ran.context?.join('\n') ?? ''
-    expect(feedback).toContain('Likely violations, fix these:')
-    expect(feedback).toContain('project/fetch_timeout (p=0.93)')
-    expect(feedback).toContain('.agents/traits/project/fetch_timeout.md')
-    expect(statuses.at(-1)).toContain('jev ⚠ 1 to fix · src/api.ts')
-  })
-
-  test('lets a clean edit through unchanged', KEYED, async ($, on) => {
-    const { statuses } = world(on)
-    const ran = await $.tool.call(edit('await fetch(url, { signal: AbortSignal.timeout(5000) })'))
-
-    expect(ran.context).toBeUndefined()
-    expect(statuses.at(-1)).toContain('jev ✓ · src/api.ts · 1 judgment ·')
-  })
-
-  test('says so when traits skipped the edit as too large', KEYED, async ($, on) => {
-    const { statuses } = world(on, { exitCode: 0, stdout: cliReport([], [{ ...TOO_LARGE, path: '/repo/src/api.ts' }]) })
-    const ran = await $.tool.call(edit('await fetch(url)'))
-
-    expect(ran.context).toBeUndefined()
-    expect(statuses.at(-1)).toBe('jev · src/api.ts: 1 skipped as too large; use /traits check')
-  })
-
-  test('counts too-large skips in the edit status', KEYED, async ($, on) => {
-    const { statuses } = world(on, {
-      exitCode: 0,
-      stdout: cliReport([{ verdict: 'pass', violation: 0.02 }], [{ ...TOO_LARGE, path: '/repo/src/api.ts' }]),
-    })
-    await $.tool.call(edit('await fetch(url)'))
-
-    expect(statuses.at(-1)).toContain('jev ✓ · src/api.ts · 1 judgment · 1 skipped as too large ·')
-  })
-
-  test('says no trait applies when traits judged nothing', KEYED, async ($, on) => {
-    const { statuses } = world(on, { exitCode: 0, stdout: cliReport([]) })
-    const ran = await $.tool.call(edit('const total = a + b'))
-
-    expect(ran.context).toBeUndefined()
-    expect(statuses.at(-1)).toContain('no trait applies')
-  })
-
-  test('notes a timeout as not checked and lets the edit through', KEYED, async ($, on) => {
-    const { statuses } = world(on, { reject: 'process timed out after 6000 ms' })
-    const ran = await $.tool.call(edit('await fetch(url)'))
-
-    expect(ran.text).toBe('The file was updated.')
-    expect(ran.context).toBeUndefined()
-    expect(statuses.at(-1)).toBe('jev: traits did not finish within 6 s; src/api.ts not checked')
-  })
-
-  test('notes an operational failure from exit 2', KEYED, async ($, on) => {
-    const { statuses } = world(on, { exitCode: 2, stderr: '\nTypeSafe returned 529 Overloaded\n    at stack' })
-    const ran = await $.tool.call(edit('await fetch(url)'))
-
-    expect(ran.context).toBeUndefined()
-    expect(statuses.at(-1)).toBe('jev: TypeSafe returned 529 Overloaded; src/api.ts not checked')
-  })
-
-  test('spawns nothing in a repository without trait files', KEYED, async ($, on) => {
-    const { spawns } = world(on, undefined, [])
-    const ran = await $.tool.call(edit('await fetch(url)'))
-
     expect(spawns.length).toBe(0)
     expect(ran.context).toBeUndefined()
-  })
-
-  test('prefers the Keychain key over TYPESAFE_API_KEY', async ($, on) => {
-    const { spawns } = world(on, CLEAN, ['fetch_timeout.md'], '/repo', { env: 'env-key', keychain: 'keychain-key' })
-    await $.tool.call(edit('await fetch(url)'))
-
-    expect(spawns[0]?.env).toEqual({ TYPESAFE_API_KEY: 'keychain-key' })
-  })
-
-  test('falls back to TYPESAFE_API_KEY without a Keychain item', async ($, on) => {
-    const { spawns } = world(on, CLEAN, ['fetch_timeout.md'], '/repo', { env: 'env-key' })
-    await $.tool.call(edit('await fetch(url)'))
-
-    expect(spawns[0]?.env).toEqual({ TYPESAFE_API_KEY: 'env-key' })
-  })
-
-  test('prefers the plugin option over the Keychain', KEYED, async ($, on) => {
-    const { spawns } = world(on, CLEAN, ['fetch_timeout.md'], '/repo', { env: 'env-key', keychain: 'keychain-key' })
-    await $.tool.call(edit('await fetch(url)'))
-
-    expect(spawns[0]?.env).toEqual({ TYPESAFE_API_KEY: 'test-key' })
-  })
-
-  test('spawns nothing and says so without a key', async ($, on) => {
-    const { spawns, statuses } = world(on)
-    const ran = await $.tool.call(edit('await fetch(url)'))
-
-    expect(spawns.length).toBe(0)
-    expect(ran.context).toBeUndefined()
-    expect(statuses.at(-1)).toContain('no TypeSafe API key')
   })
 })
 
@@ -407,11 +275,10 @@ test('/traits lists stored traits from traits ls', KEYED, async ($, on) => {
 
 describe('gemini decision provider switching', () => {
   test('/traits use switches session provider between default jev and gemini', BOTH_KEYED, async ($, on) => {
-    const { spawns, statuses } = world(on)
-    await $.tool.call(edit('await fetch(url)'))
+    const { spawns } = world(on)
+    await $.tool.call({ tool: 'mcp__jev-traits__check_traits', target: 'staged' })
     expect(spawns[0]?.argv).not.toContain('--provider')
     expect(spawns[0]?.env).toEqual({ TYPESAFE_API_KEY: 'test-key' })
-    expect(statuses.at(-1)).toContain('jev ✓')
 
     const switched = await $.command.run({
       command: 'traits',
@@ -421,11 +288,10 @@ describe('gemini decision provider switching', () => {
     })
     expect(switched.text).toContain('jev-traits provider: gemini · gemini-decision-1')
 
-    await $.tool.call(edit('await fetch(url)'))
+    await $.tool.call({ tool: 'mcp__jev-traits__check_traits', target: 'staged' })
     expect(flagValue(spawns[1]?.argv ?? [], '--provider')).toBe('gemini')
     expect(spawns[1]?.argv).not.toContain('--model')
     expect(spawns[1]?.env).toEqual({ GEMINI_API_KEY: 'gemini-test-key' })
-    expect(statuses.at(-1)).toContain('gemini ✓')
 
     const back = await $.command.run({
       command: 'traits',
@@ -435,7 +301,7 @@ describe('gemini decision provider switching', () => {
     })
     expect(back.text).toContain('jev-traits provider: jev · jev-latest')
 
-    await $.tool.call(edit('await fetch(url)'))
+    await $.tool.call({ tool: 'mcp__jev-traits__check_traits', target: 'staged' })
     expect(spawns[2]?.argv).not.toContain('--provider')
     expect(spawns[2]?.env).toEqual({ TYPESAFE_API_KEY: 'test-key' })
   })
@@ -447,7 +313,7 @@ describe('gemini decision provider switching', () => {
     expect(spawns[0]?.env).toEqual({ GEMINI_API_KEY: 'gemini-test-key' })
     expect(String(ran.result)).toContain('gemini-decision-1')
 
-    await $.tool.call(edit('await fetch(url)'))
+    await $.tool.call({ tool: 'mcp__jev-traits__check_traits', target: 'staged' })
     expect(spawns[1]?.argv).not.toContain('--provider')
     expect(spawns[1]?.env).toEqual({ TYPESAFE_API_KEY: 'test-key' })
   })

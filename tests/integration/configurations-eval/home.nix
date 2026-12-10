@@ -106,7 +106,7 @@ in
   (helpers.assertTest "${prefix}-agent-noninteractive-receives-environment"
     (homeData.sessionVariables ? EDITOR
       && homeData.sessionVariables ? BUN_INSTALL
-      && homeData.sessionVariables ? CLAUDE_CODE_EFFORT_LEVEL
+      && homeData.sessionVariables ? CLAUDE_CODE_NO_FLICKER
       && homeData.sessionVariables ? CDPATH)
     "${prefix} non-interactive and agent shells receive session environment variables")
 
@@ -243,7 +243,7 @@ in
     (
       let cfg = homePrograms.agent-skills;
       in
-      builtins.elem "grilling" cfg.skills.enable
+      (builtins.elem "grilling" cfg.skills.enable || homeConfig.martin.agentSurface.skills ? grilling)
       && builtins.elem "grill-with-docs" cfg.skills.enable
       && builtins.elem "improve-codebase-architecture" cfg.skills.enable
       && cfg.targets.agents.enable

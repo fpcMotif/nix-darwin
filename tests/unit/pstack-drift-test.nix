@@ -50,6 +50,10 @@ let
     "**unslop**"
     "unslop rule"
     "leaf SKILL.md"
+    "principle skill"
+    "<plugin>"
+    "readonly: true"
+    "CLAUDE_CODE_ENABLE_TODO_TOOLS"
     "—"
   ];
   aboveAliases = text: builtins.head (lib.splitString "## Names used in the playbooks" text);
@@ -66,7 +70,7 @@ let
     "the **tdd** skill (`/tdd`)"
     "the **simplify** skill (`/simplify`)"
     "the Writing section of CLAUDE.md"
-    "the **web-browser** skill"
+    "the **browser-checks** skill"
     "**writing-for-agents**"
     "**pstack-principles**"
     "per the Docs lock in CLAUDE.md"
@@ -108,11 +112,17 @@ helpers.testSuite "pstack-drift" [
     (!(has principlesSkill "../principle-"))
     "a sibling link in a principle leaf was not turned into a section anchor")
 
+  (helpers.assertTest "pstack-drift-principles-descriptions"
+    (has principlesSkill "Bias toward deletion and the smallest change that solves the problem.")
+    "pstack-principles dropped leaf YAML descriptions")
+
   (helpers.assertTest "pstack-drift-agent-pointer"
-    (has agent "description: Subagent for poteto-mode playbook steps" && has agent "pstack-principles")
+    (has agent "description: Subagent for poteto-mode playbook steps"
+      && has agent "Spawn a fresh poteto-agent per task"
+      && has agent "pstack-principles")
     "poteto-agent.md was not rewritten; upstream changed its description or body")
 
   (helpers.assertTest "pstack-drift-role-sheet"
-    (builtins.length sheetLines == 15)
-    "pstack-models.md has ${toString (builtins.length sheetLines)} role lines, expected 15")
+    (builtins.length sheetLines == 10)
+    "pstack-models.md has ${toString (builtins.length sheetLines)} role lines, expected 10")
 ]

@@ -70,17 +70,17 @@ check deny  "echo 'x' >> .gitignore"
 check deny  "printf '%s\\n' abc > seed-t.txt"
 check deny  "cd /tmp && echo hi > note.txt"
 check deny  "echo '{}' > /Users/me/proj/config.json"
-check deny  "sed -n '1,20p' file.ts"
+check allow "sed -n '1,20p' file.ts"
 check allow "rg -l PAT src | sed -E 's/a/b/'"
 check allow "cat file.ts"
 check allow "cat -n file.ts | head -n 40"
 seq 400 >"$PLAIN/big.txt"; seq 300 >"$PLAIN/edge.txt"
-check deny  "cat big.txt"
-check deny  "bat -pp big.txt"
-check deny  "cat $PLAIN/big.txt"
-check deny  "z $PLAIN && cat big.txt" "$JJ"
-check deny  "cat edge.txt big.txt"
-check deny  "cat big.txt || true"
+check allow "cat big.txt"
+check allow "bat -pp big.txt"
+check allow "cat $PLAIN/big.txt"
+check allow "z $PLAIN && cat big.txt" "$JJ"
+check allow "cat edge.txt big.txt"
+check allow "cat big.txt || true"
 check allow "cat edge.txt"
 check allow "bat -pp -r 1:40 big.txt"
 check allow "bat -pp --line-range=1:40 big.txt"
@@ -88,7 +88,7 @@ check allow "cat big.txt | head -n 40"
 check allow "cat big.txt > copy.txt"
 check allow "cat missing.txt"
 check allow "x=\$(cat VERSION)"
-check deny  "find . -name '*.ts' -not -path '*/node_modules/*'"
+check allow "find . -name '*.ts' -not -path '*/node_modules/*'"
 check deny  "awk -i inplace '{sub(/a/,\"b\")}1' file.ts"
 check allow "awk -F: '{print \$1}' /etc/passwd | head -n 3"
 check allow "uv run gen.py > out.json"
@@ -122,10 +122,10 @@ check allow $'rg -n "a\nfind b" x'
 check allow $'ls # don\'t run find here'
 check allow "ls | grep foo"
 check allow "echo x | sed s/a/b/"
-check deny  "find . -name x"
-check deny  "rg -n 'a|b' x; find . -name y"
+check allow "find . -name x"
+check allow "rg -n 'a|b' x; find . -name y"
 check allow "echo \"v=\$(cat VERSION)\""
-check deny  $'ls # don\'t\nfind .'
+check allow $'ls # don\'t\nfind .'
 check allow 'echo "$p -> $(readlink -f "$p")"'
 check allow 'for p in a b; do echo "$p -> $(readlink -f "$p")"; done'
 check allow "printf '%s -> ' x"
@@ -238,23 +238,23 @@ rewrite "<none>" "z $GITONLY && git worktree add -b feat ../x" "$PLAIN"
 TOOL_GUARD_OFF=1 check deny  "cd $JJ && git rebase main" "$PLAIN"
 TOOL_GUARD_OFF=1 check allow "cd $PLAIN && git commit -m x" "$JJ"
 
-check deny  "cd /tmp && make test"
-check deny  "cd"
-check deny  "(cd sub && make)"
-check deny  "ls; cd /tmp"
+check allow "cd /tmp && make test"
+check allow "cd"
+check allow "(cd sub && make)"
+check allow "ls; cd /tmp"
 check allow "z /tmp && make test"
 check allow "make -C /tmp test"
 check allow "rg -n 'cd /tmp' docs/"
 check allow "echo \"run cd /tmp first\""
 
-check deny  "curl -s http://localhost:5173/"
-check deny  "z /x && curl -s -o /dev/null -w '%{http_code}' http://a"
-check deny  "s=\$(curl -s http://a | jq -r .x)"
+check allow "curl -s http://localhost:5173/"
+check allow "z /x && curl -s -o /dev/null -w '%{http_code}' http://a"
+check allow "s=\$(curl -s http://a | jq -r .x)"
 check allow "AX_FAILED=1 curl -I http://a"
 check allow "ax -m 8 http://localhost:5173/"
 check allow "rg -n curl docs/"
 
-check deny  "cp a.txt b.txt"
+check allow "cp a.txt b.txt"
 check allow "fcp a.txt b.txt"
 check allow "rg -n 'cp -r' docs/"
 check allow "scp host:a b"
@@ -284,19 +284,19 @@ SHELL=/bin/zsh check allow "bash -c 'false | true; echo \${PIPESTATUS[0]}'"
 SHELL=/bin/zsh check allow $'bash <<\'EOF\'\nfalse | true; echo ${PIPESTATUS[0]}\nEOF'
 SHELL=/bin/bash check allow 'bun test | tee log; exit ${PIPESTATUS[0]}'
 
-rewrite "z /tmp && make test" "cd /tmp && make test"
-rewrite "z /tmp; ls" "cd /tmp; ls"
+rewrite "<none>" "cd /tmp && make test"
+rewrite "<none>" "cd /tmp; ls"
 rewrite "<none>" "(cd sub && make)"
 rewrite "<none>" $'cd /tmp && cat <<EOF\nx\nEOF'
-rewrite "bat -pp -r 1:20 file.ts" "sed -n '1,20p' file.ts"
-rewrite "bat -pp -r 5:5 f" "sed -n 5p f"
-rewrite "git show HEAD:a.ts | bat -pp -r 150:234" "git show HEAD:a.ts | sed -n 150,234p"
-rewrite "fcp a b" "cp -r a b"
-rewrite "ls && fcp a b" "ls && cp -Rp a b"
+rewrite "<none>" "sed -n '1,20p' file.ts"
+rewrite "<none>" "sed -n 5p f"
+rewrite "<none>" "git show HEAD:a.ts | sed -n 150,234p"
+rewrite "<none>" "cp -r a b"
+rewrite "<none>" "ls && cp -Rp a b"
 rewrite "<none>" "cp -f a b"
 rewrite "<none>" "cp -r /nix/store/x b"
-rewrite "bun check --no-script -p ." "bunx tsc --noEmit -p ."
-rewrite "bun check --no-script -p tsconfig.app.json --exactOptionalPropertyTypes 2>&1 | tail" "tsc -p tsconfig.app.json --noEmit --exactOptionalPropertyTypes 2>&1 | tail"
+rewrite "<none>" "bunx tsc --noEmit -p ."
+rewrite "<none>" "tsc -p tsconfig.app.json --noEmit --exactOptionalPropertyTypes 2>&1 | tail"
 rewrite "<none>" "bunx tsc -p tsconfig.json"
 rewrite "<none>" "tsc --version"
 SHELL=/bin/zsh rewrite 'bun test | tee log; exit ${pipestatus[1]}' 'bun test | tee log; exit ${PIPESTATUS[0]}'
@@ -305,9 +305,9 @@ SHELL=/bin/zsh check allow "rg -n 'PIPESTATUS' docs/"
 
 check allow "sed --version"
 check allow "cmd | sed -e s/a/b/ -e 's/c/d/'"
-check deny  "sed 's/a/b/' file.txt"
-check deny  "cmd | sed -e s/a/b/ file"
-check deny  "sd foo bar file.ts"
+check allow "sed 's/a/b/' file.txt"
+check allow "cmd | sed -e s/a/b/ file"
+check allow "sd foo bar file.ts"
 
 SCRATCH=/private/tmp/claude-501/proj/sess/scratchpad
 check allow $'cat > '"$SCRATCH"$'/a.ts <<\'EOF\'\nconsole.log(1)\nEOF'
@@ -316,19 +316,23 @@ check allow "echo '{}' > $SCRATCH/package.json"
 check deny  "S=/private/tmp/claude-501/x/../../../Users/me; echo x > \$S/f"
 check deny  "echo x > /private/tmp/other/f"
 check deny  "echo x > $SCRATCH/a; echo y >> .gitignore"
-check deny  $'cat > '"$SCRATCH"$'/a.py <<\'EOF\'\nopen("x","w").write("y")\nEOF'
+check allow $'cat > '"$SCRATCH"$'/a.py <<\'EOF\'\nopen("x","w").write("y")\nEOF'
+check deny  $'cat > out.py <<\'EOF\'\nopen("x","w").write("y")\nEOF'
 
 if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   PRE_BASH=$(dirname "$HOOK")/pre-bash
   n=$((n + 1))
-  pb_out=$(jq -cn --arg c "cd /tmp && jj pr feat -F /nonexistent.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
+  pb_out=$(jq -cn --arg c "git init && jj pr feat -F /nonexistent.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
   [ "$rc" -eq 2 ] || { fail=$((fail + 1)); printf 'FAIL pre-bash pr-body after rewrite rc=%s: %s\n' "$rc" "$pb_out"; }
   n=$((n + 1))
   pb_out=$(jq -cn --arg c "codedb word Config" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
   [ "$rc" -eq 2 ] || { fail=$((fail + 1)); printf 'FAIL pre-bash search-guard rc=%s: %s\n' "$rc" "$pb_out"; }
   n=$((n + 1))
-  pb_got=$(jq -cn --arg c "cd /tmp && make test" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
-  [ "$pb_got" = "z /tmp && make test" ] || { fail=$((fail + 1)); printf 'FAIL pre-bash rewrite got=%s\n' "$pb_got"; }
+  pb_out=$(jq -cn --arg c "cat $PLAIN/big.txt" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
+  [ "$rc" -eq 2 ] || { fail=$((fail + 1)); printf 'FAIL pre-bash search-guard long-cat rc=%s: %s\n' "$rc" "$pb_out"; }
+  n=$((n + 1))
+  pb_got=$(jq -cn --arg c "git init" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
+  [ "$pb_got" = "jj git init --colocate" ] || { fail=$((fail + 1)); printf 'FAIL pre-bash rewrite got=%s\n' "$pb_got"; }
 fi
 
 printf '%s/%s rows passed\n' "$((n - fail))" "$n"

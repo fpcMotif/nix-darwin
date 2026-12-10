@@ -1,35 +1,28 @@
-import type { EngineInterface, FsEntry, PluginOptions, Register, ToolCallInput } from 'claude-code'
+import type { EngineInterface, FsEntry, PluginOptions, Register } from 'claude-code'
 
 import {
-  DEFAULT_PROVIDER,
   dirOf,
-  editArgs,
   failureText,
   formatReport,
   GEMINI_KEYCHAIN_SERVICE,
   isProvider,
   judged,
   KEYCHAIN_SERVICE,
-  plural,
   PROVIDERS,
   relativeTo,
   reviewFrom,
   settingsFrom,
-  SKIP,
   TARGETS,
   targetArgs,
   targetFrom,
-  traitFile,
   TRAITS_DIR,
 } from './check'
-import type { ChangeKind, Judgment, Provider, Review, Target } from './check'
+import type { Provider, Review, Target } from './check'
 
 const CHECK_TOOL = 'mcp__jev-traits__check_traits'
 
-const EDIT_TIMEOUT_MS = 6_000
 const CHECK_TIMEOUT_MS = 8_000
 const LS_TIMEOUT_MS = 5_000
-const MAX_EDIT_CHARS = 48_000
 
 const KEY_HELP = [
   'jev-traits found no TypeSafe API key. Store it once, by hand, in the macOS Keychain (jev-lint reads the same item):',
@@ -182,109 +175,11 @@ async function runTraits(
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
-const shortPath = (path: string) => (path.length > 44 ? `…${path.slice(-43)}` : path)
-
-type EditedChange = { readonly path: string; readonly kind: ChangeKind; readonly code: string }
-
-function editedChange(e: ToolCallInput): EditedChange | undefined {
-  if (e.tool === 'Edit') return { path: e.file_path, kind: 'edit', code: e.new_string }
-  if (e.tool === 'Write') return { path: e.file_path, kind: 'write', code: e.content }
-  if (e.tool === 'NotebookEdit' && e.edit_mode !== 'delete')
-    return { path: e.notebook_path, kind: 'edit', code: e.new_source }
-  return undefined
-}
-
-function flaggedByTrait(result: Review): Judgment[] {
-  const worst = new Map<string, Judgment>()
-  for (const judgment of result.judgments) {
-    if (judgment.verdict !== 'fix' && judgment.verdict !== 'check') continue
-    const seen = worst.get(judgment.trait.id)
-    if (!seen || seen.probabilities.violation < judgment.probabilities.violation) worst.set(judgment.trait.id, judgment)
-  }
-  return [...worst.values()].sort((a, b) => b.probabilities.violation - a.probabilities.violation)
-}
-
-function editStatus(provider: Provider, rel: string, result: Review): string {
-  const flagged = flaggedByTrait(result)
-  const fixes = flagged.filter(j => j.verdict === 'fix').length
-  const checks = flagged.length - fixes
-  const head =
-    fixes > 0
-      ? `${provider} ⚠ ${fixes} to fix`
-      : checks > 0
-        ? `${provider} ? ${checks} to double-check`
-        : `${provider} ✓`
-  const skipped = result.skipped.length > 0 ? ` · ${result.skipped.length} skipped as too large` : ''
-  return `${head} · ${shortPath(rel)} · ${plural(judged(result), 'judgment')}${skipped} · ${result.ms} ms`
-}
-
-function feedbackFor(rel: string, kind: ChangeKind, result: Review): string | undefined {
-  const flagged = flaggedByTrait(result)
-  if (flagged.length === 0) return undefined
-  const line = (j: Judgment) =>
-    `  - ${j.trait.id} (p=${j.probabilities.violation.toFixed(2)}): ${j.trait.title} [${traitFile(j.trait.id)}]`
-  const fixes = flagged.filter(j => j.verdict === 'fix')
-  const checks = flagged.filter(j => j.verdict === 'check')
-  const scope = kind === 'write' ? 'the whole file this write produced' : 'the code this edit added'
-  return [
-    `jev-traits checked ${scope} at ${rel} against the repository's traits.`,
-    ...(fixes.length > 0 ? ['Likely violations, fix these:', ...fixes.map(line)] : []),
-    ...(checks.length > 0 ? ['Possible violations, double-check and keep the code if it is fine:', ...checks.map(line)] : []),
-    'These are fast model judgments and can be wrong: read the trait file before changing code.',
-  ].join('\n')
-}
 
 function report($: EngineInterface, line: string) {
   history.push({ at: Date.now(), line })
   history.splice(0, Math.max(0, history.length - 50))
   $.ui.status(line)
-}
-
-async function checkEdit(
-  $: EngineInterface,
-  options: PluginOptions,
-  e: ToolCallInput,
-  overrideProvider?: Provider,
-): Promise<string | undefined> {
-  const edited = editedChange(e)
-  if (!edited || !edited.code.trim()) return undefined
-  const root = await findRoot($, dirOf(edited.path))
-  if (!root) return undefined
-  const rel = relativeTo(root, edited.path)
-  if (SKIP.test(rel)) return undefined
-  if (!(await hasTraits($, root))) return undefined
-  const settings = settingsFrom(options, overrideProvider)
-  if (edited.code.length > MAX_EDIT_CHARS) {
-    report($, `${settings.provider}: ${shortPath(rel)} is too large to check per edit; use /traits check`)
-    return undefined
-  }
-  const key = await apiKey($, options, settings.provider)
-  if (!key) {
-    report($, `${settings.provider}: no ${KEY_CONFIG[settings.provider].label}; run /traits`)
-    return undefined
-  }
-  const ran = await runTraits($, root, editArgs(rel, edited.kind, settings), {
-    provider: settings.provider,
-    key: key.key,
-    stdin: edited.code,
-    timeoutMs: EDIT_TIMEOUT_MS,
-  })
-  if (!ran.ok) {
-    report($, `${settings.provider}: ${ran.message}; ${shortPath(rel)} not checked`)
-    return undefined
-  }
-  if (judged(ran.review) === 0) {
-    const skipped = ran.review.skipped.length
-    report(
-      $,
-      skipped > 0
-        ? `${settings.provider} · ${shortPath(rel)}: ${skipped} skipped as too large; use /traits check`
-        : `${settings.provider} · ${shortPath(rel)}: no trait applies`,
-    )
-    return undefined
-  }
-  report($, editStatus(settings.provider, rel, ran.review))
-  return feedbackFor(rel, edited.kind, ran.review)
 }
 
 async function checkTarget(
@@ -339,8 +234,7 @@ async function summary($: EngineInterface, options: PluginOptions, overrideProvi
   const root = await findRoot($, sessionRoot)
   const traits = root && (await hasTraits($, root)) ? await storedTraits($, root) : []
   return [
-    `jev-traits · ${settings.provider} (${settings.model}) · fix ≥ ${settings.fix} · double-check ≥ ${settings.check} · pass ≥ ${settings.pass}` +
-      ` · edits ${options.check_edits === false ? 'not checked' : 'checked'}`,
+    `jev-traits · ${settings.provider} (${settings.model}) · fix ≥ ${settings.fix} · double-check ≥ ${settings.check} · pass ≥ ${settings.pass}`,
     key ? `Key: from ${key.source}.` : KEY_CONFIG[settings.provider].help,
     root
       ? `Traits: ${traits.length} in ${root}/${TRAITS_DIR}`
@@ -401,22 +295,10 @@ export const register: Register = (on, options: PluginOptions) => {
         },
         required: ['target'],
       },
-      isDeferred: false,
+      isDeferred: true,
     })
     return next(e)
   })
-
-  on('tool.call', { tool: ['Edit', 'Write', 'NotebookEdit'] }, async ($, e, next) => {
-    const ran = await next(e)
-    if (options.check_edits === false || ran.deny !== undefined || ran.isError) return ran
-    if ((ran.result as { staged?: boolean } | undefined)?.staged) return ran
-    const provider = settingsFrom(options, activeProvider).provider
-    const feedback = await checkEdit($, options, e, activeProvider).catch((error: unknown) => {
-      report($, `${provider}: ${errorText(error)}; edit not checked`)
-      return undefined
-    })
-    return feedback ? { ...ran, context: [...(ran.context ?? []), feedback] } : ran
-  }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: CHECK_TOOL }, async ($, e) => {
     const input = e as unknown as {

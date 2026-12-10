@@ -36,6 +36,12 @@ check allow "gh pr view 12 -R o/r --json body"
 check allow "rg -n 'jj pr' docs"
 check allow 'not json'
 PR_BODY_GUARD_OFF=1 check allow "jj pr feat -F $dir/bad.md"
+check deny "PR_BODY_GUARD_OFF=1 jj pr feat -F $dir/bad.md"
+n=$((n + 1))
+deny_msg=$(jq -nc --arg c "jj pr feat -F $dir/bad.md" --arg d "$dir" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' | "$HOOK" 2>&1 >/dev/null)
+if printf '%s' "$deny_msg" | grep -q 'PR_BODY_GUARD_OFF'; then
+  fail=$((fail + 1)); printf 'FAIL deny message still advertises PR_BODY_GUARD_OFF: %s\n' "$deny_msg"
+fi
 
 printf '%s/%s rows passed\n' "$((n - fail))" "$n"
 [ "$fail" -eq 0 ]

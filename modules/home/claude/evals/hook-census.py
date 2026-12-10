@@ -30,20 +30,32 @@ DENIAL = re.compile(
     r"^(?:PreToolUse|PostToolUse):?[\w|]* hook error: \[([^\]]+)\]: ?(.*)", re.DOTALL
 )
 RULES = [
-    ("shell.inline_write", r"Inline scripts that call open"),
+    ("shell.inline_write", r"Inline scripts that call open|inline script that calls open"),
     ("shell.sed_inplace", r"in-place sed"),
+    ("shell.perl_inplace", r"in-place (?:perl|ruby|awk)"),
     ("shell.echo_write", r"echo/printf into a file"),
     ("shell.heredoc_write", r"heredoc redirected into a file"),
-    ("shell.python", r"Python runs through uv"),
+    ("shell.python", r"Python runs through uv|python3? -> uv run|use uv run"),
+    ("shell.cat_long", r"cat/bat on >\d+ lines|shell-guard:.*has \d+ lines"),
     ("shell.cat", r"cat is denied"),
-    ("shell.sed", r"sed is denied"),
-    ("shell.find", r"find is denied"),
+    ("shell.sed", r"sed is denied|sed on a file|sed ->"),
+    ("shell.sd", r"\bsd\b.*denied|sd is not installed|sd ->"),
+    ("shell.find", r"find is denied|find -> fd"),
+    ("shell.cd", r"\bcd\b.*denied|instead of cd|cd -> z"),
+    ("shell.cp", r"\bcp\b.*denied|cp -> fcp"),
+    ("shell.curl", r"curl.*denied|fetch HTTP with 'ax URL'|use 'ax URL'|curl -> ax"),
+    ("shell.tsc", r"tsc|eslint|prettier|oxlint"),
+    ("shell.jj_git", r"\.jj|jj pr|is a jj workspace|jj git init|jj workspace add|git .* in a \.jj"),
+    ("shell.pipestatus", r"PIPESTATUS|pipestatus"),
     ("shell.perl", r"perl one-liners"),
-    ("search.codedb_word", r"'codedb word'"),
+    ("pr_body.missing", r"pr-body-guard|gh pr create|PR body"),
+    ("search.codedb_word", r"'codedb word'|codedb word"),
     ("search.umbrella", r"umbrella"),
     ("search.long_file", r"has \d+ lines"),
     ("search.alternation", r"4\+ alternatives"),
     ("search.grep", r"plain grep"),
+    ("browser.file_url", r"browser-file-guard|file://"),
+    ("vesalius.language", r"vesalius-language-guard|TS/Swift"),
     ("read.long_file", r"^read-guard"),
     ("doclock.markdown", r"is Markdown"),
     ("doclock.comments", r"comments"),
@@ -82,20 +94,31 @@ def ts(row) -> datetime | None:
 
 
 def hook_of(command: str) -> str:
+    tokens = command.strip().split()
+    if not tokens:
+        return "?"
     m = re.search(r"([\w.-]+)\.sh\b", command)
-    return m.group(1) if m else command.split()[0] if command.split() else "?"
+    if m:
+        return m.group(1)
+    first = tokens[0].strip("\"'")
+    return Path(first).name or "?"
 
 
 def rule_of(hook: str, message: str) -> str:
-    family = {
-        "shell-guard": "shell.",
-        "search-guard": "search.",
-        "read-guard": "read.",
-        "doc-lock": "doclock.",
+    families = {
+        "pre-bash": ("pr_body.", "search.", "shell."),
+        "shell-guard": ("shell.",),
+        "search-guard": ("search.",),
+        "pr-body-guard": ("pr_body.",),
+        "browser-file-guard": ("browser.",),
+        "vesalius-language-guard": ("vesalius.",),
+        "read-guard": ("read.",),
+        "doc-lock": ("doclock.",),
     }.get(hook)
-    for rule, pattern in RULES:
-        if family and rule.startswith(family) and re.search(pattern, message):
-            return rule
+    if families:
+        for rule, pattern in RULES:
+            if any(rule.startswith(f) for f in families) and re.search(pattern, message):
+                return rule
     return f"{hook}.other"
 
 

@@ -12,8 +12,8 @@ in
 {
   options.martin.development.signpost = lib.mkOption {
     type = lib.types.bool;
-    default = true;
-    example = false;
+    default = false;
+    example = true;
     description = ''
       Ask Gemini Decision 1 which skills and which code search (FFF, CodeDB,
       Vesalius) fit each Claude Code prompt, and add the answer as context.

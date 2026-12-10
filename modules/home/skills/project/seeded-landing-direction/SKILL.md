@@ -5,7 +5,7 @@ description: Derive a landing-page creative direction from a random alphanumeric
 
 # Seeded landing direction
 
-One seed becomes one **register** (the page's whole treatment), one **brief** (numbers, tokens, named devices), one built page, and a **clean pass** (two captures in a row with zero review failures). The fingerprint script decides the register; the decision table turns every feature into one choice; the law limits every colour, type and motion choice to a listed value. Follow the steps in order. Each step ends on a "Done when" line; move on only when it holds.
+One seed becomes one **register** (the page's whole treatment), one **brief** (numbers, tokens, named devices), one built page, and a **clean pass** (a verified capture with zero review failures after the last fix). The fingerprint script decides the register; the decision table turns every feature into one choice; the law limits every colour, type and motion choice to a listed value. Follow the steps in order. Each step ends on a "Done when" line; move on only when it holds.
 
 Read [references/adapters.md](references/adapters.md) first and pick the adapter for the stack you are in. It names the token file, the content module, the page file, the dev URL and the stack pitfalls.
 
@@ -22,7 +22,7 @@ Done when: `seed.txt` holds 96 characters. For N variants, make N seeds in N fil
 ## 2. Fingerprint
 
 ```bash
-python3 scripts/fingerprint.py seed.txt > fingerprint.json
+uv run scripts/fingerprint.py seed.txt > fingerprint.json
 ```
 
 Read the whole JSON. The `decisions` block names the register, hero split, motion budget, dark bands, motif device, mirroring, numbering, opening and ending. The `findings` block lists the five strongest facts with their numbers.
@@ -49,10 +49,10 @@ URL=<dev url> NAME=<key> OUT=./captures node scripts/capture.mjs
 
 Open every image the script writes. Walk [references/review.md](references/review.md) top to bottom, ticking each line. For every unticked line apply its fix recipe, then capture again.
 
-Done when: two consecutive captures tick every line (a clean pass ×2).
+Done when: the latest capture after the final fix ticks every line (a clean pass).
 
 ## 6. Report
 
-Write eight lines: seed; the five findings with the decision each produced; the register; what the review changed; the capture paths; open risks. For N variants also run `python3 scripts/compare.py captures/variants.json > compare.html` and hand over the file.
+Write eight lines: seed; the five findings with the decision each produced; the register; what the review changed; the capture paths; open risks. For N variants also run `uv run scripts/compare.py captures/variants.json > compare.html` and hand over the file.
 
 Done when: the report exists and every claim in it points to a file that exists.

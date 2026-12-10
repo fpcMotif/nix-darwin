@@ -23,21 +23,22 @@ expect_empty() {
 }
 
 out=$(run resume --arg t "$NEW" '{source:"clear",cwd:"/p",transcript_path:$t}')
-expect_empty "clear with nothing saved" "$out"
+expect_empty "clear gets no handoff" "$out"
 
 run save --arg t "$OLD" '{reason:"clear",cwd:"/p",transcript_path:$t}'
 out=$(run resume --arg t "$NEW" '{source:"clear",cwd:"/p",transcript_path:$t}')
-expect "clear names the old transcript" "$out" "$OLD"
-expect "clear emits SessionStart context" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.hookEventName)" "SessionStart"
+expect_empty "clear stays silent after save" "$out"
 
-out=$(run resume --arg t "$NEW" '{source:"clear",cwd:"/other",transcript_path:$t}')
-expect_empty "another folder gets no handoff" "$out"
+out=$(run resume --arg t "$NEW" '{source:"startup",cwd:"/p",transcript_path:$t}')
+expect_empty "startup gets no handoff" "$out"
 
 out=$(run resume --arg t "$NEW" '{source:"compact",cwd:"/p",transcript_path:$t}')
 expect "compact names its own transcript" "$out" "$NEW"
+expect "compact emits SessionStart context" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.hookEventName)" "SessionStart"
+expect "compact omits jq recipe" "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("jq -r")')" "false"
 
-rm "$OLD"
-out=$(run resume --arg t "$NEW" '{source:"clear",cwd:"/p",transcript_path:$t}')
+rm "$NEW"
+out=$(run resume --arg t "$NEW" '{source:"compact",cwd:"/p",transcript_path:$t}')
 expect_empty "a deleted transcript gets no handoff" "$out"
 
 printf '%s/%s checks passed\n' "$((n - fail))" "$n"
