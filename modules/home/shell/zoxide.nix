@@ -15,6 +15,11 @@
       if [ $# -eq 0 ]; then cd ~; return; fi
       if [ "$1" = - ]; then cd -; return; fi
       if [ $# -eq 1 ] && [ -d "$1" ]; then cd -- "$1"; return; fi
+      if [ $# -eq 1 ]; then
+        case "$1" in
+          */* | "~"*) echo "z: no such directory: $1" >&2; return 1 ;;
+        esac
+      fi
       local d; d=$(zoxide query --exclude "$PWD" -- "$@") && cd -- "$d"
     }
   '';

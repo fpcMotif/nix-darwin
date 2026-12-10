@@ -46,8 +46,8 @@ PANE 可用完整 UUID 或前 4+ 位短名。spawn 默认在你自己的 pane �
 
 `spawn --model` 会拼进各家启动旗标(四家 CLI 都认 `--model`);不给就用各家默认。
 
-- 用户口语先翻译成真实模型名:「开个 claude 子模型用 opus4.8」→
-  `--agent claude --model claude-opus-4-8`。claude 认别名(`opus`/`sonnet`/`fable`)
+- 用户口语先翻译成真实模型名:「开个 claude 子模型用 opus5.5」→
+  `--agent claude --model claude-opus-5-5`。claude 认别名(`opus`/`sonnet`/`fable`)
   也认全名;codex/grok 直接给各家的模型 ID。
 - opencode 必须 `provider/model` 格式(`opencode models` 可列出),CLI 会挡格式错的。
 - 模型名只放行 `A-Za-z0-9._/:-`(要穿 shell 拼接层),带空格/引号会被 CLI 拒掉。

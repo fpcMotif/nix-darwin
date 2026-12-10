@@ -11,7 +11,7 @@ IFS=$'\x1f' read -r cwd used_pct cost_raw < <(
   printf '%s' "$input" | jq -r '[
     (.workspace.current_dir // .cwd // ""),
     (.context_window.used_percentage // ""),
-    (((.context_window.total_input_tokens // 0) * 3 + (.context_window.total_output_tokens // 0) * 15) / 1000000)
+    (.cost.total_cost_usd // 0)
   ] | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")'
 )
 
