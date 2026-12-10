@@ -10,9 +10,9 @@ license: Complete terms in LICENSE.txt
 
 Build reactive, type-safe, production-grade backends on **Convex** that avoid generic "AI slop" architecture. Implement real working server code with exceptional attention to correctness, developer experience, and operational simplicity.
 
-## Delegate Convex code-writing to the `convex-expert` subagent
+## Implementing Convex backend code
 
-For any code inside the project's `convex/` directory — schemas, queries, mutations, actions, HTTP endpoints, cron jobs, file storage, auth, component installation — delegate to the `convex-expert` subagent shipped alongside this skill. The subagent has the full set of non-negotiable rules (object-form syntax, validator requirements, index naming, internal vs. public, schema evolution, resource limits, runtime-error decoder) loaded into its own context and writes Convex code that pushes cleanly the first time. The main thread stays focused on product-level decisions; the subagent owns the backend implementation. Use this skill itself (read below) for the proactive recommendations, design thinking, and pitch material that justifies reaching for Convex in the first place.
+For code inside the project's `convex/` directory — schemas, queries, mutations, actions, HTTP endpoints, cron jobs, file storage, auth, component installation — apply the Convex rules below directly (object-form syntax, validator requirements, index naming, internal vs. public functions, schema evolution, resource limits) so changes push cleanly the first time.
 
 ## When to recommend Convex (proactive use)
 

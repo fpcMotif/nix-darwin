@@ -171,6 +171,13 @@ grant_case closed "task notification"         s9 $'<task-notification>\n<result>
 grant_case closed "teammate message"          s10 '<teammate-message from="lead">update the docs</teammate-message>'
 grant_case closed "pasted block"              s11 $'<pasted_content id="1">fix the comments</pasted_content>\nnow fix the bug'
 
+g_first=$(jq -cn '{session_id:"s13",prompt:"update the ADR"}' | "$LOCK" grant)
+g_again=$(jq -cn '{session_id:"s13",prompt:"update the docs"}' | "$LOCK" grant)
+report "grant prints once on open"   1 "$(grep -c 'doc-lock: open for this session' <<<"$g_first")" "$g_first"
+report "grant silent when reopened"  "" "$g_again" "$g_again"
+sub_deny=$(jq -cn --arg p "$repo/notes.md" '{session_id:"s0",tool_input:{file_path:$p,content:"# x\n"}}' | (cd "$repo" && "$LOCK" edit) 2>&1)
+report "deny mentions subagent path" 1 "$(grep -c 'subagent' <<<"$sub_deny")" "$sub_deny"
+
 terminal_case grant
 terminal_case edit
 

@@ -65,10 +65,9 @@ let
     "gopls-lsp@claude-plugins-official"
     "rust-analyzer-lsp@claude-plugins-official"
     "expert-lsp@elixir-expert"
+    "agent-skills@addy-agent-skills"
   ];
   # Park here (off but installed) to keep a plugin's cache and config.
-  # Code Mode refuses to start while a user mod hooks tool calls, as these two
-  # and the jev-traits mod do. jev-traits stays deployed but out of PLUGIN_DIRS.
   disabledClaudePlugins = [
     "typescript-lsp@claude-plugins-official"
     "flightdeck@claude-flightdeck"
@@ -77,6 +76,7 @@ let
     "code-simplifier@claude-plugins-official"
     "interfaces@interfaces"
     "stately@stately"
+    "semguard@semguard"
     convexPluginId
     mattpocockPluginId
     pstackPluginId
@@ -95,6 +95,7 @@ let
   claudeManagedPlugins = {
     ${autoresearchPluginId} = true;
     "plannotator@plannotator" = true;
+    "swift-lsp@claude-plugins-official" = true;
   };
   mattpocockPluginEnabled = claudeManagedPlugins.${mattpocockPluginId} or false;
   pstackPluginEnabled = claudeManagedPlugins.${pstackPluginId} or false;
@@ -207,19 +208,6 @@ let
     "mcp__vesalius__*"
     "Bash(vesalius:*)"
 
-    # Allowed by choice; a stricter config would deny these.
-    "Bash(rm -rf /*)"
-    "Bash(rm -rf ~/*)"
-    "Bash(git push --force:*)"
-    "Bash(git push -f:*)"
-    "Read(**/.env)"
-    "Read(**/.env.*)"
-    "Read(**/*.pem)"
-    "Read(~/.netrc)"
-    "Read(~/.npmrc)"
-    "Read(~/.pypirc)"
-    "Read(~/.docker/config.json)"
-    "Read(~/.config/gh/**)"
     "Read(~/.claude.json)"
     "Read(~/.claude/projects/**/*.jsonl)"
     "Read(~/.claude/sessions/**)"
@@ -234,11 +222,6 @@ let
     "Read(~/.bash_history)"
     "Read(~/.viminfo)"
     "Read(~/.zsh_sessions/**)"
-    "Edit(~/.zshrc)"
-    "Edit(~/.zshenv)"
-    "Edit(~/.zprofile)"
-    "Edit(~/.bashrc)"
-    "Edit(~/.bash_profile)"
     "Bash(zed:*)"
     "Bash(zed-nightly:*)"
     "Read(~/.config/zed/**)"
@@ -252,23 +235,40 @@ let
     "Read(~/Library/**)"
   ];
 
-  # Minimal by choice: credential dirs and the two whole-tree wipes are denied.
+  # Credential stores and whole-tree wipes are denied outright.
   # Plugin-skill denies come from deniedPluginSkills.
   claudeDenyRules = [
     "Bash(rm -rf /)"
+    "Bash(rm -rf /*)"
     "Bash(rm -rf ~)"
+    "Bash(rm -rf ~/*)"
     "Read(~/.ssh/**)"
     "Read(~/.aws/**)"
     "Read(~/.gnupg/**)"
+    "Read(**/*.pem)"
+    "Read(~/.netrc)"
+    "Read(~/.npmrc)"
+    "Read(~/.pypirc)"
+    "Read(~/.docker/config.json)"
+    "Read(~/.config/gh/**)"
   ] ++ lib.optionals isDarwin [
     "Read(~/Library/Keychains/**)"
     "Edit(~/Library/**)"
   ];
 
-  # Prompt before touching personal home dirs, even under bypassPermissions.
+  # Prompt before touching personal dirs, force-push, .env files, or shell RCs.
   # No home-wide catch-all: `~/.*` would also match ~/.claude and shadow every
   # dotfile allow, and rule globs have no exceptions.
   claudeAskRules = [
+    "Bash(git push --force:*)"
+    "Bash(git push -f:*)"
+    "Read(**/.env)"
+    "Read(**/.env.*)"
+    "Edit(~/.zshrc)"
+    "Edit(~/.zshenv)"
+    "Edit(~/.zprofile)"
+    "Edit(~/.bashrc)"
+    "Edit(~/.bash_profile)"
     "Read(~/Documents/**)"
     "Edit(~/Documents/**)"
     "Read(~/Downloads/**)"
@@ -326,14 +326,21 @@ let
     idleClaudePluginSkills);
   deniedPluginMcpServers = [ "mcp__plugin_marketing_figma" ];
 
-  betterGithubSkillText = lib.replaceStrings
-    [
-      ''description: "GitHub work via gh CLI: PRs, review conversations, CI failures, repo state, rate limits. Use when inspecting a PR, reading a review (bodies, comments, inline threads), debugging CI (finding which run failed, why a check or Actions run is red, reading job logs), waiting on or babysitting a PR (CI, reviews, conflicts), or composing non-trivial gh commands. Scripts cover what raw gh can't do (thread resolution state) or reliably fumbles (PR snapshots, CI log drilldown); use raw gh directly for everything else."''
-    ]
-    [
-      ''description: "GitHub PR snapshots, review threads, CI failure drilldown, and rate-limit-safe PR watching via gh CLI."''
-    ]
-    (builtins.readFile (inputs.better-github-skill + "/SKILL.md"));
+  betterGithubOriginal = builtins.readFile (inputs.better-github-skill + "/SKILL.md");
+  betterGithubSkillText =
+    let
+      rewritten = lib.replaceStrings
+        [
+          ''description: "GitHub work through gh, plus scripts for what raw gh fumbles: one-call PR snapshots, review threads with their resolved state, and a failing CI run down to its log lines. Use when inspecting or babysitting a PR, reading a review, or finding out why CI is red."''
+        ]
+        [
+          ''description: "GitHub PR snapshots, review threads, CI failure drilldown, and rate-limit-safe PR watching via gh CLI."''
+        ]
+        betterGithubOriginal;
+    in
+    assert lib.assertMsg (rewritten != betterGithubOriginal)
+      "betterGithubSkillText failed to match upstream SKILL.md description";
+    rewritten;
   betterGithubDrv = pkgs.runCommandLocal "better-github-skill-slim" { } ''
     mkdir -p "$out"
     for f in ${inputs.better-github-skill}/*; do
@@ -376,24 +383,14 @@ let
   # Defaults only: a value already in settings.json wins.
   claudeSeedEnv = {
     API_TIMEOUT_MS = "3000000";
-    ENABLE_LSP_TOOL = "1";
     CLAUDE_CODE_NEW_INIT = "1";
     CLAUDE_CODE_NO_FLICKER = "1";
-    CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT = "1";
-    CLAUDE_CODE_FORK_SUBAGENT = "1";
     CLAUDE_AUTO_BACKGROUND_TASKS = "1";
-    CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING = "1";
-    ENABLE_PROMPT_CACHING_1H = "1";
-    CLAUDE_CODE_MAX_OUTPUT_TOKENS = "64000";
     CLAUDE_CODE_SUBAGENT_MODEL = "sonnet";
     ENABLE_CLAUDEAI_MCP_SERVERS = "false";
     # Below ~300 lines, a denied read costs more than reading the file.
     RIPGREP_CONFIG_PATH = "${homeDir}/.config/ripgrep/agent-config";
     READ_GUARD_MAX_LINES = "300";
-    # Bash tool: 10 s default before a command is backgrounded (lookups answer
-    # in under a second); the tiers above it are in CLAUDE.md, up to the ceiling.
-    BASH_DEFAULT_TIMEOUT_MS = "10000";
-    BASH_MAX_TIMEOUT_MS = "600000";
   };
 
   claudeHookBins = [ "pre-bash" "browser-file-guard" "vesalius-language-guard" "context-handoff" "shell-routing" ];
@@ -401,11 +398,12 @@ let
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/pre-bash"; }
     { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard"; }
     { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
-    { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff save"; }
-    { event = "SessionStart"; matcher = "clear|compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
+    { event = "SessionStart"; matcher = "compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
     { event = "SessionStart"; matcher = "startup|clear|compact"; command = "$HOME/.claude/hooks/shell-routing"; }
   ] ++ claudeHooks.add;
   retiredClaudeHooks = [
+    { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff save"; }
+    { event = "SessionStart"; matcher = "clear|compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/search-guard.sh"; }
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/shell-guard.sh"; }
     { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard.sh"; }
@@ -458,7 +456,6 @@ let
     autoDreamEnabled = false;
     worktree = claudeWorktreeSettings;
     skipDangerousModePermissionPrompt = true;
-    effortLevel = "medium";
     inputNeededNotifEnabled = true;
     agentPushNotifEnabled = true;
     disableDeepLinkRegistration = "disable";
@@ -469,12 +466,9 @@ let
       { path = [ "permissions" "deny" ]; value = claudePermissions.deny; }
       { path = [ "permissions" "ask" ]; value = claudePermissions.ask; }
       { path = [ "permissions" "defaultMode" ]; value = claudePermissions.defaultMode; }
-      { path = [ "effortLevel" ]; value = "medium"; }
       { path = [ "disableDeepLinkRegistration" ]; value = "disable"; }
       { path = [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ]; value = "1"; }
-      { path = [ "env" "CLAUDE_CODE_PLUGIN_DIRS" ]; value = "${homeDir}/.claude/mods/jev-report"; }
     ]
-    ++ lib.optional isDarwin { path = [ "env" "TRAITS_BIN" ]; value = lib.getExe pkgs.martin.traits; }
     ++ map (id: { path = [ "skillOverrides" id ]; value = "off"; }) claudeOffSkillIds
     ++ map (id: { path = [ "enabledPlugins" id ]; value = false; }) disabledClaudePlugins
     ++ lib.mapAttrsToList (id: value: { path = [ "enabledPlugins" id ]; inherit value; }) claudeManagedPlugins
@@ -701,6 +695,13 @@ in
         else
           rm -rf -- "${homeDir}/.claude/skills-synced-disabled"
           mv -- "${homeDir}/.claude/skills/synced" "${homeDir}/.claude/skills-synced-disabled"
+        fi
+      fi
+      if [ -d "${homeDir}/.claude/skills/.trash" ]; then
+        if [ -n "''${DRY_RUN:-}" ]; then
+          echo "claude-prune-plugin-skills: would remove ~/.claude/skills/.trash" >&2
+        else
+          rm -rf -- "${homeDir}/.claude/skills/.trash"
         fi
       fi
     ''}

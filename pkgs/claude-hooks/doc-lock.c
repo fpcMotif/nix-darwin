@@ -3,10 +3,10 @@
 #include <time.h>
 
 static const char *const unlock_hint =
-    "If the user wants it, ask them to request docs work (for example \"update the ADR\" or \"fix the comments\"); that opens the lock for the session.";
+    "If the user wants it, ask them to request docs work (for example \"update the ADR\" or \"fix the comments\"); that opens the lock for the session. If you are a subagent or running unattended without user chat, put the proposed Markdown or comment text in your reply instead of waiting for approval.";
 
 static const char *const keep_hint =
-    "Keep existing comments as written and carry intent in names, types, and tests. Deleting a comment together with its code is fine. Put what a Markdown doc should say in your reply. If the user wants it, ask them to request docs work (for example \"update the ADR\" or \"fix the comments\"); that opens the lock for the session.";
+    "Keep existing comments as written and carry intent in names, types, and tests. Deleting a comment together with its code is fine. Put what a Markdown doc should say in your reply. If the user wants it, ask them to request docs work (for example \"update the ADR\" or \"fix the comments\"); that opens the lock for the session. If you are a subagent or running unattended without user chat, return the proposed text in your reply rather than stalling for approval.";
 
 static const uint32_t word_ranges[][2] = {
   {0x000aau, 0x000aau}, {0x000b5u, 0x000b5u}, {0x000bau, 0x000bau}, {0x000c0u, 0x000d6u},
@@ -3018,6 +3018,7 @@ static void cmd_grant(void) {
   int64_t now_ms = (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
   prune_old(g_grants, now_ms);
   drop_empty_dirs(g_grants);
+  bool already_open = is_open(session);
   Buf path;
   buf_init(&path);
   buf_printf(&path, "%s/%s", g_grants, session);
@@ -3025,7 +3026,9 @@ static void cmd_grant(void) {
   int fd = open(path.data, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (fd >= 0) close(fd);
   buf_free(&path);
-  printf("doc-lock: open for this session, so comment and Markdown changes are allowed.\n");
+  if (!already_open) {
+    printf("doc-lock: open for this session, so comment and Markdown changes are allowed.\n");
+  }
 }
 
 static char *swap_edit(const char *before, const JVal *edit) {

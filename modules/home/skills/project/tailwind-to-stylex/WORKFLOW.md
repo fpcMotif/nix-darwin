@@ -13,6 +13,7 @@ Workflow({ script: '<contents of workflows/intake.js>', args: {
   groundTruth: './.parity/ground-truth.css',          // optional, if already produced
   baseRef: 'main'                                     // optional: pre-migration ref if tree is mid-migration
 }})
+```
 
 Six parallel readers (stack, Tailwind + dark mode, components + helpers, cascade overrides, gate commands + test idioms, pages + states), then one writer fills `SPEC-TEMPLATE.md`. Read the spec, resolve its `TBD` items, and fix the file groups by hand before converting.
 
@@ -27,6 +28,7 @@ Workflow({ script: '<contents of workflows/convert.js>', args: {
     { key: 'B', files: ['<views…>'], tests: ['<their tests>'], notes: '…' }
   ]
 }})
+```
 
 Agents edit in place (groups own disjoint files), look every utility up in the ground truth, write effective declarations, run the gate commands on their files, update the tests they own, and return `{ group, files, dropped: [{ file, utility, reason }], notes, uncertainties, gate }`. Infrastructure (tokens, markers, global stylesheet, shared leaf components) must already be migrated; agents never run the build or the whole suite. Omit a command the project lacks; the agent reports `n/a`.
 
@@ -39,5 +41,6 @@ Workflow({ script: '<contents of workflows/review.js>', args: {
   commands: { format: '…', lint: '…', typecheck: '…' },
   harnessDiffs: './.parity/snap-candidate/diffs.json'  // optional
 }})
+```
 
 Per file: value-exactness and cascade/precedence reviewers (merge conflicts, global overrides, order-dependent pairs, hover/dark nesting per Tailwind major and dark strategy, attribute keys per component library, structural attributes, dropped-rule reachability, DOM identity, SSR render-time branching), findings deduplicated by `(line, property, element)`, each refuted by two independent skeptics (real only if both agree), one fixer per file. Run it after the first green parity round; it covers states the harness cannot render.

@@ -59,4 +59,4 @@ Before publishing, verify every artifact meets this floor:
 - **Touch targets & ARIA**: Minimum `44x44px` hit target on mobile (`>= 24px` on desktop), `aria-hidden="true"` on purely decorative SVG elements, `aria-label` on icon-only buttons, and `aria-live="polite"` on dynamic state readouts.
 - **Numbers & contrast**: Use `font-variant-numeric: tabular-nums` on changing numbers; enforce WCAG contrast (`>= 4.5:1` for body text, `>= 3:1` for large text and active UI graphics) in both light and dark modes.
 - **Reduced motion**: Wrap transitions and animations in `@media (prefers-reduced-motion: reduce)` fallbacks (instant state swaps or subtle opacity fades).
-- **Final self-check**: Re-read the generated HTML for zero external URLs, zero clipped SVG `<text>` (`viewBox` padding and safe label widths), zero mobile overflow at `360px`, and remove at least one unnecessary decorative flourish.
+- **Final self-check**: Confirm zero external URLs, zero clipped SVG `<text>` (`viewBox` padding and safe label widths), zero mobile overflow at `360px`, and zero unnecessary decorative flourishes.

@@ -1,7 +1,7 @@
 {
   "name": "jev-traits",
   "version": "0.1.0",
-  "description": "Checks each edit against the repository's traits (.agents/traits) with the traits CLI and TypeSafe Jev, and tells Claude what to fix",
+  "description": "Checks staged or changed code on demand against repository traits (.agents/traits) with TypeSafe Jev or Gemini Decision Model",
   "author": { "name": "f" },
   "userConfig": {
     "typesafe_api_key": {
@@ -15,12 +15,6 @@
       "title": "Jev model",
       "description": "The System One model that judges each trait.",
       "default": "jev-latest"
-    },
-    "check_edits": {
-      "type": "boolean",
-      "title": "Check every edit",
-      "description": "Check each Edit, Write and NotebookEdit as it happens.",
-      "default": true
     },
     "fix_threshold": {
       "type": "number",

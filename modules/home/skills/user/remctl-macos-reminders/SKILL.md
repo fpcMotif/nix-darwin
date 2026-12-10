@@ -18,7 +18,7 @@ Aliases installed: `remctl`, `rctl`, `reminders`.
 - **CLI & Helpers**: `~/.local/bin/remctl`, `~/.local/bin/remctl-bridge`, `~/.local/bin/remctl-permissions`, `~/.local/bin/remctl-private`, and Python helper modules.
 - **Python Version**: Requires Python 3.10+. Python 3.11 is symlinked in `~/.local/bin/python3`.
 - **Config Directory**: `~/.config/remctl`
-- **Shell Completions**: `~/.zsh/completions/_remctl`, `_rctl`, `_reminders` with `fpath` configured via `~/.config/zsh/function.zsh` and `~/nix-config/modules/home/zsh.nix`.
+- **Shell Completions**: `~/.zsh/completions/_remctl`, `_rctl`, `_reminders` with `fpath` configured via `~/.config/zsh/function.zsh` and `~/nix-config/modules/home/shell/zsh.nix`.
 
 ## Diagnostic Verification
 

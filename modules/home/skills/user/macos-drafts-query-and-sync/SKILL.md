@@ -12,7 +12,7 @@ Agile Tortoise Drafts on macOS stores notes and bookmarks in CoreData SQLite. La
 Never let any single draft or merge output exceed **300 KB (or ~5,000 lines)**. If consolidating historical data:
 - **Partition by period**: Split notes by quarter or month so each draft stays strictly under 300 KB.
 - **Store master archives on disk**: Save comprehensive catalogs as standalone Markdown files under `~/Desktop/Drafts_Oversized_Catalogs/` on disk. Write back only concise digests with file or artifact pointers to Drafts.
-- **Deduplicate and clean orphans**: Purge redundant single-URL capture duplicates and unprocessed orphaned changes before large merges to prevent CloudKit sync queue wedging.
+- **Deduplicate cleanly**: Deduplicate redundant single-URL capture duplicates via JXA before large merges. Never delete rows from `Changes.sqlite` (`ZPROCESSED = 0` is the active CloudKit sync backlog; deleting rows corrupts the sync token state).
 
 ## SQLite Database Path & Read-Only Connection
 - **Path**: `~/Library/Group Containers/GTFQ98J4YG.com.agiletortoise.Drafts/DraftStore.sqlite`

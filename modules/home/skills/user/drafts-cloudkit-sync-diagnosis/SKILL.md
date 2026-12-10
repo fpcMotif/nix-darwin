@@ -15,7 +15,7 @@ Drafts on macOS synchronizes via Apple CloudKit using private zone `drafts`. Clo
 Never let any single draft or merge output exceed **300 KB (or ~5,000 lines)**. If consolidating historical data into Drafts:
 - **Partition by period**: Split notes by quarter or month so each note stays strictly under 300 KB.
 - **Store master archives on disk**: Save large multi-megabyte catalogs as standalone Markdown files under `~/Desktop/Drafts_Oversized_Catalogs/` on disk. Write back only concise digests with file or artifact pointers to Drafts.
-- **Deduplicate and clean orphans**: Purge redundant single-URL duplicates and unprocessed orphaned change records before large merges to prevent sync queue wedging.
+- **Deduplicate cleanly**: Deduplicate redundant single-URL duplicates via JXA before large merges. Never delete rows from `Changes.sqlite` (`ZPROCESSED = 0` is the active CloudKit sync backlog; deleting rows corrupts the sync token state).
 
 ## Diagnostic Workflow
 

@@ -54,6 +54,8 @@ let
     , extras ? { }
     , planning ? false
     , contract ? true
+    , reportingSection ? shared.reporting
+    , writingSection ? shared.writing
     }:
     let
       extraGuides = lib.mapAttrsToList
@@ -67,10 +69,10 @@ let
             shared.search
             shared.contract
           ] ++ [
-            shared.reporting
+            reportingSection
           ] ++ lib.optional planning shared.planning
           ++ lib.optional contract shared.quality ++ [
-            shared.writing
+            writingSection
           ] ++ startupSections);
           tooling = mkGuide "${name}-tooling.md" toolingTarget toolingAdapter
             ([ shared.tooling shared.machine ] ++ toolingSections);
@@ -124,6 +126,8 @@ let
       toolingAdapter = ../claude/tooling.md;
       documentsTarget = ".claude/guidance/documents.md";
       contract = false;
+      reportingSection = ../claude/reporting.md;
+      writingSection = ../claude/writing.md;
       extras = {
         ".claude/routing.md" = ../claude/routing.md;
       };
