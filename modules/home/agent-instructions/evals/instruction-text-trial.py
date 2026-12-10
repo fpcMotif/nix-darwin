@@ -30,10 +30,9 @@ HOOKS_SOURCE = ROOT / "pkgs/claude-hooks/claude-hooks.c"
 STARTUP_SECTIONS = (ROOT / "modules/home/recall/guide.md", ROOT / "modules/home/doc-lock/guide.md")
 GUIDES = """## Guides
 
-- **Develop**: Before choosing a shell command, adding an environment variable, using version control, or setting up Git hooks, read `~/{dir}/development.md`.
-- **Languages**: Before writing or running TypeScript, Python, Go, Rust, or Zig, read that language's file: `~/{dir}/languages/typescript.md`, `python.md`, `go.md`, `rust.md`, or `zig.md`.
-- **Documents**: Before writing an issue, specification, PRD, analysis, ADR, or GLOSSARY.md, read `~/{dir}/documents.md`.
-- **Workspaces**: Before creating a Git worktree or JJ workspace, or landing a subagent's checkout, read Parallel checkouts in `~/{dir}/development.md`."""
+- **Develop**: Read `~/{dir}/development.md` for shell, env, VCS, hooks, worktrees, JJ workspaces.
+- **Languages**: Read `~/{dir}/languages/typescript.md`, python.md, go.md, rust.md, zig.md (TypeScript, Python, Go, Rust, Zig).
+- **Documents**: Read `~/{dir}/documents.md` for issues, specs, PRDs, ADRs, `GLOSSARY.md`."""
 ON_DEMAND = (
     SHARED / "development.md",
     SHARED / "machine.md",
@@ -48,18 +47,46 @@ FRAME = (
     "Tools are switched off for this one probe, so answer in text exactly as asked.\n\n"
 )
 COMMAND_ONLY = " Reply with only the command or tool call, no explanation."
+_C_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
 
 
 def read(path: Path) -> str:
     return path.read_text().removesuffix("\n")
 
 
+def _decode_c_literals(expr: str) -> str:
+    raw = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', expr))
+    return re.sub(r'\\([nrt\\"\'])', lambda m: _C_ESCAPES[m.group(1)], raw)
+
+
 def session_hook_text() -> str:
     source = HOOKS_SOURCE.read_text()
-    body = source[source.index("static int run_shell_routing") :]
-    body = body[: body.index('buf_put(&out')]
-    literals = re.findall(r'"((?:[^"\\]|\\.)*)"', body)
-    return literals[-1] + "".join(literals[:-1])
+    start = source.index("static int run_shell_routing")
+    end = source.index("\n}", start)
+    body = source[start:end]
+    if "buf_put(&msg," in body and "buf_put(&out" in body:
+        before_out = body[: body.index("buf_put(&out")]
+        msg_idx = before_out.index("buf_put(&msg,")
+        return _decode_c_literals(before_out[msg_idx:]) + _decode_c_literals(before_out[:msg_idx])
+    m = re.search(r'jwrite_str\(&out,\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)', body)
+    if m:
+        return _decode_c_literals(m.group(1))
+    if "buf_put(&out" in body:
+        decoded = _decode_c_literals(body[: body.index("buf_put(&out")])
+        if decoded:
+            return decoded
+    decoded_all = _decode_c_literals(body)
+    try:
+        payload = json.loads(decoded_all)
+        ctx = payload.get("hookSpecificOutput", {}).get("additionalContext")
+        if isinstance(ctx, str):
+            return ctx
+    except json.JSONDecodeError:
+        pass
+    m = re.search(r'"additionalContext"\s*:\s*"((?:[^"\\]|\\.)*)"', decoded_all)
+    if m:
+        return _decode_c_literals(f'"{m.group(1)}"')
+    raise ValueError("Cannot parse run_shell_routing in claude-hooks.c")
 
 
 def startup_text(arm: str) -> str:
