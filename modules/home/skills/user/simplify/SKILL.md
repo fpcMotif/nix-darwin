@@ -26,9 +26,9 @@ you notice goes in the report for a separate review.
    Done when the scope commands yield exactly the hunks under review.
 
 2. **Review.** Give each reviewer the scope commands and one angle from
-   [Angles](#angles). Where the host runs subagents, dispatch all four in one
-   parallel batch; otherwise work the angles yourself as four separate passes,
-   finishing each before the next. Reviewers read and report; step 3 owns every
+   [Angles](#angles). Where the host runs subagents and the diff spans several
+   files, dispatch all four in one parallel batch; otherwise work the angles
+   yourself as four separate passes, finishing each before the next. Reviewers read and report; step 3 owns every
    edit. Each finding carries `file:line`, a one-line summary, the proposed fix,
    and its concrete cost.
 

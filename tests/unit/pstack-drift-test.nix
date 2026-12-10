@@ -72,7 +72,8 @@ let
     "per the Docs lock in CLAUDE.md"
     "## Names used in the playbooks"
     "## Nix install"
-    "`fable` is Fable 5.1"
+    "`fable` is Fable 5.2"
+    "the Final report section of CLAUDE.md"
   ];
   missing = builtins.filter (e: !(has poteto e)) expected;
 
