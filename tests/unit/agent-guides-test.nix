@@ -64,7 +64,7 @@ let
     lib.any
       (line: lib.hasInfix "~/${host.documents.target}" line && lib.hasInfix "ADR" line)
       (lib.splitString "\n" host.startup.content);
-  # The adapter line that links development.md must name JJ workspaces, or
+  # The adapter line that links tooling.md must name JJ workspaces, or
   # an agent reaches for a Git worktree before it loads Parallel checkouts.
   workspacesTriggerNamesJj = host:
     lib.any

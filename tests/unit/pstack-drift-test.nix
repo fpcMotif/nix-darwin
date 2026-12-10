@@ -86,32 +86,32 @@ let
   roleLine = l: builtins.match "[a-z ,-]+: (opus|fable|sonnet|haiku)(, (opus|fable|sonnet|haiku))*" l != null;
   sheetLines = builtins.filter roleLine (lib.splitString "\n" pstack.pstackModelsSheetText);
 in
-helpers.testSuite "pstack-hygiene" [
-  (helpers.assertTest "pstack-hygiene-ids-exist"
+helpers.testSuite "pstack-drift" [
+  (helpers.assertTest "pstack-drift-ids-exist"
     (lib.all (id: builtins.pathExists (root + "/${id}/SKILL.md")) installedIds)
     "a selected pstack id no longer exists upstream; update pstackSkills in modules/home/claude/pstack.nix")
 
-  (helpers.assertTest "pstack-hygiene-no-residue"
+  (helpers.assertTest "pstack-drift-no-residue"
     (residueHits == [ ])
     "a plugin-only or upstream spelling survived the transform, so an upstream reword moved an anchor: ${lib.concatStringsSep ", " residueHits}")
 
-  (helpers.assertTest "pstack-hygiene-rewrites-present"
+  (helpers.assertTest "pstack-drift-rewrites-present"
     (missing == [ ])
     "an expected rewrite is missing from poteto-mode: ${lib.concatStringsSep " | " missing}")
 
-  (helpers.assertTest "pstack-hygiene-principles-complete"
+  (helpers.assertTest "pstack-drift-principles-complete"
     (sectionCount == builtins.length principleDirs)
     "pstack-principles has ${toString sectionCount} sections but upstream ships ${toString (builtins.length principleDirs)} principle-* leaves")
 
-  (helpers.assertTest "pstack-hygiene-principles-anchors"
+  (helpers.assertTest "pstack-drift-principles-anchors"
     (!(has principlesSkill "../principle-"))
     "a sibling link in a principle leaf was not turned into a section anchor")
 
-  (helpers.assertTest "pstack-hygiene-agent-pointer"
+  (helpers.assertTest "pstack-drift-agent-pointer"
     (has agent "description: Subagent for poteto-mode playbook steps" && has agent "pstack-principles")
     "poteto-agent.md was not rewritten; upstream changed its description or body")
 
-  (helpers.assertTest "pstack-hygiene-role-sheet"
+  (helpers.assertTest "pstack-drift-role-sheet"
     (builtins.length sheetLines == 15)
     "pstack-models.md has ${toString (builtins.length sheetLines)} role lines, expected 15")
 ]

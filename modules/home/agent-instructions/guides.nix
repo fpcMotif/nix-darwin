@@ -6,7 +6,7 @@ let
   shared = {
     contract = ./shared/contract.md;
     planning = ./shared/planning.md;
-    development = ./shared/development.md;
+    development = ./shared/tooling.md;
     machine = ./shared/machine.md;
     reporting = ./shared/reporting.md;
     quality = ./shared/quality.md;
@@ -72,7 +72,7 @@ let
           ++ lib.optional contract shared.quality ++ [
             shared.writing
           ] ++ startupSections);
-          development = mkGuide "${name}-development.md" developmentTarget developmentAdapter
+          development = mkGuide "${name}-tooling.md" developmentTarget developmentAdapter
             ([ shared.development shared.machine ] ++ developmentSections);
           languages = lib.genAttrs languageNames (languageGuide (builtins.dirOf developmentTarget));
         }
@@ -96,15 +96,15 @@ let
       name = "general";
       startupTarget = "AGENTS.md";
       startupAdapter = ./AGENTS.md;
-      developmentTarget = ".config/agent-guidance/development.md";
+      developmentTarget = ".config/agent-guidance/tooling.md";
       documentsTarget = ".config/agent-guidance/documents.md";
     };
     codex = mkHost {
       name = "codex";
       startupTarget = ".codex/AGENTS.md";
       startupAdapter = ./codex/AGENTS.md;
-      developmentTarget = ".codex/guidance/development.md";
-      developmentAdapter = ./codex/guidance/development.md;
+      developmentTarget = ".codex/guidance/tooling.md";
+      developmentAdapter = ./codex/guidance/tooling.md;
       documentsTarget = ".codex/guidance/documents.md";
       extras.".codex/guidance/setup.md" = ./codex/guidance/setup.md;
     };
@@ -112,16 +112,16 @@ let
       name = "omp";
       startupTarget = ".omp/agent/AGENTS.md";
       startupAdapter = ./omp/agent/AGENTS.md;
-      developmentTarget = ".omp/agent/guidance/development.md";
-      developmentAdapter = ./omp/agent/guidance/development.md;
+      developmentTarget = ".omp/agent/guidance/tooling.md";
+      developmentAdapter = ./omp/agent/guidance/tooling.md;
       documentsTarget = ".omp/agent/guidance/documents.md";
     };
     claude = mkHost {
       name = "claude";
       startupTarget = ".claude/CLAUDE.md";
       startupAdapter = ../claude/claude-adapter.md;
-      developmentTarget = ".claude/guidance/development.md";
-      developmentAdapter = ../claude/development.md;
+      developmentTarget = ".claude/guidance/tooling.md";
+      developmentAdapter = ../claude/tooling.md;
       documentsTarget = ".claude/guidance/documents.md";
       contract = false;
       extras = {
@@ -136,7 +136,7 @@ let
           name = "antigravity";
           startupTarget = ".gemini/config/AGENTS.md";
           startupAdapter = ./AGENTS.md;
-          developmentTarget = ".config/agent-guidance/development.md";
+          developmentTarget = ".config/agent-guidance/tooling.md";
           documentsTarget = ".config/agent-guidance/documents.md";
           planning = true;
         };

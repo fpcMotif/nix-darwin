@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Nix sandbox cannot see the live picker dirs, ~/.claude settings, or plugin cache, so
-# tests/unit/skill-hygiene-test.nix cannot prove what activation applied
+# tests/unit/skill-drift-test.nix cannot prove what activation applied
 # (docs/adr/0004-macos-settings-testing-strategy.md).
 set -uo pipefail
 
@@ -243,7 +243,7 @@ ok "dangling-symlink sweep completed"
 
 section "9. Global CLAUDE.md hygiene (real tools only, dead tools removed)"
 CLAUDE_MD="${HOME}/.claude/CLAUDE.md"
-CLAUDE_DEV="${HOME}/.claude/guidance/development.md"
+CLAUDE_DEV="${HOME}/.claude/guidance/tooling.md"
 if [ -f "$CLAUDE_MD" ]; then
   claude_md_content=$(cat "$CLAUDE_MD" "$CLAUDE_DEV" 2>/dev/null || cat "$CLAUDE_MD")
   mentions() { printf '%s\n' "$claude_md_content" | grep -q "$@"; }

@@ -1,4 +1,4 @@
-# Development routing (Claude adapter)
+# Tooling (Claude adapter)
 
 ## Claude tools
 

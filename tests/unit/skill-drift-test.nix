@@ -31,11 +31,11 @@ let
   allClassifiedDirs = userDirs ++ projectDirs;
   dirPathOf = id: if builtins.elem id userDirs then userRoot + "/${id}" else projectRoot + "/${id}";
 in
-helpers.testSuite "skill-hygiene" (
+helpers.testSuite "skill-drift" (
   # 1. Every exclusion term must still name a live upstream skill so upstream
   #    renames do not leave silent no-ops in the exclusion lists.
   (map
-    (id: helpers.assertTest "skill-hygiene-exclusion-live-${id}"
+    (id: helpers.assertTest "skill-drift-exclusion-live-${id}"
       (builtins.elem id upstreamIds)
       "exclusion list names '${id}', which is missing from promoted mattpocock-skills buckets — delete the entry or fix the typo")
     (disabled ++ leanExcluded))
@@ -44,13 +44,13 @@ helpers.testSuite "skill-hygiene" (
   #    write the same picker path, which is a conflicting-definition eval error
   #    thrown far from its cause.
   ++ (map
-    (id: helpers.assertTest "skill-hygiene-vendored-not-upstream-${id}"
+    (id: helpers.assertTest "skill-drift-vendored-not-upstream-${id}"
       (!(builtins.elem id upstreamIds))
       "vendored skill '${id}' collides with a promoted upstream bucket id; if upstream promoted it, retire the fork instead")
     vendored)
 
   ++ [
-    (helpers.assertTest "skill-hygiene-personal-source-complete"
+    (helpers.assertTest "skill-drift-personal-source-complete"
       (placedIds != [ ]
       && overlapDirs == [ ]
       && sorted allClassifiedDirs == sorted (lib.unique placedIds)
@@ -63,21 +63,21 @@ helpers.testSuite "skill-hygiene" (
       && lib.all (hosts: hosts != [ ]) (builtins.attrValues skillHosts.hosts))
       "every user and project skill dir must have a nonempty SKILL.md, appear in skills/hosts.nix, and live in only one scope")
 
-    (helpers.assertTest "skill-hygiene-prompt-coach-everywhere"
+    (helpers.assertTest "skill-drift-prompt-coach-everywhere"
       (builtins.elem "prompt-coach" skillHosts.everywhere)
       "prompt-coach must reach every harness, Claude Code included")
-    (helpers.assertTest "skill-hygiene-eli5-everywhere"
+    (helpers.assertTest "skill-drift-eli5-everywhere"
       (builtins.elem "eli5" skillHosts.everywhere)
       "eli5 must reach every harness, Claude Code included")
-    (helpers.assertTest "skill-hygiene-ste80-targets"
+    (helpers.assertTest "skill-drift-ste80-targets"
       (builtins.elem "ste80" skillHosts.outside-claude)
       "ste80 stays in outside-claude as an opt-in skill for non-Claude hosts.")
 
-    (helpers.assertTest "skill-hygiene-simplify-omits-claude"
+    (helpers.assertTest "skill-drift-simplify-omits-claude"
       (!(builtins.elem "claude" skillHosts.hosts.simplify))
       "simplify stays off Claude Code so the built-in command is not shadowed")
 
-    (pkgs.runCommandLocal "skill-hygiene-frontmatter-and-links"
+    (pkgs.runCommandLocal "skill-drift-frontmatter-and-links"
       { nativeBuildInputs = [ pkgs.bash pkgs.gawk pkgs.gnugrep pkgs.coreutils ]; }
       ''
         set -euo pipefail
@@ -100,7 +100,7 @@ helpers.testSuite "skill-hygiene" (
 
     # 3. claude.nix derives localSkillIds from readDir, so this checks that a
     #    new modules/home/skills/<id> directory is added deliberately.
-    (helpers.assertTest "skill-hygiene-vendored-dirs-match"
+    (helpers.assertTest "skill-drift-vendored-dirs-match"
       (sorted vendoredOnDisk == sorted vendored)
       "modules/home/skills/ holds ${toString vendoredOnDisk} but this test expects ${toString vendored} — add the new skill here deliberately")
   ]
