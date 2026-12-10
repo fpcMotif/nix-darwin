@@ -21,9 +21,9 @@ let
   sorted = lib.sort (a: b: a < b);
   userRoot = self + "/modules/home/skills/user";
   projectRoot = self + "/modules/home/skills/project";
-  skillPlacement = import (self + "/modules/home/skills/placement.nix");
-  placementIds = lib.concatLists (builtins.attrValues (removeAttrs skillPlacement [ "hosts" ]))
-    ++ builtins.attrNames skillPlacement.hosts;
+  skillHosts = import (self + "/modules/home/skills/hosts.nix");
+  placedIds = lib.concatLists (builtins.attrValues (removeAttrs skillHosts [ "hosts" ]))
+    ++ builtins.attrNames skillHosts.hosts;
   dirNames = root: builtins.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir root));
   userDirs = dirNames userRoot;
   projectDirs = dirNames projectRoot;
@@ -51,30 +51,30 @@ helpers.testSuite "skill-hygiene" (
 
   ++ [
     (helpers.assertTest "skill-hygiene-personal-source-complete"
-      (placementIds != [ ]
+      (placedIds != [ ]
       && overlapDirs == [ ]
-      && sorted allClassifiedDirs == sorted (lib.unique placementIds)
+      && sorted allClassifiedDirs == sorted (lib.unique placedIds)
       && lib.all
         (id:
           let dir = dirPathOf id; in
           builtins.pathExists (dir + "/SKILL.md")
           && builtins.readFile (dir + "/SKILL.md") != "")
-        placementIds
-      && lib.all (hosts: hosts != [ ]) (builtins.attrValues skillPlacement.hosts))
-      "every user and project skill dir must have a nonempty SKILL.md, appear in skills/placement.nix, and live in only one scope")
+        placedIds
+      && lib.all (hosts: hosts != [ ]) (builtins.attrValues skillHosts.hosts))
+      "every user and project skill dir must have a nonempty SKILL.md, appear in skills/hosts.nix, and live in only one scope")
 
     (helpers.assertTest "skill-hygiene-prompt-coach-everywhere"
-      (builtins.elem "prompt-coach" skillPlacement.everywhere)
+      (builtins.elem "prompt-coach" skillHosts.everywhere)
       "prompt-coach must reach every harness, Claude Code included")
     (helpers.assertTest "skill-hygiene-eli5-everywhere"
-      (builtins.elem "eli5" skillPlacement.everywhere)
+      (builtins.elem "eli5" skillHosts.everywhere)
       "eli5 must reach every harness, Claude Code included")
     (helpers.assertTest "skill-hygiene-ste80-targets"
-      (builtins.elem "ste80" skillPlacement.outside-claude)
+      (builtins.elem "ste80" skillHosts.outside-claude)
       "ste80 stays in outside-claude as an opt-in skill for non-Claude hosts.")
 
     (helpers.assertTest "skill-hygiene-simplify-omits-claude"
-      (!(builtins.elem "claude" skillPlacement.hosts.simplify))
+      (!(builtins.elem "claude" skillHosts.hosts.simplify))
       "simplify stays off Claude Code so the built-in command is not shadowed")
 
     (pkgs.runCommandLocal "skill-hygiene-frontmatter-and-links"
