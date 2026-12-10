@@ -1,22 +1,18 @@
 # Code search routing and traps
 
-Reference for `~/.claude/CLAUDE.md` search traps.
+## Tools
 
-## MCP or CLI
-
-Cold `codedb` MCP lags while CLI is instant. On `SnapshotLoadFailed`, run `codedb <repo> outline FILE` or `search TEXT`, then pass `project=<repo>`. Fall back to scoped `rg`, `fd`, or Read instead of waiting.
-
-- **codedb**: `codedb_explain` for symbols. Pass `semantic=local` to `codedb_context`.
-- **fff**: `find_files` (fuzzy, dirty first), `grep` (`[def]`), `multi_grep`. `0 exact matches` covers indexed scope only and replies cap (`rg -c`/`-l`/`-n` proves completeness). Subagents load `fff` via ToolSearch or use `rg`.
-- **Outside checkout**: `~/.claude/plugins`, `~/.agents`, `~/.codex`, `~/.config`, `/nix/store` need scoped `rg` or `fd -L`.
+- **codedb**: `codedb <repo> tree|file|outline|explain|callpath|context --local`.
+- **vesalius**: `vesalius usages|feature-map|architecture|outline --repo <repo>`.
+- **fff**: `find_files`, `grep`, `multi_grep`. `0 exact matches` covers indexed scope only and caps output, so `rg -c`/`-l`/`-n` proves completeness. Subagents use `ToolSearch` or `rg`.
+- **Outside checkout**: Run scoped `rg` or `fd -L` in `~/.claude/plugins`, `~/.agents`, `~/.codex`, `~/.config`, and `/nix/store`.
 
 ## rg flags
 
-Scope paths/globs explicitly. `-c` counts lines, not matches. `-uu` adds hidden/ignored files (not binaries/symlinks). Never pipe completeness checks to `head` or hide errors.
+Scope paths and globs. `-c` counts lines, not matches. `-uu` adds hidden and ignored files, not binaries or symlinks. Never pass `rg -r` (`--replace`), pipe full checks to `head`, or hide errors.
 
 ## Traps
 
-- `codedb` enclosing-function labels err in loops/lambdas. Confirm the span.
+- `codedb` enclosing labels err in loops and lambdas, so check the span.
 - `codedb` skips `node_modules` and >2 MiB files (`rg` covers them).
-- Never pass `rg -r` (means `--replace`).
-- Check comments near client limits for server constants, then `rg -w` them.
+- Check comments near limits for server constants, then `rg -w` them.

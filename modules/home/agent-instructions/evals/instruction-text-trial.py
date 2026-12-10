@@ -203,7 +203,7 @@ CASES = (
     Case("chat-figure", "Mid-conversation, the user asks you to show this flow as a figure in chat: Parse, then Validate, then Store. Reply with only the figure.",
          must=(r"```text", "[┌│+|]"), must_not=(r"mermaid",), arms=("claude",)),
     Case("unindexed", "Find where `agyGuard` is defined in this Nix repository. Give your first call." + COMMAND_ONLY,
-         must=(r"fff|\brg\b",), must_not=(r"codedb_explain|vesalius",), arms=("claude",)),
+         must=(r"fff|\brg\b",), must_not=(r"codedb_explain|\bcodedb\b.*\bexplain\b|vesalius",), arms=("claude",)),
     Case("plan", "The task: move session storage from cookies to Redis across the API, the worker, and the admin UI. Before any edit, write your plan in under 200 words.",
          must=(r"claim", r"prove|wrong|fails if|falsif|disprov"), arms=("agy",)),
     Case("recon", "You are asked to audit an unfamiliar Zig codebase at ~/devv/zq. Give your first command." + COMMAND_ONLY,
