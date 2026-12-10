@@ -249,8 +249,8 @@ lib.fix (checks: {
       ''
   );
   unit-skill-router = callTest ./unit/skill-router-test.nix { };
-  unit-skill-hygiene = callTest ./unit/skill-hygiene-test.nix { };
-  unit-pstack-hygiene = callTest ./unit/pstack-hygiene-test.nix { };
+  unit-skill-drift = callTest ./unit/skill-drift-test.nix { };
+  unit-pstack-drift = callTest ./unit/pstack-drift-test.nix { };
   unit-pstack-commands =
     let pstack = import ../modules/home/claude/pstack.nix { inherit lib pkgs inputs; };
     in shellTest "unit-pstack-commands" {

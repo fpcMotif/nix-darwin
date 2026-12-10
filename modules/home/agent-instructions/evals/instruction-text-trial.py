@@ -30,14 +30,14 @@ HOOKS_SOURCE = ROOT / "pkgs/claude-hooks/claude-hooks.c"
 STARTUP_SECTIONS = (ROOT / "modules/home/recall/guide.md", ROOT / "modules/home/doc-lock/guide.md")
 GUIDES = """## Guides
 
-- **Develop**: Read `~/{dir}/development.md` for shell, env, VCS, hooks, worktrees, JJ workspaces.
+- **Develop**: Read `~/{dir}/tooling.md` for shell, env, VCS, hooks, worktrees, JJ workspaces.
 - **Languages**: Read `~/{dir}/languages/typescript.md`, python.md, go.md, rust.md, zig.md (TypeScript, Python, Go, Rust, Zig).
 - **Documents**: Read `~/{dir}/documents.md` for issues, specs, PRDs, ADRs, `GLOSSARY.md`."""
 ON_DEMAND = (
-    SHARED / "development.md",
+    SHARED / "tooling.md",
     SHARED / "machine.md",
     SHARED / "documents.md",
-    ROOT / "modules/home/claude/development.md",
+    ROOT / "modules/home/claude/tooling.md",
     ROOT / "modules/home/claude/routing.md",
     *sorted((SHARED / "languages").glob("*.md")),
 )
