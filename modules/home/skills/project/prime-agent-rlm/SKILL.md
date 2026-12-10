@@ -18,7 +18,7 @@ Guidelines and workflows for orchestrating **Prime Agent** (`prime-agent`) and *
 Start a headless RPC session using `hub` or subprocess:
 
 ```bash
-prime-agent --mode rpc --provider anthropic --model claude-sonnet-4-20250514
+prime-agent --mode rpc --provider anthropic --model claude-sonnet-5-5
 ```
 
 ### JSONL Protocol Semantics
