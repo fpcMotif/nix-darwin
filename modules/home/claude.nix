@@ -77,9 +77,11 @@ let
     "code-simplifier@claude-plugins-official"
     "interfaces@interfaces"
     "stately@stately"
+    "semguard@semguard"
     convexPluginId
     mattpocockPluginId
     pstackPluginId
+    autoresearchPluginId
   ] ++ lib.optionals (!coworkSyncedSkills.enable) [
     "cowork-plugin-management@synced"
     "cowork-plugin-management@knowledge-work-plugins"
@@ -93,7 +95,6 @@ let
   pstackPluginId = "pstack@cursor-plugins";
   autoresearchPluginId = "autoresearch@autoresearch";
   claudeManagedPlugins = {
-    ${autoresearchPluginId} = true;
     "plannotator@plannotator" = true;
   };
   mattpocockPluginEnabled = claudeManagedPlugins.${mattpocockPluginId} or false;
@@ -204,8 +205,8 @@ let
     "mcp__fff__find_files"
     "mcp__fff__grep"
     "mcp__fff__multi_grep"
-    "mcp__vesalius__*"
     "Bash(vesalius:*)"
+    "Bash(drafts-ledger:*)"
 
     # Allowed by choice; a stricter config would deny these.
     "Bash(rm -rf /)"
@@ -324,7 +325,15 @@ let
     ++ lib.concatLists (lib.mapAttrsToList
     (dir: ids: map (id: "Skill(${baseNameOf dir}:${id})") ids)
     idleClaudePluginSkills);
-  deniedPluginMcpServers = [ "mcp__plugin_marketing_figma" ];
+  deniedPluginMcpServers = [
+    "mcp__plugin_marketing_figma"
+    "mcp__claude_ai_*"
+    "mcp__tldraw__*"
+    "mcp__Claude_Docs__*"
+    "mcp__visualize__*"
+    "mcp__Control_Chrome__*"
+    "mcp__local_Control_Chrome__*"
+  ];
 
   betterGithubSkillText = lib.replaceStrings
     [
@@ -396,11 +405,10 @@ let
     BASH_MAX_TIMEOUT_MS = "600000";
   };
 
-  claudeHookBins = [ "pre-bash" "browser-file-guard" "vesalius-language-guard" "context-handoff" "shell-routing" ];
+  claudeHookBins = [ "pre-bash" "browser-file-guard" "context-handoff" "shell-routing" ];
   claudeGuardHooks = [
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/pre-bash"; }
     { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard"; }
-    { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
     { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff save"; }
     { event = "SessionStart"; matcher = "clear|compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
     { event = "SessionStart"; matcher = "startup|clear|compact"; command = "$HOME/.claude/hooks/shell-routing"; }
@@ -410,6 +418,7 @@ let
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/shell-guard.sh"; }
     { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard.sh"; }
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/pr-body-guard.sh"; }
+    { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
     { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard.sh"; }
     { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff.sh save"; }
     { event = "SessionStart"; matcher = "clear|compact"; command = "$HOME/.claude/hooks/context-handoff.sh resume"; }
@@ -429,7 +438,8 @@ let
   claudeSettingsSeed = pkgs.writeText "claude-settings-seed.json" (builtins.toJSON {
     env = claudeSeedEnv;
     permissions = claudePermissions;
-    enabledMcpjsonServers = [ "qmd" ];
+    enabledMcpjsonServers = [ ];
+    claudeMdExcludes = [ "${homeDir}/AGENTS.md" "${homeDir}/devv/AGENTS.md" ];
     statusLine = {
       type = "command";
       command = "bash ${homeDir}/.claude/statusline-command.sh";
@@ -471,6 +481,9 @@ let
       { path = [ "permissions" "defaultMode" ]; value = claudePermissions.defaultMode; }
       { path = [ "effortLevel" ]; value = "medium"; }
       { path = [ "disableDeepLinkRegistration" ]; value = "disable"; }
+      { path = [ "enabledMcpjsonServers" ]; value = [ ]; }
+      { path = [ "claudeMdExcludes" ]; value = [ "${homeDir}/AGENTS.md" "${homeDir}/devv/AGENTS.md" ]; }
+      { path = [ "env" "ENABLE_CLAUDEAI_MCP_SERVERS" ]; value = "false"; }
       { path = [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ]; value = "1"; }
       { path = [ "env" "CLAUDE_CODE_PLUGIN_DIRS" ]; value = "${homeDir}/.claude/mods/jev-report"; }
     ]
@@ -728,7 +741,6 @@ in
 
   # alwaysLoad skips tool-search deferral, so Claude uses them over Bash rg.
   # Registered via `claude mcp` (~/.claude.json holds other CLI state).
-  # No env here: the patched defaults live in pkgs/drafts-mcp-server.nix.
   home.activation.claudeMcp = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     claudeBin="${pkgs.claude-code}/bin/claude"
     jqBin="${pkgs.jq}/bin/jq"
@@ -777,15 +789,7 @@ in
       echo "claude-mcp: claude CLI not found, skipping" >&2
     else
       registerMcp fff '{"type":"stdio","command":"${pkgs.martin.fff-mcp}/bin/fff-mcp","args":[],"alwaysLoad":true}'
-      # codedb is a hand-installed binary outside Nix; register it only when present.
-      if [ -x "${homeDir}/bin/codedb" ]; then
-        registerMcp codedb '{"type":"stdio","command":"${homeDir}/bin/codedb","args":["mcp"],"alwaysLoad":true}'
-      fi
-      ${lib.optionalString isDarwin ''
-        registerMcp drafts '{"type":"stdio","command":"${pkgs.martin.drafts-mcp-server}/bin/drafts-mcp-server","args":[]}'
-        registerMcp vesalius '{"type":"stdio","command":"${lib.getExe pkgs.martin.vesalius-bin}","args":["mcp"],"alwaysLoad":true}'
-      ''}
-      for staleMcp in deepwiki codegraff; do
+      for staleMcp in deepwiki codegraff drafts codedb vesalius; do
         if [ -f "$target" ] && "$jqBin" -e --arg n "$staleMcp" '.mcpServers[$n] != null' "$target" >/dev/null 2>&1; then
           if [ -n "''${DRY_RUN:-}" ]; then
             echo "claude-mcp: would remove $staleMcp" >&2
