@@ -33,11 +33,11 @@ in
         internal = true;
         description = "Sections appended to every host's startup guide.";
       };
-      development = lib.mkOption {
+      tooling = lib.mkOption {
         type = lib.types.listOf lib.types.path;
         default = [ ];
         internal = true;
-        description = "Sections appended to every host's development guide.";
+        description = "Sections appended to every host's tooling guide.";
       };
     };
 
@@ -88,6 +88,6 @@ in
   config.martin.agentSurface.guideCatalog = import ./agent-instructions/guides.nix {
     inherit lib pkgs;
     startupSections = cfg.guideSections.startup;
-    developmentSections = cfg.guideSections.development;
+    toolingSections = cfg.guideSections.tooling;
   };
 }
