@@ -48,7 +48,7 @@ notebooklm skill install
 
 ## Prerequisites
 
-**IMPORTANT:** Before using any command, you MUST authenticate:
+Authenticate before using any command:
 
 ```bash
 notebooklm login          # Opens browser for Google OAuth

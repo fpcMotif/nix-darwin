@@ -43,7 +43,7 @@ For each spec section, determine:
 
 ### Phase 4: Produce documents
 
-Dispatch parallel subagents for:
+Write these yourself. Delegate the ADRs only when there are enough of them to repay a subagent's re-reading:
 
 1. **`GLOSSARY.md`** (project root) — sections:
    - Project Identity (name, purpose, actual stack)
@@ -64,7 +64,6 @@ Dispatch parallel subagents for:
 
 ### Phase 5: Verify
 
-- Read back every produced file
 - Confirm no code changes, no package installs, no directory scaffolding leaked
 - Check git status is clean except for new `.md` files
 

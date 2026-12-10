@@ -48,7 +48,6 @@
     "carbone-studio-template-audit"
     "chronicle"
     "clashmi-to-surge-profile"
-    "claude-md-improver"
     "compiled-regex-flags-gotcha"
     "drafts-automation-golden-rule"
     "drafts-batch-classification-and-tagging"

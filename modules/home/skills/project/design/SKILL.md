@@ -129,7 +129,7 @@ Before coding, understand the context and commit to the right architectural choi
 - **Constraints**: Scale requirements, consistency needs, latency targets, compliance obligations.
 - **DX goal**: What makes this backend a joy to work with? A developer (or AI agent) should be able to discover operations, understand contracts, and call them correctly without reading implementation details.
 
-**CRITICAL**: The best Convex backends are boring in the right ways — predictable data access through `ctx.db`, obvious error handling, clear `v.*` validated contracts — and exciting in the right ways — real-time by default, automatic scaling, instant type feedback across the entire stack.
+The best Convex backends are boring in the right ways — predictable data access through `ctx.db`, obvious error handling, clear `v.*` validated contracts — and exciting in the right ways — real-time by default, automatic scaling, instant type feedback across the entire stack.
 
 ## Core Principles
 
@@ -374,7 +374,7 @@ import { action } from "./_generated/server";
 import { v } from "convex/values";
 
 const chat = new Agent(components.agent, {
-  chat: anthropic("claude-opus-4-7"),
+  chat: anthropic("claude-opus-5-5"),
   instructions: "You are a helpful assistant.",
 });
 
@@ -616,6 +616,6 @@ When building Convex backend features, follow these practices:
 - **Deploy on save** — `npx convex dev` pushes on save. Watch the dev log for `Schema validation failed`, `ReturnsValidationError`, and `ArgumentValidationError` — these are the most common breakages and they surface immediately.
 - **For headless agents** — set `CONVEX_AGENT_MODE=anonymous` before `npx convex dev` so it skips every interactive prompt.
 
-**IMPORTANT**: Match implementation complexity to the problem. A simple CRUD feature needs a schema, a few queries, and a few mutations — not an event-sourced architecture with CQRS. Conversely, a real-time collaborative feature with conflict resolution needs careful thought. The right architecture is the simplest one that meets the actual requirements.
+Match implementation complexity to the problem. A simple CRUD feature needs a schema, a few queries, and a few mutations — not an event-sourced architecture with CQRS. Conversely, a real-time collaborative feature with conflict resolution needs careful thought. The right architecture is the simplest one that meets the actual requirements.
 
 Remember: Claude is capable of building sophisticated backend systems on Convex. Don't default to boilerplate scaffolds. Think about what the backend actually needs to do, pick the right Convex primitives (queries, mutations, actions, scheduler, components — especially `@convex-dev/agent` for any LLM work and `@convex-dev/workflow` for any multi-step flow), and implement it correctly the first time.
