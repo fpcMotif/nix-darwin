@@ -284,9 +284,14 @@ in
     (hasPackage "uv-bin" darwinHome.home.packages)
     "Darwin Home Manager packages should include the official uv release for Python package management")
 
-  (helpers.assertTest "darwin-registers-drafts-mcp"
-    (lib.hasInfix "drafts-mcp-server" darwinHome.home.activation.claudeMcp.data)
-    "Darwin Home Manager should register the Drafts MCP server")
+  (helpers.assertTest "darwin-claude-mcp-only-fff"
+    (
+      lib.hasInfix "fff-mcp" darwinHome.home.activation.claudeMcp.data
+      && !(lib.hasInfix "drafts-mcp-server" darwinHome.home.activation.claudeMcp.data)
+      && !(lib.hasInfix "vesalius-bin" darwinHome.home.activation.claudeMcp.data)
+      && !(lib.hasInfix "bin/codedb" darwinHome.home.activation.claudeMcp.data)
+    )
+    "Darwin Home Manager should register only fff-mcp in global Claude MCP")
 
   (helpers.assertTest "darwin-zed-uses-zed-nightly-bin"
     (
