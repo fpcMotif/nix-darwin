@@ -1,21 +1,21 @@
 ---
 name: show-me
-description: Explain the current topic visually with concise diagrams, code trees, diffs, or HTML.
+description: "Explain the topic visually with diagrams, code or file trees, diffs, or HTML."
 ---
 
-Help the user understand the current topic visually. Skip preamble, keep prose brief, and pick the smallest view that makes the point clear.
+Skip preamble, keep prose brief, and pair each visual with its text. Keep only calls, files, props, states, and boundaries needed for the question.
 
-- Show logic or an algorithm as pseudocode:
+- **Pseudocode** (logic/algorithm):
 
 ```text
 on(save)
-  if content is unchanged
-    return cached result
-  write new content
-  return fresh result
+  if unchanged
+    return cached
+  write content
+  return fresh
 ```
 
-- Show runtime control flow as a call tree:
+- **Call tree** (runtime flow):
 
 ```text
 submitForm
@@ -25,7 +25,7 @@ submitForm
   navigateToSession
 ```
 
-- Show UI structure as a component tree with key state and module boundaries:
+- **Component tree** (state and module boundaries):
 
 ```tsx
 <SessionPage> (apps/example/src/routes/session.tsx)
@@ -34,42 +34,34 @@ submitForm
     <RunSkillButton> (packages/ui)
 ```
 
-- Show file ownership or a layout refactor as a shallow file tree:
+- **Shallow file tree** (ownership/layout):
 
 ```text
 src/
-├── commands/       # parses user actions
-├── sessions/       # owns session state
-└── transport/      # sends API requests
+├── commands/   # parses user actions
+├── sessions/   # owns session state
+└── transport/  # sends API requests
 ```
 
-- Show component interaction, control flow, or state transitions with Mermaid:
+- **Mermaid** (interactions/transitions):
 
 ```mermaid
 sequenceDiagram
-    participant User
-    participant UI
-    participant Daemon
     User->>UI: choose command
-    UI->>Daemon: send expanded prompt
+    UI->>Daemon: send prompt
     Daemon-->>UI: stream result
 ```
 
-- Use `diff` on any of those shapes (component tree, file tree, call tree, or pseudocode) when the point is what changes inside an existing structure:
+- **Diff** on any shape above (`src/`, component/call tree, pseudocode):
 
 ```diff
  src/
  ├── commands/
-+│   └── show-me.ts       # expands the slash command
- ├── sessions/
++│   └── show-me.ts
 -└── transport.ts
 +└── transport/
-+    ├── client.ts
-+    └── stream.ts
++    └── client.ts
 ```
 
-- Show a full code block when most of it is new or the user needs a copyable target shape.
-
-- For a UI comparison, layout, or dense concept that exceeds Mermaid, write one focused HTML file matching the project's palette and typography, then open it with `open path/to/show-me-{description}.html`.
-
-Place each visual next to the short text it supports. Keep only the calls, files, props, states, and boundaries needed to answer the current question.
+- **Full block**: when mostly new or copyable target is needed.
+- **Focused HTML**: match project palette and typography, then run `open path/to/show-me-{description}.html`.

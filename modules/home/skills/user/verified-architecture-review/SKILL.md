@@ -1,25 +1,24 @@
 ---
 name: verified-architecture-review
-description: Gate improve-codebase-architecture deepening candidates against measured code premises before reporting.
+description: "Gate improve-codebase-architecture deepening candidates against measured code premises."
+disable-model-invocation: true
 ---
 
 # verified-architecture-review
 
-The upstream `improve-codebase-architecture` skill finds deepening candidates. This skill sits between its Explore step and its report. No card reaches the report until its **ledger entry** passes `scripts/ledger-check.ts`.
-
-A candidate's **premise** is the fact that must hold for the deepening to pay off. A card's "Check first" line is a premise. A count in a card, such as "6 edits" or "5 copies", is a premise too.
+Gate between `improve-codebase-architecture` Explore and reporting. Every card must pass `scripts/ledger-check.ts`. A **premise** is any fact required for the deepening to pay off, including "Check first" lines and counts.
 
 ## Steps
 
-1. **Explore**: Follow Step 1 of `improve-codebase-architecture` (Skill tool, "improve-codebase-architecture"), or start from cards that a review already produced.
-2. **Ledger**: Write one JSON entry per candidate to `<tmpdir>/architecture-ledger.json`, using the shape in [Ledger](#ledger). Fill it only from commands and reads you ran in this step.
-3. **Premise**: Write the premise as a command or a file read, run it, and paste the output into `premise.output`. Set `premise.holds` to `true`, `false`, or `"partial"`. A premise that names a library default, a builder, or a flag needs a read of that source at the pinned version. Then check the premise against each concrete thing the candidate would classify or move, not only the general case. When a command reads boolean fields with jq, compare them explicitly. `false // null` is `null`, so the `//` operator reads a false flag as unset.
-4. **Counts**: For every number in the card, record the command that measured it and its output. When no command can measure it, set `guess: true`. The card prints a guessed count with the word "guess". When the measured `value` differs from the card's `card` value, the card uses the measured value.
-5. **Churn**: For a claim that tests or code break too often, run `git log --oneline -N -- FILE` and classify each commit as `rewording` (text changed, behavior did not) or `behavior` (behavior changed, so the test had to change). Only `rewording` commits count as brittleness. Skip `churn` when the card claims that each new item needs an edit, such as a name list. Those commits are `behavior` by nature, so record them as a count instead.
-6. **Artifacts**: Render every generated file the candidate touches, such as a rendered guide, a settings file, or a host config. Read the rendered output, not only its source. Record each in `artifacts`, and put anything broken in `findings`. A finding outside the candidate is still a finding: report it apart from the cards.
-7. **Stale check**: Run `git log --oneline -20 -- PATHS` on the candidate's files. If recent commits already did part of the move, record them in `premise.output`, set `holds` to `"partial"`, and shrink the card to the part that is left.
-8. **Verdict**: Set `verdict` from [Verdict rules](#verdict-rules). Run `bun <this skill's folder>/scripts/ledger-check.ts <tmpdir>/architecture-ledger.json` and fix each error it prints. Done when it exits 0.
-9. **Report**: Write the report with Step 2 of `improve-codebase-architecture`. Each card shows its verdict, its premise result, and its counts labeled measured or guess. Map `DO` to `Strong` and `SHRINK` to `Worth exploring`, and describe the smaller move. Leave `DROP` candidates out of the cards. List them under "Checked and dropped" with one line each.
+1. **Explore**: follow Step 1 of `improve-codebase-architecture` (Skill tool, "improve-codebase-architecture") or start from existing review cards.
+2. **Ledger**: write one entry per candidate to `<tmpdir>/architecture-ledger.json` (see Ledger) using only outputs and reads from this run.
+3. **Premise**: run the command or read, paste output into `premise.output`, and set `premise.holds` (`true`, `false`, or `"partial"`). Read pinned library, builder, or flag source when named, and verify concrete target items rather than general cases. Compare booleans explicitly in `jq` (`false // null` evaluates to `null`).
+4. **Counts**: record `command` and `output` per count, or set `guess: true` (card prints "guess"). When measured `value` differs from `card`, use measured `value` in the card.
+5. **Churn**: for brittleness claims, run `git log --oneline -N -- FILE` and classify commits as `rewording` (text only) or `behavior`. Only `rewording` counts as brittleness. Skip `churn` when edits track added items (like a name list) and record as a count instead.
+6. **Artifacts**: render and read every generated file touched (settings, guides, host configs). Record each in `artifacts` and defects in `findings`. Report out-of-scope findings separately.
+7. **Stale check**: run `git log --oneline -20 -- PATHS`. If recent commits did part of the move, log them in `premise.output`, set `holds` to `"partial"`, and shrink the card.
+8. **Verdict**: set `verdict` per Verdict rules, then run `bun <this skill's folder>/scripts/ledger-check.ts <tmpdir>/architecture-ledger.json` until exit 0.
+9. **Report**: write Step 2 of `improve-codebase-architecture`, showing verdict, premise result, and `measured` or `guess` counts. Map `DO` to `Strong`, `SHRINK` to `Worth exploring` (describe smaller move), and list `DROP` as one-liners under "Checked and dropped".
 
 ## Ledger
 
@@ -47,17 +46,12 @@ A candidate's **premise** is the fact that must hold for the deepening to pay of
 ]
 ```
 
-`churn` appears only for a brittleness claim, as a list of `{ "sha", "kind" }`. `card` is the value the card states. `value` is what the command measured. The checker rejects placeholder text such as an ellipsis, so paste real output.
+`churn` appears only for brittleness claims as `{ "sha", "kind" }`. `card` is the card value and `value` is the measured count. Paste real output because ellipsis placeholders fail the checker.
 
 ## Verdict rules
 
-- **DO**: The premise holds, every count is measured, and the measured counts match the card.
-- **SHRINK**: The premise holds only in part, a count shrank, or recent commits already did part of the move. Name the smaller move in `reason`.
-- **DROP**: The premise fails for the main claim, or no measured count supports it.
+- **DO**: premise holds, every count is measured, and measured counts match `card`.
+- **SHRINK**: premise holds in part, a count shrank, or recent commits did part of the move (name smaller move in `reason`).
+- **DROP**: premise fails for the main claim, or no measured count supports it.
 
-The checker enforces these limits:
-
-- A failed or partial premise can never be `DO`.
-- A count that differs from the card can never be `DO`.
-- A card whose counts are all guesses can never be `DO`.
-- A brittleness claim whose churn is mostly `behavior` can never be `DO`.
+Checker limits: a failed or partial premise, a mismatched count, all-guess counts, or churn that is not mostly `rewording` can never be `DO`.
