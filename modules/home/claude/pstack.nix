@@ -57,10 +57,28 @@ let
     then "Comments change only in docs work, per the Docs lock in CLAUDE.md. There, keep a comment only for a non-obvious *why* the code can't show."
     else "Keep a comment only for a non-obvious *why* the code can't show.";
   pstackModelsIntro = "Role defaults. The Agent tool's `model` parameter takes an alias: `fable` is Fable 5.1, `opus` is Opus 5, `sonnet` is Sonnet 5, `haiku` is Haiku 4.5. `~/.claude/pstack-models.md` is installed by nix with every role and overrides each line below; change a model there, not here.";
+  pstackSlashOnlyIds = [
+    "how"
+    "why"
+    "architect"
+    "arena"
+    "swarm"
+    "interrogate"
+    "figure-it-out"
+    "correct"
+    "reflect"
+    "show-me-your-work"
+    "create-verification-skill"
+    "maintain-verification-skill"
+  ];
   pstackTransform = id: { original, ... }:
     let
-      body = lib.replaceStrings
+      rewritten = lib.replaceStrings
         [
+          "description: poteto's agent style for concise, detailed responses, deliberate subagents, unslopped prose, simple code, and verified work. Use for poteto, /poteto-mode, or requests to work in this style."
+          ''description: "Find what a change could break somewhere else before it ships, beyond the diff, and prove the one fact it's safe because of by running real code instead of writing it up. Use for 'blast radius of X', 'what could this break', reviewing a small diff you don't trust, or a brief that asserts something about existing code ('make X public', 'X already handles Y') before you design against that assertion."''
+          ''description: "Vet a perf measurement (limiter, tuning, limits, errors, repeatability, relevance, and whether the work happened) before you report or act on it. Use when you run a benchmark or report a speedup or regression you measured, and when you relay a perf number or ratio that a subagent or anyone else measured or argue a plan from one."''
+          "with the **in-your-own-words** skill,"
           "pstack:poteto-agent"
           "pstack:effort-"
           "Plugin agents register under the plugin namespace. The bare name `poteto-agent` errors."
@@ -92,6 +110,10 @@ let
           "—"
         ]
         [
+          "description: poteto agent style for concise prose, simple code, subagents, and verified work (/poteto-mode)."
+          ''description: "Trace what a change could break beyond the diff and prove safety by running real code."''
+          ''description: "Vet perf benchmarks for limits, noise, repeatability, and real work before reporting."''
+          "in your own words,"
           "poteto-agent"
           "effort-"
           "The agent lives in `~/.claude/agents`, so the bare name resolves."
@@ -123,6 +145,10 @@ let
           ", "
         ]
         original;
+      body =
+        if builtins.elem id pstackSlashOnlyIds && lib.hasPrefix "---\n" rewritten
+        then "---\ndisable-model-invocation: true\n" + lib.removePrefix "---\n" rewritten
+        else rewritten;
     in
     body + lib.optionalString (id == "poteto-mode") pstackPotetoAppendix;
 
@@ -133,14 +159,14 @@ let
       let
         raw = builtins.readFile (pstackSkillsRoot + "/${id}/SKILL.md");
         leafBody = lib.concatStringsSep "\n---\n" (lib.drop 1 (lib.splitString "\n---\n" raw));
-        linked = lib.replaceStrings [ "(../principle-" "/SKILL.md)" ] [ "(#principle-" ")" ] leafBody;
+        linked = lib.replaceStrings [ "(../principle-" "/SKILL.md)" "the **typescript-best-practices** skill" ] [ "(#principle-" ")" "`~/.claude/guidance/languages/typescript.md`" ] leafBody;
       in
       "## ${id}\n${linked}")
     pstackPrinciples;
   pstackPrinciplesSkill = ''
     ---
     name: pstack-principles
-    description: pstack's ${toString (builtins.length pstackPrinciples)} engineering principles as sections (laziness protocol, prove it works, model the domain, guard the context window, and more). Read a section when poteto-mode's Principles index names its id.
+    description: pstack's ${toString (builtins.length pstackPrinciples)} engineering principles by section id. Read when poteto-mode's Principles index names one.
     ---
 
     # pstack principles
@@ -206,7 +232,11 @@ let
       > "$out/node_modules/.poteto-mode-tools-install-key"
   '';
 
-  pstackSkillDrv = id: pkgs.runCommand "pstack-skill-${id}" { preferLocalBuild = true; } ''
+  pstackSkillDrv = id: pkgs.runCommand "pstack-skill-${id}"
+    {
+      preferLocalBuild = true;
+      passthru.hasDisableModelInvocation = builtins.elem id pstackSlashOnlyIds;
+    } ''
     mkdir -p "$out"
     shopt -s nullglob
     for f in ${pstackSkillsRoot}/${id}/*; do

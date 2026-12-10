@@ -69,18 +69,21 @@ let
   claudeOverlayCopy = id: source: pkgs.runCommandLocal "agent-skill-${id}-claude" { } ''
     mkdir -p "$out"
     cp -R "${source}/." "$out/"
-    chmod -R u+w "$out"
+    find "$out" ! -type l -exec chmod u+w {} +
     rm -rf "$out/claude"
     cp -R "${source}/claude/." "$out/"
   '';
   needsStandardCopy = source:
-    builtins.isPath source
-    && builtins.pathExists (source + "/SKILL.md")
-    && lib.hasInfix "disable-model-invocation:" (builtins.readFile (source + "/SKILL.md"));
+    (source.passthru.hasDisableModelInvocation or false)
+    || (
+      builtins.isPath source
+      && builtins.pathExists (source + "/SKILL.md")
+      && lib.hasInfix "disable-model-invocation:" (builtins.readFile (source + "/SKILL.md"))
+    );
   standardCopy = id: source: pkgs.runCommandLocal "agent-skill-${id}-standard" { } ''
     mkdir -p "$out"
     cp -R "${source}/." "$out/"
-    chmod -R u+w "$out"
+    find "$out" ! -type l -exec chmod u+w {} +
     rm -rf "$out/claude"
     if [ -f "$out/SKILL.md" ]; then
       sed -i '/^[[:space:]]*disable-model-invocation:[[:space:]]*true[[:space:]]*$/d' "$out/SKILL.md"

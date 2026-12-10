@@ -3,38 +3,35 @@
 let
   skillsRoot = inputs.addy-agent-skills + "/skills";
 
-  constraintSkillText = lib.replaceStrings
-    [
-      ''description: Establishes a project's quality bar as a written contract and stops agents quietly lowering it. Interviews the user on which dimensions matter, supplies sane default thresholds when they have no number in mind, records everything in CONSTRAINTS.md, and watches the diff for a weakened bar — new @ts-ignore or eslint-disable suppressions, skipped or deleted tests, assertions stripped out, unimplemented stubs, thresholds edited down. Use when no quality bar is written down, when the user says "set up constraints" or "define our standards", when the user wants dimensions they care about — accessibility, web performance, coverage — set up as enforced constraints, when an agent keeps silencing checks or skipping tests to get to green, when you need a coverage or performance threshold and don't know what number to pick, or when an agent writes more code than anyone will read.''
-      "tsc --noEmit"
-      "eslint ."
-      "pip install mypy"
-      "pip install pytest-cov"
-      "npm i -D"
-      "npm run"
-    ]
-    [
-      ''description: Establishes a project's quality bar in CONSTRAINTS.md and blocks weakened checks, skipped tests, or lowered thresholds. Use when setting standards or auditing diff integrity.''
-      "bun check -b"
-      "bun lint --type-aware"
-      "uv add --dev mypy"
-      "uv add --dev pytest-cov"
-      "bun add -d"
-      "bun run"
-    ]
-    (builtins.readFile (skillsRoot + "/constraint-driven-development/SKILL.md"));
-
-  constraintDrv = pkgs.runCommandLocal "addy-skill-constraint-driven-development" { } ''
-    mkdir -p "$out"
-    for f in ${skillsRoot}/constraint-driven-development/*; do
-      fname="$(basename "$f")"
-      if [ "$fname" != "SKILL.md" ]; then
-        ln -s "$f" "$out/$fname"
-      fi
-    done
-    cp ${pkgs.writeText "SKILL.md" constraintSkillText} "$out/SKILL.md"
-    chmod 0444 "$out/SKILL.md"
-  '';
+  mkSlimAddySkill = { id, description, from ? [ ], to ? [ ] }:
+    let
+      raw = builtins.readFile (skillsRoot + "/${id}/SKILL.md");
+      parts = lib.splitString "\n---\n" raw;
+      fmLines = lib.splitString "\n" (builtins.head parts);
+      rewrittenFm = (builtins.foldl'
+        (acc: line:
+          if lib.hasPrefix "description:" line then
+            { skipping = true; lines = acc.lines ++ [ ''description: "${description}"'' ]; }
+          else if acc.skipping && (line == "" || lib.hasPrefix " " line || lib.hasPrefix "\t" line) then
+            acc
+          else
+            { skipping = false; lines = acc.lines ++ [ line ]; })
+        { skipping = false; lines = [ ]; }
+        fmLines).lines;
+      body = lib.replaceStrings from to (lib.concatStringsSep "\n---\n" (lib.drop 1 parts));
+      skillText = lib.concatStringsSep "\n" rewrittenFm + "\n---\n" + body;
+    in
+    pkgs.runCommandLocal "addy-skill-${id}" { } ''
+      mkdir -p "$out"
+      for f in ${skillsRoot}/${id}/*; do
+        fname="$(basename "$f")"
+        if [ "$fname" != "SKILL.md" ]; then
+          ln -s "$f" "$out/$fname"
+        fi
+      done
+      cp ${pkgs.writeText "SKILL.md" skillText} "$out/SKILL.md"
+      chmod 0444 "$out/SKILL.md"
+    '';
 
   a11ySkillText = lib.replaceStrings
     [ "npx --yes" ]
@@ -61,10 +58,24 @@ let
   '';
 
   tier1Drvs = {
-    security-and-hardening = skillsRoot + "/security-and-hardening";
-    observability-and-instrumentation = skillsRoot + "/observability-and-instrumentation";
-    deprecation-and-migration = skillsRoot + "/deprecation-and-migration";
-    constraint-driven-development = constraintDrv;
+    security-and-hardening = mkSlimAddySkill {
+      id = "security-and-hardening";
+      description = "Harden auth, untrusted input, sessions, secrets, and dependencies against OWASP risks.";
+    };
+    observability-and-instrumentation = mkSlimAddySkill {
+      id = "observability-and-instrumentation";
+      description = "Add structured logging, metrics, tracing, and health signals so production behavior is diagnosable.";
+    };
+    deprecation-and-migration = mkSlimAddySkill {
+      id = "deprecation-and-migration";
+      description = "Plan zero-downtime API, feature, and expand-contract schema migrations and deprecations.";
+    };
+    constraint-driven-development = mkSlimAddySkill {
+      id = "constraint-driven-development";
+      description = "Record quality thresholds in CONSTRAINTS.md and block weakened checks or skipped tests.";
+      from = [ "tsc --noEmit" "eslint ." "pip install mypy" "pip install pytest-cov" "npm i -D" "npm run" ];
+      to = [ "bun check -b" "bun lint --type-aware" "uv add --dev mypy" "uv add --dev pytest-cov" "bun add -d" "bun run" ];
+    };
   };
 
   packWebDrvs = {
