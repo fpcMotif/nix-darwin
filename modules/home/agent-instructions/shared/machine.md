@@ -1,6 +1,6 @@
 ## Filesystem and Nix lookups
 
-This host is macOS, so `stat`, `sed`, `date`, and `xargs` take BSD flags. Answer an ownership question in one or two calls, then act.
+macOS uses BSD `stat`, `sed`, `date`, `xargs`. Answer ownership in 1-2 calls.
 
-- **File details**: Use `eza -l PATH` or `stat -f '%z %Sm %N' PATH`. GNU `stat -c` fails here.
-- **Nix owner**: To find what keeps a binary in the Nix store, run `readlink -f "$(command -v NAME)"`, then `nix-store --query --roots STORE_PATH` on that one path. To list every root of a package, run `nix-store --gc --print-roots | rg NAME` once. Stop when a root names the owner.
+- **Files**: `eza -l PATH` or `stat -f '%z %Sm %N' PATH` (no `stat -c`).
+- **Nix roots**: `readlink -f "$(command -v NAME)"` then `nix-store --query --roots STORE_PATH`, or `nix-store --gc --print-roots | rg NAME`.

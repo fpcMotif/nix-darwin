@@ -58,5 +58,20 @@ check_read allow "$(jq -cn --arg p "$tmp/short.zig" '{Path:$p}')"
 check_read allow "$(jq -cn --arg p "$tmp/notes.md" '{Path:$p}')"
 check_read allow "$(jq -cn --arg p "$tmp/long.nix" '{Path:$p}')"
 
+check_view() {
+  want=$1; args=$2; n=$((n + 1))
+  out=$(jq -cn --argjson a "$args" --arg w "$tmp" \
+    '{hookEventName:"PreToolUse",toolCall:{name:"view_file",args:$a},workspacePaths:[$w],conversationId:"c",stepIdx:1}' \
+    | "$HOOK" "$SHELL_GUARD"); rc=$?
+  got=$(printf '%s' "$out" | jq -r '.decision' 2>/dev/null)
+  if [ "$rc" -ne 0 ] || [ "$got" != "$want" ]; then
+    fail=$((fail + 1)); printf 'FAIL want=%s got=%s rc=%s: view_file %s\n  %s\n' "$want" "$got" "$rc" "$args" "$out"
+  fi
+}
+
+check_view deny  "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p}')"
+check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p,StartLine:1,EndLine:80}')"
+check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p,ContentOffset:100}')"
+
 printf '%d checks, %d failed\n' "$n" "$fail"
 [ "$fail" -eq 0 ]

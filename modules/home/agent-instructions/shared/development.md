@@ -1,129 +1,71 @@
 ## Command routing
 
-Use a purpose-built tool before its shell equivalent. Confirm the session exposes it; use the documented fallback when absent.
+Use purpose-built tools when exposed, else fallback.
 
 | Job | Command |
 | --- | --- |
-| Read a file or span | `bat -pp FILE`, `bat -pp --line-range A:B FILE` |
-| List a directory | `eza -la DIR`, `eza --tree -L 2 DIR` |
-| Find files outside FFF's root | `fd PATTERN DIR` |
-| Exhaustive text search | `rg -n PAT DIR` |
-| Copy files | `fcp SOURCE DESTINATION` |
-| Run a command in another directory | `z DIR && COMMAND`, or the tool's own flag: `git -C DIR`, `make -C DIR`, `rg PAT DIR` |
-| Disk usage | `dust` |
-| Processes | `procs` |
-| CPU and memory | `btm` |
-| HTTP | `ax URL` |
-| View a diff | `delta` |
-| Time a command | `hyperfine` |
-| Structural search | `sg -p 'PATTERN' --lang LANGUAGE` |
+| Read span | `bat -pp FILE`, `bat -pp --line-range A:B FILE` |
+| List dir | `eza -la DIR`, `eza --tree -L 2 DIR` |
+| Find files | `fd PATTERN DIR` |
+| Text search | `rg -n PAT DIR` |
+| Copy files | `fcp SRC DST` |
+| Run in dir | `z DIR && CMD`, `git -C DIR`, `make -C DIR`, `rg PAT DIR` |
+| Disk/procs/sys | `dust`, `procs`, `btm` |
+| HTTP/diff/bench | `ax URL`, `delta`, `hyperfine` |
+| AST search | `sg -p 'PAT' --lang LANG` |
 
-Bound discovery output with `head -n 20`. Narrow a lookup that exceeds ten seconds.
-
-Read source code as a numbered span (the Read tool, or `bat -pp -r A:B`), so you can cite and edit `file:line`. Keep `head` and `tail` for command output.
-
-Read a long log as a verdict. A tail shows only the last step, and a chain joined with `;` exits 0 after an earlier step fails.
-
-1. Get every step's status and failure lines in one call: `rg -n -m 30 'error|FAIL|✘|\*\*\*|exited with code' LOG`.
-2. When one error repeats, count it per rule: `rg -o '\([a-zA-Z]+\)' LOG | sort | uniq -c`.
-3. Read passing output only when a count or a timing is the question.
-
-Use `ax` for HTTP. Use `curl` only after `ax` lacks the capability or returns a concrete failure.
+Cap discovery with `head -n 20`. Narrow lookups >10s. Read numbered spans (Read or `bat -pp -r A:B`) for `file:line`.
+Triage logs via `rg -n -m 30 'error|FAIL|✘|\*\*\*|exited with code' LOG` and `rg -o '\([a-zA-Z]+\)' LOG | sort | uniq -c`. Read passing output only for counts/timings. Use `ax` before `curl`.
 
 ## Waiting and background work
 
-Launch once, let the runner wait, inspect only for a reason, verify before reporting success.
-
-- **Launch**: Start each job once. Run short commands and immediate dependencies in the foreground. Use managed background execution when independent work can continue; keep the task ID and output path.
-- **Continue**: While a job runs, do independent work. When none remains and the runner resumes this session on completion, end the turn; dependent work stays pending. Finish required shell work before a foreground subagent or one-shot run ends.
-- **Waiting calls**: `sleep`, repeated `ps`/`pgrep`/`top`, repeated status checks, and rereads of an unfinished log are turns spent on the clock; skip them. A second timer, watcher, or agent whose purpose is waiting is the same call in disguise. A running job is not a reason to restart it.
-- **Inspect for a reason**: a user request, a specific failure or stall to diagnose, or a completion missing past its deadline. An unchanged check needs a new reason.
-- **Condition, not clock**: For readiness or an external system without a completion event, wait on the condition, not the clock. Use one bounded operation with a deadline and explicit success and failure states.
-- **Verify**: After completion, read the terminal status and the relevant output before claiming success. A launch, a partial log, or elapsed time is not a result.
+Launch once, let runner wait, inspect for a reason, verify first.
+- **Launch**: Short jobs foreground, independent work background (keep ID/path). Finish shell work before subagents or `claude -p` exit.
+- **No polling**: Skip `sleep`, `ps`/`pgrep`/`top`, status loops, watcher agents. Inspect on request, failure, or missed deadline.
+- **Condition**: Poll readiness only via one bounded check with deadline. Verify terminal status and output.
 
 ## Code search
 
-The Search section of the host guide names the first tool for each case. These rules hold on every host. Stop when the evidence supports action.
-
-1. **Scope**: Search inside one repository. The `~/devv` umbrella holds 65k files of sibling checkouts.
-2. **Fallback**: Without the MCP servers, run `codedb <repo> file NAME`, `codedb <repo> explain SYM`, or `codedb <repo> context --local TASK`.
-3. **Words**: When no name is known, use ranked search to find an anchor, then inspect its symbol or file.
-4. **Exhaustive**: Use `rg` for every mention, count, or absence claim. Name the searched scope.
-
-Ranked results alone cannot prove absence.
+1. **Scope**: Search one repo (`~/devv` holds 65k files).
+2. **Fallback**: `codedb <repo> file|explain|context --local` without MCP.
+3. **Words**: Anchor via ranked search, then inspect symbol/file.
+4. **Exhaustive**: `rg` proves counts/absence (name scope). Ranked search never proves absence.
 
 ## Project environments
 
-- Agent shells never run direnv's prompt hook. In a project with `.envrc`, run commands through `direnv exec . COMMAND`.
-- If direnv reports a blocked `.envrc`, ask the user. `direnv allow` runs the file's code.
+Run `.envrc` commands via `direnv exec . CMD`. Ask before `direnv allow`.
 
 ## Shell
 
-- On the Mac, agent shells run zsh, which keeps an unquoted variable as one word. Pass an argument list as an array: `args=(audit --edition facsimile); cmd "${args[@]}"`.
-- `python -m cProfile` exits 0 when the profiled script fails. Run the command once without the profiler, or read the log for `error:`.
+Zsh keeps unquoted vars as one word, so pass arrays (`cmd "${args[@]}"`). `python -m cProfile` exits 0 on failure, verify without it or check `error:`.
 
 ## mise
 
-- mise is not activated in agent shells. In a project with `mise.toml`, run its tools with `mise exec -- COMMAND` and its tasks with `mise run TASK`.
-- Run `mise install` once to fetch the versions the project pins.
-- Pin a new tool in the project with `mise use TOOL@VERSION`. The global mise config belongs to the user.
+Run `mise.toml` tools via `mise exec -- CMD`, tasks via `mise run TASK`. `mise install` once. Pin via `mise use TOOL@VER`.
 
 ## Nix
 
-On the Mac, `nix`, `nix-build`, and `nix-shell` are iets, a faster Rust Nix client. Linux hosts, commands run under `sudo`, and the daemon run the real Nix.
-
-- **Use**: Run `nix` as usual. iets runs what it implements and hands the rest to the real Nix. A stderr line `iets: falling back to nix: REASON` marks a handoff, not an error.
-- **Check a change**: Run `nix eval --raw .#ATTR.drvPath` before a build. iets caches evaluations, so a repeat eval of unchanged files returns in milliseconds.
-- **Doubt**: When iets fails or an answer looks wrong, rerun the same command with `/run/current-system/sw/bin/nix`. If the two differ, report both outputs as an iets bug. The pin is the `iets` input in `~/nix-config/flake.nix`.
+macOS `nix`/`nix-build`/`nix-shell` run `iets` (`iets: falling back to nix: REASON` is normal). Check edits with `nix eval --raw .#ATTR.drvPath`. On doubt, compare `/run/current-system/sw/bin/nix` (`~/nix-config/flake.nix`).
 
 ## Environment variables
 
-- A project with `.env.schema` uses Varlock. The schema is the typed source of truth for every variable.
-- To add a variable, declare it in `.env.schema` with `@type`, and mark a secret `@sensitive`. Then regenerate types with `varlock codegen` (usually `bun run prepare`).
-- Validate the environment with `varlock load`. Scan for leaked secrets with `varlock scan`.
-- Read values through the generated types or the process environment. Leave `.env` files to Varlock.
-- Keep `.env` loading off in mise (`_.dotenv = false` in `mise.toml`) and Bun (`env = false` in `bunfig.toml`), so Varlock checks every value.
-- To add Varlock to a project, follow `~/.agents/skills/varlock-setup/SKILL.md`.
+`.env.schema` uses Varlock (`@type`, `@sensitive`). Regen types via `varlock codegen` (`bun run prepare`), validate via `varlock load`, scan via `varlock scan`. Keep `.env` off in `mise.toml` (`_.dotenv = false`) and `bunfig.toml` (`env = false`). Add Varlock via `~/.agents/skills/varlock-setup/SKILL.md`.
 
 ## Execution style & Code Mode
 
-- **Code Mode**: Use programmatic execution (`eval` with Bun/JS or Python in OMP, or compound scripts) for bulk inspections. Filter in memory and act in one or two calls.
-- **Bulk gathering**: Retrieve status, diffs, logs, and branch state in a single pass instead of calling inspection tools one by one across multiple turns.
-- **Single-flight VCS**: Run deterministic commit, push, PR, merge, and sync sequences in one command (`jj pr ... --land`) rather than stepping turn-by-turn.
-- **Fail fast**: Start a multi-line shell script with `set -euo pipefail`. Without it, one failed step makes every later step fail too, and the real error drowns in the output.
+Batch bulk work in `eval` (Bun/JS or Python) or compound scripts (`set -euo pipefail`). Gather status/diffs/logs in one pass, chain VCS (`jj pr ... --land`).
 
 ## Version control
 
-- **Commit intent**: Commands like `jj commit`, `git commit`, `push`, and `land` are VCS operations, not test requests. Execute them directly. Do not run full test suites or build targets (`just check`, `bun build`, `test`) unless explicitly requested. Run at most `hk check`. Chain deterministic VCS operations in one command (`jj pr ... --land` or compound `&&` pipelines) instead of calling one command per turn.
-- Detect a `.jj` workspace before the first version-control operation.
-- Use `jj` in a Jujutsu workspace. Start a new repository with `jj git init --colocate`.
-- In a Git-only repository, colocate the main checkout with `jj git init --colocate` before a pull request or a parallel checkout, as the `jj` skill describes.
-- A Git worktree stays on Git and `gh` until it lands, because JJ never initializes inside one. Colocate its main checkout afterward.
-- In a Jujutsu workspace, map Git or GitHub steps to their JJ equivalents from the `jj` skill. Keep Git and `gh` for steps outside JJ.
-- Read the diff before every commit. Use `type(scope): message`.
-- Run `jj diff --stat` before `jj squash`. Pass explicit paths (`jj squash PATH...`) when another session or editor can write to the working copy.
-- When merge conflicts resolve to one side, list each merged pull request the other side loses, and ask first.
-- Use `gh` for GitHub when no host-specific GitHub tool applies.
-- Open, update, or land a pull request from JJ with `jj pr` (`--land` merges and advances trunk), per the `jj` skill. Add `--wait` when the change must pass CI before it merges. Check `jj pr --help` first, because an older installed build lacks `-m`, `--land`, and `--wait`. The `pr` skill writes the body.
-- Inspect diff shape first, then read path-scoped changes.
-- Search history with merge diffs included: `jj log -r '::@ & files(PATH)'` or `git log -m -S TEXT`. Plain `git log -S` and `git log -- PATH` can miss a merge that dropped text.
+- **VCS intent**: `commit`, `push`, `land` run at most `hk check`, no tests unless asked.
+- **JJ**: Detect `.jj` first. Use `jj` in `.jj` repos (`jj git init --colocate` for new/Git repos, never in Git worktrees). Follow the `jj` skill and `pr` skill. Check `jj pr --help` (`--land`, `--wait`).
+- **Commits**: Read diff first, use `type(scope): message`. Run `jj diff --stat` before `jj squash PATH...`. List lost merged PRs and ask before taking one conflict side.
+- **History**: Search merges (`jj log -r '::@ & files(PATH)'`, `git log -m -S TEXT`). Use `gh` when no host tool applies.
 
 ## Human review evidence
 
-1. Review the native diff. Use Hunk for a guided walkthrough; load its skill with `hunk skill path`.
-2. Explain intent and point to important lines. Add before/after screenshots or actual CLI output when behavior changes.
-3. Use `calldiff diff BASE TARGET` only when call relationships change. The wrapper pins `bunx calldiff@0.5.0`.
-4. Give Git-reading tools commit hashes. Resolve JJ revisions with `jj log --no-graph -r REV -T commit_id`.
-5. Keep views and evidence on the same revisions. Recheck hashes after edits; regenerate evidence when they differ.
-6. Report executed checks and limitations. Empty call graphs do not establish correctness; preserve human review notes.
-7. Use the `better-github-skill` skill with explicit PR numbers and `-R owner/repo` under JJ. Posting requires user authorization.
-
-Calldiff needs network access on first use. The wrapper pins its CLI version; Bun resolves transitive dependencies into its cache.
+Review diff or `hunk skill path`. Cite lines, attach screenshots/output, sync views and `jj log --no-graph -r REV -T commit_id` hashes. Use `calldiff diff BASE TARGET` only when call graphs change. Use the `better-github-skill` skill (`-R owner/repo`, posting needs auth).
 
 ## Git hooks
 
-- **hk**: Run Git hooks and project linters through hk. Global configuration installs its hooks once for every repository, so `hk install` is already done.
-- **Opt in**: A repository runs hooks once it has `hk.pkl` at its root. When a task sets up linting, formatters, or hooks, run `hk init`, review its steps, and commit `hk.pkl`. In a project with `mise.toml`, pin hk there with `mise use hk`.
-- **Check**: `hk check` covers changed files; `hk check --all` covers the tree. `hk fix` applies fixes without staging them.
-- **JJ**: `jj commit` runs no Git hooks. In a Jujutsu workspace, run `hk check` before `jj commit`.
-- **Skip**: `HK=0` skips every hk hook for one command. Use it only when the user asks.
+`hk install` is global. Opt in via `hk init` (`hk.pkl`, `mise use hk`). Run `hk check` (`--all`) or `hk fix`. Run `hk check` before `jj commit`. `HK=0` only when asked.

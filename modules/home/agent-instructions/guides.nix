@@ -21,12 +21,10 @@ let
     builtins.toFile "${name}-guides.md" (''
       ## Guides
 
-      - **Develop**: Before choosing a shell command, adding an environment variable, using version control, or setting up Git hooks, read `~/${developmentTarget}`.
-      - **Languages**: Before writing or running TypeScript, Python, Go, Rust, or Zig, read that language's file: `${languagesDir}/typescript.md`, `python.md`, `go.md`, `rust.md`, or `zig.md`.
+      - **Develop**: Read `~/${developmentTarget}` for shell, env, VCS, hooks, worktrees, JJ workspaces.
+      - **Languages**: Read `${languagesDir}/typescript.md`, python.md, go.md, rust.md, zig.md (TypeScript, Python, Go, Rust, Zig).
     '' + lib.optionalString (documentsTarget != null) ''
-      - **Documents**: Before writing an issue, specification, PRD, analysis, ADR, or GLOSSARY.md, read `~/${documentsTarget}`.
-    '' + ''
-      - **Workspaces**: Before creating a Git worktree or JJ workspace, or landing a subagent's checkout, read Parallel checkouts in `~/${developmentTarget}`.
+      - **Documents**: Read `~/${documentsTarget}` for issues, specs, PRDs, ADRs, `GLOSSARY.md`.
     '');
   languageNames = [ "typescript" "python" "go" "rust" "zig" ];
   languageGuide = guidanceDir: language:

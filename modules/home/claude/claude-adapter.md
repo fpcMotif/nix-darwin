@@ -1,22 +1,16 @@
-# CLAUDE.md (Claude adapter)
-
 ## Claude
 
-- **Ask box**: In the desktop app, call `wrap_up` before the report. Set `ask` to item 1 of What I need from you as one question, `actions` to its answers, and `blocked` when work stops. With nothing pending, omit `ask` and `actions`.
-- **PR bar**: After `jj pr` leaves a PR open, call `mcp__ccd_pr__bind_pr` with the printed URL. The desktop app cannot see that PR otherwise, and then watches its CI.
-- **JJ handoff**: In a `.jj` workspace the app's Commit and Create PR actions do not fit, so offer a `wrap_up` reply button such as "Land it". On a yes, load the `jj` skill, write the `-F` body with the `pr` skill, and run `jj pr`. Put the `Co-Authored-By` trailer in `-m` and the "Generated with" footer in the `-F` body, because `jj pr` adds neither.
-- **Chat figures**: In chat, draw a flow as ASCII boxes and arrows in a `text` block:
+- Call `wrap_up` before report (`ask`=What I need #1, `actions`, `blocked` if stopped). `mcp__ccd_pr__bind_pr` after `jj pr`.
+- In `.jj`, use `jj`, offer "Land it" (`wrap_up`), run `jj pr` (`jj`/`pr` skills, `Co-Authored-By` in `-m`, `"Generated with"` in `-F`).
+- Act on "can you"/"help me" directly. Read before overwrite/delete/push. Report denied commands. Secrets via `process.env`/`.env`. <10 disjoint subagents. Test assumption after 2 failed fixes. `commit`/`push`/`land` run `hk check` only.
+- `bun`/`bunx` JS (`pnpm` if needed, no `npm`/`npx`/`yarn`), `uv run` Py, `mbx build` Rust.
+- Chat flows use ASCII in `text`, not `mermaid`.
+```text
+┌─┐ ┌─┐
+│A│▶│B│
+└─┘ └─┘
+```
 
-  ```text
-  ┌──────┐   ┌───────┐
-  │ Edit │──▶│ Build │
-  └──────┘   └───────┘
-  ```
+## Search
 
-## Tools
-
-Hooks enforce these routes. Use the right form the first time.
-
-- **Packages**: Use bun/bunx for JavaScript, pnpm when required, uv for Python, and mbx for Rust.
-- **Search**: Ask vesalius who uses a symbol and where a feature lives. Ask fff for a file name or text. Ask codedb for a symbol or a call path. Scoped `rg` proves a count or an absence.
-- **Land**: In a `.jj` workspace, use `jj` and land with `jj pr`.
+Use `fff` (`find_files`/`grep`) for files/ids and `vesalius` (`usages`/`feature_map`) for TS/Swift callers/features. Use `codedb_explain`/`codedb_context` (`semantic=local`) for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. `.nix`/unindexed/counts/absence use `fff` or scoped `rg` (state scope), never `vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`rg`.

@@ -2,7 +2,16 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname "$0")/.." >/dev/null && pwd -P)
-doc_lock=(bun "$root/modules/home/doc-lock/doc-lock.ts")
+if [ -n "${DOC_LOCK_BIN:-}" ]; then
+  doc_lock=("$DOC_LOCK_BIN")
+elif command -v doc-lock >/dev/null 2>&1; then
+  doc_lock=(doc-lock)
+else
+  tmp_bin=$(mktemp -d "${TMPDIR:-/tmp}/doc-lock.XXXXXX")
+  trap 'rm -rf "$tmp_bin"' EXIT
+  "${CC:-cc}" -O2 -std=c11 -o "$tmp_bin/doc-lock" "$root/pkgs/claude-hooks/doc-lock.c"
+  doc_lock=("$tmp_bin/doc-lock")
+fi
 
 mode=all
 if [ "${1:-}" = "--candidates" ]; then
