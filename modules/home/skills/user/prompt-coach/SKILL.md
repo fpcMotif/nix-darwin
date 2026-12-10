@@ -20,8 +20,6 @@ Each gap has a tag, a coaching move, and a self-check question the user can ask 
 | `assumption` | The request rests on a wrong belief about how the system works. | State the true model in one sentence. | "What must be true for my request to work?" |
 | `concept` | The user lacks the term or idea that frames the problem. | Name the exact term from the symptom the user described, with a one-line definition and one close alternate. | "Is there a name for this?" |
 
-For a `concept` gap in frontend work, check this harness's skill list for `emil-engineering-vocabulary`. When it is there, quote its definition.
-
 ## Steps
 
 1. **Count**. Count earlier cards with the same tag in this folder:

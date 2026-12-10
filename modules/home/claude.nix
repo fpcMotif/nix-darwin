@@ -208,9 +208,7 @@ let
     "Bash(vesalius:*)"
 
     # Allowed by choice; a stricter config would deny these.
-    "Bash(rm -rf /)"
     "Bash(rm -rf /*)"
-    "Bash(rm -rf ~)"
     "Bash(rm -rf ~/*)"
     "Bash(git push --force:*)"
     "Bash(git push -f:*)"
@@ -254,9 +252,11 @@ let
     "Read(~/Library/**)"
   ];
 
-  # Minimal by choice: only credential dirs are denied. Plugin-skill denies
-  # come from deniedPluginSkills.
+  # Minimal by choice: credential dirs and the two whole-tree wipes are denied.
+  # Plugin-skill denies come from deniedPluginSkills.
   claudeDenyRules = [
+    "Bash(rm -rf /)"
+    "Bash(rm -rf ~)"
     "Read(~/.ssh/**)"
     "Read(~/.aws/**)"
     "Read(~/.gnupg/**)"
