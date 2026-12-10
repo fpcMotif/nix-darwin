@@ -117,7 +117,6 @@
     drafts-ledger = [ "agents" "codex" "gemini" "omp-skills" "skillshub" ];
     manage-taskboard = [ "agents" "gemini" ];
     seeded-landing-direction = [ "agents" "codex" "gemini" "skillshub" ];
-    seedmux-team = [ "agents" "claude" "gemini" ];
     simplify = [ "agents" "codex" "gemini" "omp-skills" ];
     surge = [ "agents" "claude" "codex" "gemini" ];
     tailwind-to-stylex = [ "agents" "gemini" "omp-skills" ];

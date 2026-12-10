@@ -467,30 +467,6 @@ source = "/Users/martinfan/.cache/codex-runtimes/codex-primary-runtime/plugins/o
 [features.multi_agent_v2]
 max_concurrent_threads_per_session = 13
 
-# >>> seedmux-codex-trust >>>
-# Seedmux 生成:免 Trust 弹窗的 hook 信任记录。整块可整体摘除,别手改
-[hooks.state."/Users/martinfan/.codex/hooks.json:session_start:2:0"]
-trusted_hash = "sha256:0eae3992c70ff2183c4c8c629cbd4057dde2fce7149e69b499528f3d40f0dcc2"
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:user_prompt_submit:2:0"]
-trusted_hash = "sha256:e499bb2fae137a222e401d3d2d686f9e63d80bbcf6ee668404218bf6d1f28e62"
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:pre_tool_use:2:0"]
-trusted_hash = "sha256:400c72e8e08d7f16a15410a81397385a972f1afa81fff8b910ae913f05e4fb69"
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:post_tool_use:0:0"]
-trusted_hash = "sha256:42317b3c22287a1bf4e3d6d4347c8e6748df9a6a20d27ea97cd537678fe2d6be"
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:permission_request:1:0"]
-trusted_hash = "sha256:bb8f12bbfbf0119869597134f7948597b6ca3b51b5fbd0be5e24be3ff2636dca"
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:stop:2:0"]
-trusted_hash = "sha256:cd6e40ea027096e2647413e2361dc8d677d48984edca374fa04c6c9f7e1cec59"
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:session_end:0:0"]
-trusted_hash = "sha256:2792a4d02c6a00ce8cb81c83be2236d4ac9c780874c5b8e5c885deecd546fcea"
-# <<< seedmux-codex-trust <<<
-
 [mcp_servers.codedbpro]
 command = "/Users/martinfan/bin/codedb-pro"
 args = ["--mcp"]
