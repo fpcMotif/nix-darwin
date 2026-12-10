@@ -73,14 +73,14 @@ in
   (helpers.assertTest "darwin-skill-bundle-no-mattpocock-transform"
     (
       let
-        inherit (darwinHome.martin.agentSurface.bundleSkills) pluginProvidedIds;
+        inherit (darwinHome.martin.agentSurface.bundleSkills) includeClaude pluginProvidedIds;
         explicit = darwinHome.programs.agent-skills.skills.explicit;
       in
-      lib.all
+      includeClaude || lib.all
         (id: !(builtins.elem id pluginProvidedIds) && !(lib.hasPrefix "mp-" explicit.${id}.from))
         (builtins.attrNames explicit)
     )
-    "a mattpocock skill became an explicit skill, the only place a Nix `transform` can attach; forks shadow the plugin copy and list the skill twice")
+    "with the mattpocock plugin on, a mattpocock skill became an explicit skill, the only place a Nix `transform` can attach; forks shadow the plugin copy and list the skill twice")
 
   (helpers.assertTest "darwin-skill-bundle-no-in-progress-source"
     (!(darwinHome.programs.agent-skills.sources ? mp-in-progress))

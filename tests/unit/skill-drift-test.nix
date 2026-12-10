@@ -4,7 +4,10 @@ let
   helpers = import ../lib/assertions.nix { inherit pkgs; };
 
   curation = import (self + "/modules/home/claude/skill-curation.nix");
-  inherit (import (self + "/modules/home/skill-bundle/mattpocock.nix") { inherit lib inputs; }) upstreamIds;
+  mattpocock = import (self + "/modules/home/skill-bundle/mattpocock.nix") { inherit lib inputs; };
+  inherit (mattpocock) upstreamIds;
+  upstreamText = id: builtins.readFile
+    (inputs.mattpocock-skills + "/skills/${mattpocock.rewrites.${id}.bucket}/${id}/SKILL.md");
   disabled = curation.disabledMattpocockSkills;
   leanExcluded = curation.leanExcludedMattpocockSkills;
 
@@ -32,6 +35,13 @@ let
   dirPathOf = id: if builtins.elem id userDirs then userRoot + "/${id}" else projectRoot + "/${id}";
 in
 helpers.testSuite "skill-drift" (
+  (map
+    (id: helpers.assertTest "skill-drift-rewrite-applies-${id}"
+      (lib.hasInfix mattpocock.rewrites.${id}.old (upstreamText id)
+        && !(lib.hasInfix mattpocock.rewrites.${id}.old (mattpocock.rewrite id (upstreamText id))))
+      "upstream '${id}' no longer contains the sentence its rewrite replaces; update `rewrites` in skill-bundle/mattpocock.nix")
+    (builtins.attrNames mattpocock.rewrites))
+  ++
   # 1. Every exclusion term must still name a live upstream skill so upstream
   #    renames do not leave silent no-ops in the exclusion lists.
   (map

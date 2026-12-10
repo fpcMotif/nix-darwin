@@ -35,6 +35,9 @@ let
 
   inherit (mattpocock) enabledIds;
 
+  rewrittenIds = lib.optionals includeClaude
+    (builtins.filter (id: builtins.elem id enabledIds) (builtins.attrNames mattpocock.rewrites));
+
   # `link` points every target at the same store SKILL.md files. Pi de-dupes
   # skills by realpath, so the shared store paths collapse across picker dirs.
   linkTarget = name: dest: {
@@ -92,9 +95,12 @@ in
       sources = lib.listToAttrs (map (row: lib.nameValuePair row.name (rowSource row)) sourceRows);
 
       skills = {
-        enable = enabledIds;
+        enable = lib.subtractLists rewrittenIds enabledIds;
         enableAll = [ ];
-        explicit = { };
+        explicit = lib.genAttrs rewrittenIds (id: {
+          from = "mp-${mattpocock.rewrites.${id}.bucket}";
+          transform = { original, ... }: mattpocock.rewrite id original;
+        });
       };
 
       targets = lib.mapAttrs linkTarget config.martin.agentSurface.skillPlacement.pickerDirs;
