@@ -9,4 +9,4 @@
 - **Lifetime**: Foreground subagent shell jobs stop on final reply (`claude -p` ~5s later). Finish shell work first.
 - **Spans**: Read the span around an `rg` hit so wrapped lines stay visible.
 - **Review**: Use the `code-review` skill, `better-github-skill` skill, and `hunk`.
-- **Hooks**: Write per-call hooks in C (`pkgs/claude-hooks/claude-hooks.c`, helpers in `hooklib.h`, external-lib hooks beside it like `prompt-router.c`) and test via `tests/default.nix`.
+- **Hooks**: Write per-call hooks in C (`pkgs/claude-hooks/claude-hooks.c`, helpers in `hooklib.h`, external-lib hooks beside it like `signpost.c`) and test via `tests/default.nix`.

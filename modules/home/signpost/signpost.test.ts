@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const binary = process.env.PROMPT_ROUTER_BIN!;
+const binary = process.env.SIGNPOST_BIN!;
 
 let reply: () => Response = () => Response.json({});
 const requests: Record<string, any>[] = [];
@@ -23,7 +23,7 @@ const choice = (probabilities: Record<string, number>) => {
 };
 
 function tempDir(): string {
-  return mkdtempSync(join(tmpdir(), "prompt-router-"));
+  return mkdtempSync(join(tmpdir(), "signpost-"));
 }
 
 function writeSkill(root: string, dir: string, front: string) {
@@ -54,7 +54,7 @@ async function route(prompt: string, opts: { home?: string; cwd?: string; key?: 
   const state = tempDir();
   reply = () => new Response(JSON.stringify(opts.answer ?? {}), { status: opts.status ?? 200 });
   requests.length = 0;
-  const env: Record<string, string> = { HOME: home, XDG_STATE_HOME: state, PROMPT_ROUTER_ENDPOINT: server.url.href, PATH: `${noKeychain}:/usr/bin:/bin` };
+  const env: Record<string, string> = { HOME: home, XDG_STATE_HOME: state, SIGNPOST_ENDPOINT: server.url.href, PATH: `${noKeychain}:/usr/bin:/bin` };
   if (opts.key !== null) env.GEMINI_API_KEY = opts.key ?? "test-key";
   const proc = Bun.spawn([binary], {
     stdin: Buffer.from(JSON.stringify({ hook_event_name: "UserPromptSubmit", prompt, cwd: opts.cwd ?? codedbRepo })),
@@ -65,7 +65,7 @@ async function route(prompt: string, opts: { home?: string; cwd?: string; key?: 
   expect(await proc.exited).toBe(0);
   let log: Record<string, any>[] = [];
   try {
-    log = readFileSync(join(state, "prompt-router/log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    log = readFileSync(join(state, "signpost/log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   } catch {}
   return { output, requests: [...requests], log };
 }

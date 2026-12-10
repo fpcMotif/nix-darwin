@@ -22,7 +22,7 @@
     ./git.nix
     ./hk.nix
     ./doc-lock
-    ./prompt-router
+    ./signpost
     ./recall
     ./jujutsu.nix
     ./workspace-backend

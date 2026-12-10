@@ -197,10 +197,10 @@ lib.fix (checks: {
     bun ${../modules/home/doc-lock/agent-extension-test.ts} ${pkgs.martin.doc-lock-extension}
     touch $out
   '';
-  unit-prompt-router = pkgs.runCommand "unit-prompt-router" { nativeBuildInputs = [ pkgs.bun ]; } ''
+  unit-signpost = pkgs.runCommand "unit-signpost" { nativeBuildInputs = [ pkgs.bun ]; } ''
     export HOME=$TMPDIR
-    cp ${../modules/home/prompt-router/prompt-router.test.ts} prompt-router.test.ts
-    PROMPT_ROUTER_BIN=${lib.getExe pkgs.martin.prompt-router} bun test ./prompt-router.test.ts
+    cp ${../modules/home/signpost/signpost.test.ts} signpost.test.ts
+    SIGNPOST_BIN=${lib.getExe pkgs.martin.signpost} bun test ./signpost.test.ts
     touch $out
   '';
   unit-claude-settings-ownership = callTest ./unit/claude-settings-ownership-test.nix { };
