@@ -56,7 +56,7 @@ let
     if docLock
     then "Comments change only in docs work, per the Docs lock in CLAUDE.md. There, keep a comment only for a non-obvious *why* the code can't show."
     else "Keep a comment only for a non-obvious *why* the code can't show.";
-  pstackModelsIntro = "Role defaults. The Agent tool's `model` parameter takes an alias: `fable` is Fable 5.1, `opus` is Opus 5, `sonnet` is Sonnet 5, `haiku` is Haiku 4.5. `~/.claude/pstack-models.md` is installed by nix with every role and overrides each line below; change a model there, not here.";
+  pstackModelsIntro = "Role defaults. The Agent tool's `model` parameter takes an alias: `fable` is Fable 5.2, `opus` is Opus 5.5, `sonnet` is Sonnet 5.5, `haiku` is Haiku 5.5. `~/.claude/pstack-models.md` is installed by nix with every role and overrides each line below; change a model there, not here.";
   pstackTransform = id: { original, ... }:
     let
       body = lib.replaceStrings
@@ -77,6 +77,7 @@ let
           "- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking."
           "Read the leaf skill in full for any principle you apply. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name."
           "Cite only principles whose leaf SKILL.md you read this session."
+          "Keep every item the playbook's reply names, each rendered as prose, with no section headers."
           "Role defaults, stamped from `plugins/pstack/models.json` (edit there, rerun `tools/generate.mjs`). A matching role line in the `pstack-models.md` override sheet overrides each at runtime; `/setup-pstack` writes it and lists its path per runtime."
           "`/setup-pstack` writes it and lists its path per runtime"
           "(`/setup-pstack` lists its path per runtime)"
@@ -108,6 +109,7 @@ let
           "- A fork you could settle by running something → sketch it with the **prototype** skill (`/prototype`) instead of asking. It keeps the sketch as a primary source on a `prototype/<name>` branch."
           "Every **principle-…** id below is a section of the **pstack-principles** skill. Read that section in full for any principle you apply. Each entry names when it applies."
           "Cite only principles whose section you read this session."
+          "Keep every item the playbook's reply names, in the shape the Final report section of CLAUDE.md sets."
           pstackModelsIntro
           "nix installs it at `~/.claude/pstack-models.md`"
           "(nix installs it at `~/.claude/pstack-models.md`)"
@@ -171,7 +173,7 @@ let
   pstackModelsSheetText = ''
     # pstack model configuration
 
-    Nix-owned: modules/home/claude/pstack.nix, pstackModelRoles. One line per pstack role; each overrides the default the skill's Models section states. Values are the Agent tool's aliases: fable is Fable 5.1, opus is Opus 5, sonnet is Sonnet 5, haiku is Haiku 4.5. The hardest changes in any role go to the strongest judgment model.
+    Nix-owned: modules/home/claude/pstack.nix, pstackModelRoles. One line per pstack role; each overrides the default the skill's Models section states. Values are the Agent tool's aliases: fable is Fable 5.2, opus is Opus 5.5, sonnet is Sonnet 5.5, haiku is Haiku 5.5. The hardest changes in any role go to the strongest judgment model.
 
   '' + lib.concatMapStringsSep "\n" (r: "${r.role}: ${r.models}") pstackModelRoles + "\n";
   pstackModelsSheet = pkgs.writeText "pstack-models.md" pstackModelsSheetText;
