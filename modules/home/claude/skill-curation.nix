@@ -54,7 +54,7 @@ in
   removedSkillIds = [ "git-workflow" "lazygit" "ralph-loop" "unslop" "ub-mode" "ubiquitous-language" "design-an-interface" "claude-handoff" ] ++ interfacesSkillNames;
   # Ids the Claude harness already ships (e.g. anthropic-skills:notebooklm);
   # the local copy is hidden in Claude but stays visible to other agents.
-  harnessProvidedSkillIds = [ "notebooklm" ];
+  harnessProvidedSkillIds = [ ];
   convexPluginProvidedSkillIds = [ "design" ];
   handInstalledPluginSkillIds = [ ];
   inherit interfacesSkillNames;

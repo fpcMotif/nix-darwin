@@ -31,8 +31,6 @@ in
       in (visibility.codex.qa or null) == "off"
         && (visibility.codex.request-refactor-plan or null) == "off"
         && (visibility.codex.show-me or null) == "on"
-        && (visibility.claude.notebooklm or null) == "off"
-        && (visibility.antigravity.notebooklm or null) == "on"
         && (visibility.claude.show-me or null) == "on"
         && (visibility.omp.jj or null) == "on"
         && (visibility.claude.varlock-setup or null) == "absent"
@@ -41,7 +39,7 @@ in
           darwinHome.martin.agentSurface.skillsOff.${harness})
         (lib.attrNames darwinHome.martin.agentSurface.skillsOff)
     )
-    "Skill visibility should give each harness on, off, or absent: Codex turns qa off, only Claude turns notebooklm off, omp sees jj through ~/.agents/skills, and Claude cannot see the outside-claude varlock-setup")
+    "Skill visibility should give each harness on, off, or absent: Codex turns qa off, omp sees jj through ~/.agents/skills, and Claude cannot see the outside-claude varlock-setup")
 
   (helpers.assertTest "darwin-codex-skill-off-entries"
     (
@@ -68,9 +66,7 @@ in
         claudeOff = lib.attrNames (lib.filterAttrs (_: state: state == "off")
           (darwinHome.martin.agentSurface.skillPlacement.visibility.claude or { }));
       in
-      claudeOff != [ ]
-      && builtins.elem "notebooklm" claudeOff
-      && lib.sort lib.lessThan (lib.unique manifest.claudeHidden) == lib.sort lib.lessThan claudeOff
+      lib.sort lib.lessThan (lib.unique manifest.claudeHidden) == lib.sort lib.lessThan claudeOff
     )
     "Claude's hidden list should be exactly the skills Skill visibility marks off for Claude")
 

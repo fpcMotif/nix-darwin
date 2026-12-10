@@ -54,16 +54,16 @@ let
     lib.throwIf (builtins.length matches != 1)
       "skill '${id}' must exist in exactly one of skills/user or skills/project (found ${toString (builtins.length matches)})"
       ((builtins.head matches) + "/${id}");
-  skillPlacementSpec = import ./skills/placement.nix;
-  placedAudienceIds = removeAttrs skillPlacementSpec [ "hosts" ];
-  placedIds = lib.concatLists (lib.attrValues placedAudienceIds) ++ lib.attrNames skillPlacementSpec.hosts;
+  skillHosts = import ./skills/hosts.nix;
+  placedAudienceIds = removeAttrs skillHosts [ "hosts" ];
+  placedIds = lib.concatLists (lib.attrValues placedAudienceIds) ++ lib.attrNames skillHosts.hosts;
   duplicateIds = lib.filter (id: lib.count (x: x == id) placedIds > 1) (lib.unique placedIds);
   placedSkills =
-    lib.throwIf (duplicateIds != [ ]) "skills/placement.nix lists ${toString duplicateIds} more than once"
+    lib.throwIf (duplicateIds != [ ]) "skills/hosts.nix lists ${toString duplicateIds} more than once"
       (lib.concatMapAttrs
         (audience: ids: lib.genAttrs ids (id: { source = skillSource id; inherit audience; }))
         placedAudienceIds
-      // lib.mapAttrs (id: hosts: { source = skillSource id; audience = hosts; }) skillPlacementSpec.hosts);
+      // lib.mapAttrs (id: hosts: { source = skillSource id; audience = hosts; }) skillHosts.hosts);
 
   hasClaudeOverlay = source: builtins.isPath source && builtins.pathExists (source + "/claude");
   claudeOverlayCopy = id: source: pkgs.runCommandLocal "agent-skill-${id}-claude" { } ''
