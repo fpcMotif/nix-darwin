@@ -4,7 +4,7 @@ let
   docLockGuide = ../../modules/home/doc-lock/guide.md;
   guideHosts = startupSections: workspaceGuide: (import ../../modules/home/agent-instructions/guides.nix {
     inherit lib pkgs startupSections;
-    developmentSections = [ workspaceGuide ];
+    toolingSections = [ workspaceGuide ];
   }).hosts;
   hosts = guideHosts [ docLockGuide ] ../../modules/home/workspace-backend/guide-worktrunk.md;
   dojjoHosts = guideHosts [ docLockGuide ] ../../modules/home/workspace-backend/guide-dojjo.md;
@@ -13,8 +13,8 @@ let
   workspaceGuideFits = backendHosts: required: forbidden:
     lib.all
       (host:
-        lib.all (text: lib.hasInfix text host.development.content) required
-        && lib.all (text: !(lib.hasInfix text host.development.content)) forbidden)
+        lib.all (text: lib.hasInfix text host.tooling.content) required
+        && lib.all (text: !(lib.hasInfix text host.tooling.content)) forbidden)
       (lib.attrValues backendHosts);
   hasWord = word: text:
     lib.any
@@ -24,7 +24,7 @@ let
   contentForHost = host:
     lib.concatStringsSep "\n" (map (guide: guide.content) ([
       host.startup
-      host.development
+      host.tooling
     ] ++ lib.attrValues host.languages));
   count = marker: text: builtins.length (lib.splitString marker text) - 1;
   requiredSections = [
@@ -68,7 +68,7 @@ let
   # an agent reaches for a Git worktree before it loads Parallel checkouts.
   workspacesTriggerNamesJj = host:
     lib.any
-      (line: lib.hasInfix "~/${host.development.target}" line && lib.hasInfix "JJ workspace" line)
+      (line: lib.hasInfix "~/${host.tooling.target}" line && lib.hasInfix "JJ workspace" line)
       (lib.splitString "\n" host.startup.content);
   # The adapter line that links the language files must name each language,
   # or an agent writing Go never connects its task to go.md.
@@ -144,7 +144,7 @@ assert lib.all
 assert lib.all
   (host: count "## Guides" host.startup.content == 1
     && count "**Develop**" host.startup.content == 1
-    && lib.hasInfix "## Filesystem and Nix lookups" host.development.content)
+    && lib.hasInfix "## Filesystem and Nix lookups" host.tooling.content)
   (lib.attrValues hosts);
 assert lib.all
   (host: count "## Search rules" host.startup.content == 1

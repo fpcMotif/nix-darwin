@@ -86,7 +86,7 @@ in
         }
       ];
 
-      martin.agentSurface.guideSections.development = [
+      martin.agentSurface.guideSections.tooling = [
         { worktrunk = ./guide-worktrunk.md; dojjo = ./guide-dojjo.md; }.${backend}
       ];
 
