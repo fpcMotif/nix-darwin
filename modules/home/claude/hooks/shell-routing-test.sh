@@ -1,6 +1,6 @@
 #!/bin/bash
 HOOK=${1:-$(dirname "$0")/../../../../result/bin/shell-routing}
-ADAPTER=${2:-$(dirname "$0")/../claude-adapter.md}
+ADAPTER=${2:-$(dirname "$0")/../adapter.md}
 fail=0
 expect() { if [ "$2" != "$3" ]; then fail=$((fail + 1)); printf 'FAIL %s\n  got:  %s\n  want: %s\n' "$1" "$2" "$3"; fi; }
 

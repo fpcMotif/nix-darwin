@@ -7,15 +7,15 @@ Use purpose-built tools when exposed, else fallback.
 | Read span | `bat -pp FILE`, `bat -pp --line-range A:B FILE` |
 | List dir | `eza -la DIR`, `eza --tree -L 2 DIR` |
 | Find files | `fd PATTERN DIR` |
-| Text search | `rg -n PAT DIR` |
+| Text search | `bgrep -n PAT DIR` |
 | Copy files | `fcp SRC DST` |
-| Run in dir | `z DIR && CMD`, `git -C DIR`, `make -C DIR`, `rg PAT DIR` |
+| Run in dir | `z DIR && CMD`, `git -C DIR`, `make -C DIR`, `bgrep PAT DIR` |
 | Disk/procs/sys | `dust`, `procs`, `btm` |
 | HTTP/diff/bench | `ax URL`, `delta`, `hyperfine` |
 | AST search | `sg -p 'PAT' --lang LANG` |
 
 Cap discovery with `head -n 20`. Narrow lookups >10s. Read numbered spans (Read or `bat -pp -r A:B`) for `file:line`.
-Triage logs via `rg -n -m 30 'error|FAIL|✘|\*\*\*|exited with code' LOG` and `rg -o '\([a-zA-Z]+\)' LOG | sort | uniq -c`. Read passing output only for counts/timings. Use `ax` before `curl`.
+Triage logs via `bgrep -n -m 30 'error|FAIL|✘|\*\*\*|exited with code' LOG` and `bgrep -o '\([a-zA-Z]+\)' LOG | sort | uniq -c`. Read passing output only for counts/timings. Use `ax` before `curl`.
 
 ## Waiting and background work
 
@@ -29,7 +29,7 @@ Launch once, let runner wait, inspect for a reason, verify first.
 1. **Scope**: Search one repo (`~/devv` holds 65k files).
 2. **Fallback**: `codedb <repo> file|explain|context --local` without MCP.
 3. **Words**: Anchor via ranked search, then inspect symbol/file.
-4. **Exhaustive**: `rg` proves counts/absence (name scope). Ranked search never proves absence.
+4. **Exhaustive**: `bgrep` proves counts/absence (name scope). Ranked search never proves absence.
 
 ## Project environments
 

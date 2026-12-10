@@ -9,7 +9,7 @@ stdenv.mkDerivation {
 
   buildPhase = ''
     runHook preBuild
-    $CC -O2 -Wall -Wextra -Werror -std=c11 -o claude-hooks claude-hooks.c
+    $CC -O2 -Wall -Wextra -Werror -std=c11 -o claude-hooks hooks.c
     runHook postBuild
   '';
 

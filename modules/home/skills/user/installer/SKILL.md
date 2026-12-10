@@ -26,7 +26,7 @@ Execute and record created binaries in the install registry:
 ax <URL> --body | bashka --name <pkg> [--yes]
 ```
 
-- `--name <pkg>`: required for clean tracking in `~/.local/share/bashka/installed.toml`.
+- `--name <pkg>`: required for clean tracking in `~/Library/Application Support/bashka/installed.toml` (macOS) or `~/.local/share/bashka/installed.toml` (Linux).
 - `--yes`: auto-approves safe prompts up to the strong gate.
 
 ### 3. Verify
@@ -42,3 +42,4 @@ bashka info <pkg> && <pkg> --version
 - **Lifecycle**:
   - `bashka list`: view tracked packages.
   - `bashka remove <pkg>`: delete all recorded binaries and created directories.
+  - `bashka update <pkg>`: cannot auto-refetch packages piped from `ax` (`Source: <stdin>`); re-run `ax <URL> --body | bashka --name <pkg> --yes` to update.

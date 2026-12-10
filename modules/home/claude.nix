@@ -180,6 +180,7 @@ let
     "Bash(eza:*)"
     "Bash(bat:*)"
     "Bash(rg:*)"
+    "Bash(bgrep:*)"
     "Bash(dust:*)"
     "Bash(procs:*)"
     "Bash(btm:*)"

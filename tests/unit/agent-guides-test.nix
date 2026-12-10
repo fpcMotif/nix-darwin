@@ -80,7 +80,7 @@ let
         && lib.all (name: lib.hasInfix name line) [ "TypeScript" "Python" "Go" "Rust" "Zig" ])
       (lib.splitString "\n" host.startup.content);
   bannedTerms = [ "gemini" "deepwiki" "mgrep" "lazygit" "deep-research" "chezmoi" ];
-  requiredTools = [ "fd" "rg" "bat" "eza" "dust" "procs" "btm" "ax" "delta" "hyperfine" ];
+  requiredTools = [ "fd" "bgrep" "bat" "eza" "dust" "procs" "btm" "ax" "delta" "hyperfine" ];
   noModelCache = text: lib.all (term: !(lib.hasInfix term text)) [
     "gpt-"
     "Gemini"
@@ -159,7 +159,7 @@ assert lib.all
     ../../modules/home/agent-instructions/AGENTS.md
     ../../modules/home/agent-instructions/codex/AGENTS.md
     ../../modules/home/agent-instructions/omp/agent/AGENTS.md
-    ../../modules/home/claude/claude-adapter.md
+    ../../modules/home/claude/adapter.md
   ];
 assert hosts.antigravity.startup.target == ".gemini/config/AGENTS.md";
 assert lib.hasInfix "## Planning" hosts.antigravity.startup.content;
