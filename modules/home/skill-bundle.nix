@@ -38,6 +38,25 @@ let
   rewrittenIds = lib.optionals includeClaude
     (builtins.filter (id: builtins.elem id enabledIds) (builtins.attrNames mattpocock.rewrites));
 
+  bundleAudience = if includeClaude then "pickers" else "pickers-outside-claude";
+
+  rewrittenDrv = id:
+    let
+      src = inputs.mattpocock-skills + "/skills/${mattpocock.rewrites.${id}.bucket}/${id}";
+      rewrittenText = mattpocock.rewrite id (builtins.readFile (src + "/SKILL.md"));
+    in
+    pkgs.runCommandLocal "mattpocock-skill-${id}" { } ''
+      mkdir -p "$out"
+      for f in ${src}/*; do
+        fname="$(basename "$f")"
+        if [ "$fname" != "SKILL.md" ]; then
+          ln -s "$f" "$out/$fname"
+        fi
+      done
+      cp ${pkgs.writeText "SKILL.md" rewrittenText} "$out/SKILL.md"
+      chmod 0444 "$out/SKILL.md"
+    '';
+
   # `link` points every target at the same store SKILL.md files. Pi de-dupes
   # skills by realpath, so the shared store paths collapse across picker dirs.
   linkTarget = name: dest: {
@@ -81,11 +100,12 @@ in
       };
     }
     // lib.mapAttrs (_: source: { inherit source; audience = "pickers"; }) addy.tier1Drvs
-    // lib.mapAttrs (_: source: { inherit source; audience = "pack-web"; }) addy.packWebDrvs;
+    // lib.mapAttrs (_: source: { inherit source; audience = "pack-web"; }) addy.packWebDrvs
+    // lib.genAttrs rewrittenIds (id: { source = rewrittenDrv id; audience = bundleAudience; });
 
     martin.agentSurface.bundleSkills = {
       ids = enabledIds;
-      audience = if includeClaude then "pickers" else "pickers-outside-claude";
+      audience = bundleAudience;
       pluginProvidedIds = enabledIds;
     };
 
@@ -97,10 +117,7 @@ in
       skills = {
         enable = lib.subtractLists rewrittenIds enabledIds;
         enableAll = [ ];
-        explicit = lib.genAttrs rewrittenIds (id: {
-          from = "mp-${mattpocock.rewrites.${id}.bucket}";
-          transform = { original, ... }: mattpocock.rewrite id original;
-        });
+        explicit = { };
       };
 
       targets = lib.mapAttrs linkTarget config.martin.agentSurface.skillPlacement.pickerDirs;
