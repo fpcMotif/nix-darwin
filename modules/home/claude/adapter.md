@@ -1,6 +1,6 @@
 ## Claude
 
-- Call `wrap_up` before report (`ask`=What I need #1, `actions`, `blocked` if stopped). `mcp__ccd_pr__bind_pr` after `jj pr`.
+- Call `wrap_up` before report (`ask`=What I need #1, `actions`, `blocked` if stopped). `mcp__ccd_pr__bind_pr` after `jj pr` without `--land`.
 - In `.jj`, use `jj`, offer "Land it" (`wrap_up`), run `jj pr` (`jj`/`pr` skills, `Co-Authored-By` in `-m`, `"Generated with"` in `-F`).
 - Act on "can you"/"help me" directly. Read before overwrite/delete/push. Report denied commands. Secrets via `process.env`/`.env`. <10 disjoint subagents. Test assumption after 2 failed fixes. `commit`/`push`/`land` run `hk check` only.
 - `bun`/`bunx` JS (`pnpm` if needed, no `npm`/`npx`/`yarn`), `uv run` Py, `mbx build` Rust.
