@@ -141,8 +141,9 @@ static int run_shell_routing(const JVal *root) {
   const char *route =
       "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
       "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
-      "shell-guard rewrites cd->z, cp->fcp, sed -n->bat, grep -r->bgrep, rg->bgrep, "
-      "find DIR -name PAT->fd, git init, git worktree add, and zsh PIPESTATUS.";
+      "shell-guard denies cd->z and grep -r->bgrep, naming the command to rerun; it rewrites "
+      "cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, git init, git worktree add, "
+      "and zsh PIPESTATUS.";
   Buf msg, out;
   buf_init(&msg);
   buf_init(&out);
@@ -605,6 +606,13 @@ static void strlist_push_unique(StrList *l, const char *s) {
     if (strcmp(l->items[i], s) == 0) return;
   }
   strlist_push(l, xstrdup(s));
+}
+
+static bool strlist_contains(const StrList *l, const char *s) {
+  for (size_t i = 0; i < l->len; i++) {
+    if (strcmp(l->items[i], s) == 0) return true;
+  }
+  return false;
 }
 
 static char *strip_heredocs(const char *cmd) {
@@ -1519,7 +1527,7 @@ static bool split_tokens_q(const char *s, size_t len, StrList *raws, StrList *va
    search. Returns NULL when the segment is not a recursive grep or when some
    flag or pattern has no faithful bgrep form, which leaves the command alone
    rather than running a different search than the one that was asked for. */
-static char *grep_seg_to_bgrep(const char *seg, size_t len) {
+static char *grep_seg_to_bgrep(const char *seg, size_t len, bool *recursive_out) {
   StrList raws, vals, extra, operands, tail;
   strlist_init(&raws);
   strlist_init(&vals);
@@ -1528,6 +1536,7 @@ static char *grep_seg_to_bgrep(const char *seg, size_t len) {
   strlist_init(&tail);
   char *out = NULL;
   char *pat_ere = NULL;
+  if (recursive_out) *recursive_out = false;
 
   if (!split_tokens_q(seg, len, &raws, &vals)) goto done;
   size_t n = raws.len;
@@ -1659,6 +1668,7 @@ static char *grep_seg_to_bgrep(const char *seg, size_t len) {
     }
   }
 
+  if (recursive_out) *recursive_out = recursive;
   if (bail || !recursive || !pat_val) goto done;
   if (pat_raw && strncmp(pat_raw, "$'", 2) == 0) goto done;
   if (pat_val[0] == '-') pat_from_e = true;
@@ -1791,7 +1801,7 @@ static char *rewrite_grep_segments(char *cmd, StrList *rewrites) {
       size_t seg_end = j;
       while (seg_end > i && isspace((unsigned char)cmd[seg_end - 1])) seg_end--;
 
-      char *repl = grep_seg_to_bgrep(cmd + i, seg_end - i);
+      char *repl = grep_seg_to_bgrep(cmd + i, seg_end - i, NULL);
       if (repl) {
         char *next = replace_span(cmd, (regoff_t)i, (regoff_t)seg_end, repl);
         free(repl);
@@ -2179,6 +2189,23 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           rc = 2;
           goto done;
         }
+        if (strcmp(fw, "grep") == 0 || strcmp(fw, "egrep") == 0 || strcmp(fw, "fgrep") == 0) {
+          bool rec = false;
+          char *as_bgrep = grep_seg_to_bgrep(seg, strlen(seg), &rec);
+          if (rec) {
+            if (as_bgrep) buf_printf(deny_out, "shell-guard: recursive grep is denied. Run: %s", as_bgrep);
+            else
+              buf_put(deny_out,
+                      "shell-guard: recursive grep is denied. Use 'bgrep PAT DIR' "
+                      "(drop-in rg replacement; -g GLOB for --include, extended regex). Pipes ok.");
+            free(as_bgrep);
+            free(fw);
+            free(work_dir);
+            rc = 2;
+            goto done;
+          }
+          free(as_bgrep);
+        }
         if (strcmp(fw, "cd") == 0) {
           buf_put(deny_out,
                   "shell-guard: use 'z DIR && CMD' instead of cd, or dir flags "
@@ -2463,6 +2490,28 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       goto done;
     }
     buf_free(&no_sq);
+  }
+
+  bool teach_cd = strlist_contains(&rewrites, "cd DIR -> z DIR");
+  bool teach_grep = strlist_contains(&rewrites, "grep -r -> bgrep");
+  if (teach_cd || teach_grep) {
+    buf_put(deny_out, "shell-guard: ");
+    if (teach_cd && teach_grep) {
+      buf_put(deny_out,
+              "cd and recursive grep are denied. Reach for dir flags ('git -C DIR', "
+              "'bgrep PAT DIR', 'bat DIR/FILE') and bgrep first");
+    } else if (teach_cd) {
+      buf_put(deny_out,
+              "cd is denied. Reach for a dir flag first ('git -C DIR', 'bgrep PAT DIR', "
+              "'bat DIR/FILE'), and 'z DIR && CMD' only when the command has none");
+    } else {
+      buf_put(deny_out,
+              "recursive grep is denied. bgrep is the search tool; non-recursive grep on a named "
+              "file and grep as a pipe filter are fine");
+    }
+    buf_printf(deny_out, ". Rerun exactly this: %s", cmd);
+    rc = 2;
+    goto done;
   }
 
   if (strcmp(cmd, orig_cmd) != 0) {

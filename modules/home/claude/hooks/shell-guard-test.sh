@@ -20,6 +20,14 @@ rewrite() {
   [ -n "$got" ] || got="<none>"
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL rewrite: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
 }
+teach() {
+  want=$1; cmd=$2; cwd=${3:-$PLAIN}; n=$((n + 1))
+  out=$(jq -cn --arg c "$cmd" --arg d "$cwd" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' \
+    | "$HOOK" 2>&1 >/dev/null); rc=$?
+  got=${out#*Rerun exactly this: }
+  [ "$rc" -eq 2 ] || got="<allowed rc=$rc>"
+  if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL teach: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
+}
 
 check deny  "python3 script.py"
 check deny  "python -c 'print(1)'"
@@ -284,8 +292,8 @@ SHELL=/bin/zsh check allow "bash -c 'false | true; echo \${PIPESTATUS[0]}'"
 SHELL=/bin/zsh check allow $'bash <<\'EOF\'\nfalse | true; echo ${PIPESTATUS[0]}\nEOF'
 SHELL=/bin/bash check allow 'bun test | tee log; exit ${PIPESTATUS[0]}'
 
-rewrite "z /tmp && make test" "cd /tmp && make test"
-rewrite "z /tmp; ls" "cd /tmp; ls"
+teach   "z /tmp && make test" "cd /tmp && make test"
+teach   "z /tmp; ls" "cd /tmp; ls"
 rewrite "<none>" "(cd sub && make)"
 rewrite "<none>" $'cd /tmp && cat <<EOF\nx\nEOF'
 rewrite "bat -pp -r 1:20 file.ts" "sed -n '1,20p' file.ts"
@@ -294,42 +302,47 @@ rewrite "git show HEAD:a.ts | bat -pp -r 150:234" "git show HEAD:a.ts | sed -n 1
 rewrite "fcp a b" "cp -r a b"
 rewrite "ls && fcp a b" "ls && cp -Rp a b"
 rewrite "<none>" "cp -f a b"
-rewrite "bgrep -n legacyAuth src" "grep -rn legacyAuth src"
-rewrite "bgrep -niF -L foo ." "grep -R -niF foo ."
-rewrite "ls && bgrep -l x lib" "ls && grep -rlE x lib"
+teach   "bgrep -n legacyAuth src" "grep -rn legacyAuth src"
+teach   "bgrep -niF -L foo ." "grep -R -niF foo ."
+teach   "ls && bgrep -l x lib" "ls && grep -rlE x lib"
 rewrite "<none>" "grep -n foo file.ts"
 rewrite "<none>" "cmd | grep foo"
-rewrite "bgrep -n foo src" "grep -r -n foo src"
-rewrite "bgrep -l foo . 2>/dev/null" "grep -rl foo . 2>/dev/null"
-rewrite "LC_ALL=C bgrep -n foo src" "LC_ALL=C grep -rn foo src"
-rewrite "x=\$(bgrep -l foo src)" "x=\$(grep -rl foo src)"
+check allow "grep -n foo file.ts"
+check allow "cmd | grep foo"
+teach   "bgrep -n foo src" "grep -r -n foo src"
+teach   "bgrep -l foo . 2>/dev/null" "grep -rl foo . 2>/dev/null"
+teach   "LC_ALL=C bgrep -n foo src" "LC_ALL=C grep -rn foo src"
+teach   "x=\$(bgrep -l foo src)" "x=\$(grep -rl foo src)"
 # grep's basic regex has to become bgrep's extended regex, or the same command
 # searches for something else.
-rewrite "bgrep -n 'a|b' src" "grep -rn 'a\\|b' src"
-rewrite "bgrep -n 'a|b' src" "grep -rn \"a\\|b\" src"
-rewrite "bgrep '(ab)+c' src" "grep -r '\\(ab\\)\\+c' src"
-rewrite "bgrep 'a{2,3}' src" "grep -r 'a\\{2,3\\}' src"
-rewrite "bgrep 'a\\+b' src" "grep -r 'a+b' src"
-rewrite "bgrep '[a|b]x' src" "grep -r '[a|b]x' src"
-rewrite "bgrep 'a|b' src" "grep -rE 'a|b' src"
-rewrite "bgrep -F 'a|b' src" "grep -rF 'a|b' src"
+teach   "bgrep -n 'a|b' src" "grep -rn 'a\\|b' src"
+teach   "bgrep -n 'a|b' src" "grep -rn \"a\\|b\" src"
+teach   "bgrep '(ab)+c' src" "grep -r '\\(ab\\)\\+c' src"
+teach   "bgrep 'a{2,3}' src" "grep -r 'a\\{2,3\\}' src"
+teach   "bgrep 'a\\+b' src" "grep -r 'a+b' src"
+teach   "bgrep '[a|b]x' src" "grep -r '[a|b]x' src"
+teach   "bgrep 'a|b' src" "grep -rE 'a|b' src"
+teach   "bgrep -F 'a|b' src" "grep -rF 'a|b' src"
 rewrite "<none>" "grep -r '\\(a\\)\\1' src"
 # --include lands either side of the pattern and bgrep has no such flag.
-rewrite "bgrep -g '*.ts' foo src" "grep -r --include=*.ts foo src"
-rewrite "bgrep -n -g '*.nix' foo src" "grep -rn foo src --include=*.nix"
-rewrite "bgrep -g '!*.min.js' foo src" "grep -r --exclude=*.min.js foo src"
-rewrite "bgrep -n -C 3 foo src" "grep -rn -C 3 foo src"
-rewrite "bgrep -n -e -foo src" "grep -rn -e -foo src"
-rewrite "bgrep -e -x src" "grep -r -- -x src"
-rewrite "bgrep -n -A 2 -B 1 'x|y' src" "grep -rn -A2 -B 1 \"x\\|y\" src"
+teach   "bgrep -g '*.ts' foo src" "grep -r --include=*.ts foo src"
+teach   "bgrep -n -g '*.nix' foo src" "grep -rn foo src --include=*.nix"
+teach   "bgrep -g '!*.min.js' foo src" "grep -r --exclude=*.min.js foo src"
+teach   "bgrep -n -C 3 foo src" "grep -rn -C 3 foo src"
+teach   "bgrep -n -e -foo src" "grep -rn -e -foo src"
+teach   "bgrep -e -x src" "grep -r -- -x src"
+teach   "bgrep -n -A 2 -B 1 'x|y' src" "grep -rn -A2 -B 1 \"x\\|y\" src"
 rewrite "<none>" "grep -r"
 rewrite "<none>" "grep -rC src"
 rewrite "<none>" "grep -r 'unterminated src"
-rewrite "( bgrep -l a b ) && { bgrep -n c d; }" "( grep -rl a b ) && { grep -rn c d; }"
+teach   "( bgrep -l a b ) && { bgrep -n c d; }" "( grep -rl a b ) && { grep -rn c d; }"
 rewrite "<none>" "echo \"grep -r a b\""
-rewrite "bgrep --no-filename --no-messages foo src" "grep -rhs foo src"
+teach   "bgrep --no-filename --no-messages foo src" "grep -rhs foo src"
 rewrite "<none>" "grep -rz foo src"
 rewrite "<none>" "grep -r --binary-files=text foo src"
+teach   "z /tmp && bgrep -n foo src" "cd /tmp && grep -rn foo src"
+TOOL_GUARD_OFF=1 check allow "cd /tmp && grep -rn foo src"
+TOOL_GUARD_OFF=1 rewrite "<none>" "cd /tmp && grep -rn foo src"
 rewrite "bgrep -n foo src" "rg -n foo src"
 rewrite "ls | bgrep foo" "ls | rg foo"
 rewrite "<none>" "echo 'a|rg foo'"
