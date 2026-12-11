@@ -14,8 +14,11 @@
 
 ## Delegation
 
-- **Scope**: Work here unless disjoint files, context sweeps, or fresh checks. <10 subagents unless asked for scale.
-- **Brief**: Goal, constraints, owned paths, shared types, checkout path, done-when check. Delegates edit only assigned paths and return paths, checks, `file:line`, questions. Verify replies.
+- **Zero-LLM first**: Run deterministic bulk work via `swarm-run dag`, `sg -U`, or one compound script before spawning subagents.
+- **Parallel waves**: Decompose into a DAG and dispatch each disjoint wave in one turn (`run_in_background`). Never serialize independent workers.
+- **Scope**: Work here unless disjoint files, context sweeps, or fresh checks. Match concurrency to disjoint slices (default <=12).
+- **Pre-packed brief**: Pass goal, constraints, exact `file:line`, shared types, owned paths, checkout path, verify command, and compact return shape.
+- **Batch and verify**: Workers batch independent tool calls per turn, write large details to disk, and return concise verdicts. Parent verifies 100% slice coverage, retries failed shards only, and verifies the integrated diff.
 
 ## Completion
 

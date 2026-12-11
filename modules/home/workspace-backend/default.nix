@@ -23,12 +23,12 @@ let
   # Use a stable hook path so a wt bump does not strand a store path in settings.json.
   marker = state: "$HOME/.claude/hooks/worktrunk-marker.sh ${state}";
   markerHooks = [
-    { event = "UserPromptSubmit"; matcher = ""; command = marker "working"; }
-    { event = "Notification"; matcher = ""; command = marker "waiting"; }
-    { event = "PreToolUse"; matcher = "AskUserQuestion"; command = marker "waiting"; }
-    { event = "PermissionRequest"; matcher = ""; command = marker "waiting"; }
-    { event = "Stop"; matcher = ""; command = marker "waiting"; }
-    { event = "SessionEnd"; matcher = ""; command = marker "clear"; }
+    { event = "UserPromptSubmit"; matcher = ""; command = marker "working"; async = true; }
+    { event = "Notification"; matcher = ""; command = marker "waiting"; async = true; }
+    { event = "PreToolUse"; matcher = "AskUserQuestion"; command = marker "waiting"; async = true; }
+    { event = "PermissionRequest"; matcher = ""; command = marker "waiting"; async = true; }
+    { event = "Stop"; matcher = ""; command = marker "waiting"; async = true; }
+    { event = "SessionEnd"; matcher = ""; command = marker "clear"; async = true; }
   ];
   # Replaces Claude's built-in `git worktree add`, which ignores JJ and bases subagents on the default branch.
   # The script links symlinkDirectories and copies .worktreeinclude, which a WorktreeCreate hook disables.

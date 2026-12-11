@@ -9,5 +9,5 @@ The workspace backend is dojjo, an experimental layer over JJ workspaces. Worktr
 - **Destructive**: `djo remove`, `djo merge`, and `djo prune` abandon revisions or delete directories. Run them only when the user asks.
 - **Git**: In a Git-only repository, colocate the main checkout with `jj git init --colocate`, then follow **Jujutsu**.
 - **Subagents**: Claude Code's `isolation: "worktree"` runs `agent-checkout create`. In a `.jj` repository it makes a JJ workspace that holds a copy of your uncommitted work. Antigravity subagents still get Git worktrees.
-- **Land**: When a subagent finishes in its own checkout, run `agent-checkout land NAME` in the main workspace. NAME is the JJ workspace name, the Git branch, or the checkout path. It moves the commits under `@` and removes the checkout.
+- **Land**: When subagents finish, run `agent-checkout land NAME1 NAME2 ...` in the main workspace. Pass one or more JJ workspace names, Git branches, or checkout paths. It moves those commits under `@` and removes the checkouts.
 - **Mismatch**: If `djo` runs inside a Git worktree, stop and report it. JJ never initializes inside one.
