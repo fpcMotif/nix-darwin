@@ -187,30 +187,6 @@ static int run_browser_file_guard(const JVal *root) {
   return 0;
 }
 
-static int run_vesalius_language_guard(const JVal *root) {
-  if (env_nonempty("VESALIUS_LANGUAGE_GUARD_OFF") || !root) return 0;
-  const JVal *ti = jobj_get(root, "tool_input");
-  if (!ti || ti->type != J_OBJ) return 0;
-  const char *target = jobj_str(ti, "target");
-  if (!target) target = jobj_str(ti, "focus");
-  if (!target) target = jobj_str(ti, "path");
-  if (!target) return 0;
-  const char *repo = jobj_str(root, "cwd");
-  if (!repo || !repo[0]) repo = ".";
-  size_t cut = strcspn(target, "#:");
-  char *file = xstrdup_n(target, cut);
-  if (re_match_line(file, "\\.(zig|rs|go|c|h|cc|cpp|py)$", REG_ICASE)) {
-    fprintf(stderr,
-            "vesalius-language-guard: vesalius supports TS/Swift only (%s). Use "
-            "'codedb %s outline %s', codedb_explain, or codedb_callpath (project=%s).\n",
-            file, repo, file, repo);
-    free(file);
-    return 2;
-  }
-  free(file);
-  return 0;
-}
-
 static int run_context_handoff(const JVal *root, const char *mode) {
   if (!root || !mode || strcmp(mode, "resume") != 0) return 0;
   const char *src = jobj_str(root, "source");
@@ -2940,8 +2916,6 @@ int main(int argc, char **argv) {
     rc = run_pr_body_guard(root);
   } else if (strcmp(cmd, "browser-file-guard") == 0) {
     rc = run_browser_file_guard(root);
-  } else if (strcmp(cmd, "vesalius-language-guard") == 0) {
-    rc = run_vesalius_language_guard(root);
   } else if (strcmp(cmd, "context-handoff") == 0) {
     rc = run_context_handoff(root, (arg_idx < argc) ? argv[arg_idx] : NULL);
   } else if (strcmp(cmd, "agy-guard") == 0) {
