@@ -1,4 +1,4 @@
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 {
   home.sessionVariables = {
@@ -111,6 +111,7 @@
       esac
     }
 
+  '' + lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
     claude-browser() {
       _claude_json_toggle \
         claude-browser \
@@ -132,6 +133,7 @@
         '.preferences.chicagoChoiceByOrgAccount |= with_entries(.value.enabled = false)' \
         '$label + ": " + (if ([.preferences.chicagoChoiceByOrgAccount[]?.enabled] | any) then "enabled" else "disabled" end)'
     }
+  '' + ''
 
     claude-artifacts() {
       _claude_json_toggle \
