@@ -1371,6 +1371,441 @@ static bool offset_in_quotes(const char *s, size_t pos) {
   return in_sq || in_dq;
 }
 
+static void sh_quote_into(Buf *b, const char *s) {
+  bool bare = s[0] != '\0';
+  for (const char *p = s; *p && bare; p++) {
+    if (!isalnum((unsigned char)*p) && strchr("_./:=@%,+-", *p) == NULL) bare = false;
+  }
+  if (bare) {
+    buf_put(b, s);
+    return;
+  }
+  buf_putc(b, '\'');
+  for (const char *p = s; *p; p++) {
+    if (*p == '\'') buf_put(b, "'\\''");
+    else buf_putc(b, *p);
+  }
+  buf_putc(b, '\'');
+}
+
+static char *sh_quote(const char *s) {
+  Buf b;
+  buf_init(&b);
+  sh_quote_into(&b, s);
+  return buf_take(&b);
+}
+
+static bool tok_is_redirect(const char *raw) {
+  size_t i = 0;
+  while (isdigit((unsigned char)raw[i])) i++;
+  return raw[i] == '>' || raw[i] == '<';
+}
+
+static bool tok_is_bare_redirect(const char *raw) {
+  if (!tok_is_redirect(raw)) return false;
+  size_t n = strlen(raw);
+  return n > 0 && (raw[n - 1] == '>' || raw[n - 1] == '<' || raw[n - 1] == '&');
+}
+
+/* grep's default basic regex and bgrep's extended regex differ in exactly these
+   metacharacters: escaped they are operators in BRE and literals in ERE, bare
+   the other way round. Returns NULL when no faithful translation exists. */
+static char *bre_to_ere(const char *p) {
+  static const char *flip = "|(){}+?";
+  Buf b;
+  buf_init(&b);
+  while (*p) {
+    if (*p == '[') {
+      buf_putc(&b, *p++);
+      if (*p == '^') buf_putc(&b, *p++);
+      if (*p == ']') buf_putc(&b, *p++);
+      while (*p && *p != ']') {
+        if (*p == '[' && (p[1] == ':' || p[1] == '.' || p[1] == '=')) {
+          char kind = p[1];
+          buf_put_n(&b, p, 2);
+          p += 2;
+          while (*p && !(*p == kind && p[1] == ']')) buf_putc(&b, *p++);
+          if (*p) {
+            buf_put_n(&b, p, 2);
+            p += 2;
+          }
+        } else {
+          buf_putc(&b, *p++);
+        }
+      }
+      if (*p == ']') buf_putc(&b, *p++);
+      continue;
+    }
+    if (*p == '\\' && p[1]) {
+      char c = p[1];
+      if (c >= '1' && c <= '9') {
+        buf_free(&b);
+        return NULL;
+      }
+      if (strchr(flip, c) != NULL) {
+        buf_putc(&b, c);
+      } else if (c == '<' || c == '>') {
+        buf_put(&b, "\\b");
+      } else {
+        buf_putc(&b, '\\');
+        buf_putc(&b, c);
+      }
+      p += 2;
+      continue;
+    }
+    if (strchr(flip, *p) != NULL) {
+      buf_putc(&b, '\\');
+      buf_putc(&b, *p++);
+      continue;
+    }
+    buf_putc(&b, *p++);
+  }
+  return buf_take(&b);
+}
+
+/* Quote-aware whitespace split, keeping the verbatim slice beside the unquoted
+   value. Returns false on an unterminated quote. */
+static bool split_tokens_q(const char *s, size_t len, StrList *raws, StrList *vals) {
+  size_t i = 0;
+  while (i < len) {
+    while (i < len && isspace((unsigned char)s[i])) i++;
+    if (i >= len) break;
+    size_t start = i;
+    Buf v;
+    buf_init(&v);
+    bool ok = true;
+    while (i < len && !isspace((unsigned char)s[i])) {
+      char c = s[i];
+      if (c == '\'') {
+        i++;
+        while (i < len && s[i] != '\'') buf_putc(&v, s[i++]);
+        if (i >= len) {
+          ok = false;
+          break;
+        }
+        i++;
+      } else if (c == '"') {
+        i++;
+        while (i < len && s[i] != '"') {
+          if (s[i] == '\\' && i + 1 < len) i++;
+          buf_putc(&v, s[i++]);
+        }
+        if (i >= len) {
+          ok = false;
+          break;
+        }
+        i++;
+      } else if (c == '\\' && i + 1 < len) {
+        i++;
+        buf_putc(&v, s[i++]);
+      } else {
+        buf_putc(&v, c);
+        i++;
+      }
+    }
+    if (!ok) {
+      buf_free(&v);
+      return false;
+    }
+    strlist_push(raws, xstrdup_n(s + start, i - start));
+    strlist_push(vals, buf_take(&v));
+  }
+  return true;
+}
+
+/* Translates one recursive grep segment into the bgrep that runs the same
+   search. Returns NULL when the segment is not a recursive grep or when some
+   flag or pattern has no faithful bgrep form, which leaves the command alone
+   rather than running a different search than the one that was asked for. */
+static char *grep_seg_to_bgrep(const char *seg, size_t len) {
+  StrList raws, vals, extra, operands, tail;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  strlist_init(&extra);
+  strlist_init(&operands);
+  strlist_init(&tail);
+  char *out = NULL;
+  char *pat_ere = NULL;
+
+  if (!split_tokens_q(seg, len, &raws, &vals)) goto done;
+  size_t n = raws.len;
+  size_t i = 0;
+  while (i < n && match_exact_re(vals.items[i], "^[A-Za-z_][A-Za-z0-9_]*=")) i++;
+  if (i >= n) goto done;
+
+  const char *prog = vals.items[i];
+  bool fixed = strcmp(prog, "fgrep") == 0;
+  bool ere = strcmp(prog, "egrep") == 0;
+  if (!fixed && !ere && strcmp(prog, "grep") != 0) goto done;
+  size_t prog_idx = i++;
+
+  bool recursive = false;
+  bool bail = false;
+  bool end_opts = false;
+  bool pat_from_e = false;
+  char cluster[24];
+  size_t nc = 0;
+  const char *pat_val = NULL;
+  const char *pat_raw = NULL;
+
+  for (; i < n && !bail; i++) {
+    const char *v = vals.items[i];
+    const char *raw = raws.items[i];
+    if (!end_opts && strcmp(v, "--") == 0) {
+      end_opts = true;
+      continue;
+    }
+    if (tok_is_redirect(raw)) {
+      strlist_push(&tail, xstrdup(raw));
+      if (tok_is_bare_redirect(raw) && i + 1 < n) strlist_push(&tail, xstrdup(raws.items[++i]));
+      continue;
+    }
+    if (!end_opts && v[0] == '-' && v[1] == '-') {
+      const char *eq = strchr(v, '=');
+      size_t nlen = eq ? (size_t)(eq - v) : strlen(v);
+      const char *arg = eq ? eq + 1 : NULL;
+      if (nlen == 9 && strncmp(v, "--include", 9) == 0 && arg) {
+        strlist_push(&extra, xstrdup("-g"));
+        strlist_push(&extra, sh_quote(arg));
+      } else if (nlen == 9 && strncmp(v, "--exclude", 9) == 0 && arg) {
+        Buf g;
+        buf_init(&g);
+        buf_putc(&g, '!');
+        buf_put(&g, arg);
+        char *neg = buf_take(&g);
+        strlist_push(&extra, xstrdup("-g"));
+        strlist_push(&extra, sh_quote(neg));
+        free(neg);
+      } else if (nlen == 11 && strncmp(v, "--recursive", 11) == 0) {
+        recursive = true;
+      } else if (nlen == 23 && strncmp(v, "--dereference-recursive", 23) == 0) {
+        recursive = true;
+        strlist_push(&extra, xstrdup("-L"));
+      } else if (nlen == 7 && strncmp(v, "--color", 7) == 0) {
+        continue;
+      } else {
+        bail = true;
+      }
+      continue;
+    }
+    if (!end_opts && v[0] == '-' && v[1]) {
+      for (size_t k = 1; v[k] && !bail; k++) {
+        char c = v[k];
+        if (c == 'r' || c == 'R') {
+          recursive = true;
+          if (c == 'R') strlist_push(&extra, xstrdup("-L"));
+          continue;
+        }
+        if (c == 'E') {
+          ere = true;
+          continue;
+        }
+        if (strchr("nilcwvoqHaF", c) != NULL) {
+          if (c == 'F') fixed = true;
+          if (memchr(cluster, c, nc) == NULL && nc < sizeof cluster - 1) cluster[nc++] = c;
+          continue;
+        }
+        if (c == 's') {
+          strlist_push(&extra, xstrdup("--no-messages"));
+          continue;
+        }
+        if (c == 'h') {
+          strlist_push(&extra, xstrdup("--no-filename"));
+          continue;
+        }
+        if (c == 'L') {
+          strlist_push(&extra, xstrdup("--files-without-match"));
+          continue;
+        }
+        if (strchr("efmABC", c) != NULL) {
+          const char *aval = NULL;
+          const char *araw = NULL;
+          if (v[k + 1]) {
+            aval = v + k + 1;
+          } else if (i + 1 < n) {
+            i++;
+            aval = vals.items[i];
+            araw = raws.items[i];
+          } else {
+            bail = true;
+            break;
+          }
+          if (c == 'e') {
+            if (pat_val) {
+              bail = true;
+              break;
+            }
+            pat_val = aval;
+            pat_raw = araw;
+            pat_from_e = true;
+          } else {
+            char fl[3] = { '-', c, '\0' };
+            strlist_push(&extra, xstrdup(fl));
+            strlist_push(&extra, araw ? xstrdup(araw) : sh_quote(aval));
+          }
+          break;
+        }
+        bail = true;
+      }
+      continue;
+    }
+    if (!pat_val) {
+      pat_val = v;
+      pat_raw = raw;
+    } else {
+      strlist_push(&operands, xstrdup(raw));
+    }
+  }
+
+  if (bail || !recursive || !pat_val) goto done;
+  if (pat_raw && strncmp(pat_raw, "$'", 2) == 0) goto done;
+
+  if (fixed || ere) {
+    pat_ere = xstrdup(pat_val);
+  } else {
+    pat_ere = bre_to_ere(pat_val);
+    if (!pat_ere) goto done;
+  }
+
+  Buf o;
+  buf_init(&o);
+  for (size_t k = 0; k < prog_idx; k++) {
+    buf_put(&o, raws.items[k]);
+    buf_putc(&o, ' ');
+  }
+  buf_put(&o, "bgrep");
+  if (nc) {
+    buf_put(&o, " -");
+    buf_put_n(&o, cluster, nc);
+  }
+  for (size_t k = 0; k < extra.len; k++) {
+    buf_putc(&o, ' ');
+    buf_put(&o, extra.items[k]);
+  }
+  if (pat_from_e) buf_put(&o, " -e");
+  buf_putc(&o, ' ');
+  if (pat_raw && strcmp(pat_ere, pat_val) == 0) buf_put(&o, pat_raw);
+  else sh_quote_into(&o, pat_ere);
+  for (size_t k = 0; k < operands.len; k++) {
+    buf_putc(&o, ' ');
+    buf_put(&o, operands.items[k]);
+  }
+  for (size_t k = 0; k < tail.len; k++) {
+    buf_putc(&o, ' ');
+    buf_put(&o, tail.items[k]);
+  }
+  out = buf_take(&o);
+
+done:
+  free(pat_ere);
+  strlist_free(&raws);
+  strlist_free(&vals);
+  strlist_free(&extra);
+  strlist_free(&operands);
+  strlist_free(&tail);
+  return out;
+}
+
+static char *rewrite_grep_segments(char *cmd, StrList *rewrites) {
+  for (;;) {
+    bool changed = false;
+    bool at_start = true;
+    bool in_sq = false;
+    bool in_dq = false;
+    size_t i = 0;
+    while (cmd[i]) {
+      char c = cmd[i];
+      if (in_sq) {
+        if (c == '\'') in_sq = false;
+        i++;
+        continue;
+      }
+      if (in_dq) {
+        if (c == '\\' && cmd[i + 1]) i++;
+        else if (c == '"') in_dq = false;
+        i++;
+        continue;
+      }
+      if (c == '\\' && cmd[i + 1]) {
+        i += 2;
+        at_start = false;
+        continue;
+      }
+      if (c == '\'' || c == '"') {
+        if (c == '\'') in_sq = true;
+        else in_dq = true;
+        at_start = false;
+        i++;
+        continue;
+      }
+      if (strchr(";|&()\n{", c) != NULL) {
+        at_start = true;
+        i++;
+        continue;
+      }
+      if (isspace((unsigned char)c)) {
+        i++;
+        continue;
+      }
+      if (!at_start) {
+        i++;
+        continue;
+      }
+
+      size_t j = i;
+      bool q1 = false;
+      bool q2 = false;
+      while (cmd[j]) {
+        char d = cmd[j];
+        if (q1) {
+          if (d == '\'') q1 = false;
+          j++;
+          continue;
+        }
+        if (q2) {
+          if (d == '\\' && cmd[j + 1]) j++;
+          else if (d == '"') q2 = false;
+          j++;
+          continue;
+        }
+        if (d == '\\' && cmd[j + 1]) {
+          j += 2;
+          continue;
+        }
+        if (d == '\'') {
+          q1 = true;
+          j++;
+          continue;
+        }
+        if (d == '"') {
+          q2 = true;
+          j++;
+          continue;
+        }
+        if (strchr(";|&)\n", d) != NULL) break;
+        j++;
+      }
+      size_t seg_end = j;
+      while (seg_end > i && isspace((unsigned char)cmd[seg_end - 1])) seg_end--;
+
+      char *repl = grep_seg_to_bgrep(cmd + i, seg_end - i);
+      if (repl) {
+        char *next = replace_span(cmd, (regoff_t)i, (regoff_t)seg_end, repl);
+        free(repl);
+        free(cmd);
+        cmd = next;
+        strlist_push_unique(rewrites, "grep -r -> bgrep");
+        changed = true;
+        break;
+      }
+      at_start = false;
+      i = j;
+    }
+    if (!changed) break;
+  }
+  return cmd;
+}
+
 static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
   if (!orig_cmd || !orig_cmd[0]) return 0;
   char *cmd = xstrdup(orig_cmd);

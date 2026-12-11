@@ -112,21 +112,23 @@ let
     '';
   };
 
-  autoOptimizeDrv = mkSlimSkill {
-    drvName = "auto-optimize-code-slim";
+  perfDrv = mkSlimSkill {
+    drvName = "perf-slim";
     src = inputs.auto-optimize + "/skills/auto-optimize-code";
     frontmatter = ''
       ---
-      name: auto-optimize-code
+      name: perf
       disable-model-invocation: true
-      description: "Autonomous benchmark-driven optimization loop (/auto-optimize-code)."
+      description: "Autonomous benchmark-driven optimization loop (/perf)."
       ---
     '';
     from = [
       "the prompt cache\nlives five, and the turn after a longer call writes the whole context to it\nagain, at many times the price of reading it."
+      "\n# auto-optimize-code\n"
     ];
     to = [
       "long foreground calls risk expiring the active prompt cache and rewriting the full context."
+      "\n# perf\n"
     ];
   };
 
@@ -167,8 +169,8 @@ in
         source = impeccableDrv;
         audience = "pickers-outside-claude";
       };
-      auto-optimize-code = {
-        source = autoOptimizeDrv;
+      perf = {
+        source = perfDrv;
         audience = "pickers";
       };
     }
