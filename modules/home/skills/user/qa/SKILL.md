@@ -18,17 +18,17 @@ Let the user describe the problem in their own words. Ask **at most 2-3 short cl
 - Steps to reproduce (if not obvious)
 - Whether it's consistent or intermittent
 
-Do NOT over-interview. If the description is clear enough to file, move on.
+Don't over-interview. If the description is clear enough to file, move on.
 
 ### 2. Explore the codebase for context
 
-Inspect the relevant area directly with `bgrep` or the `mcp__fff__*` tools when the scope is narrow; kick off a background Agent (`subagent_type=Explore`) only when exploring a large or unfamiliar subsystem. The goal is NOT to find a fix — it's to:
+Inspect the relevant area directly with `bgrep` or the `mcp__fff__*` tools when the scope is narrow; kick off a background Agent (`subagent_type=Explore`) only when exploring a large or unfamiliar subsystem. The goal is not to find a fix — it's to:
 
 - Learn the domain language used in that area (check GLOSSARY.md)
 - Understand what the feature is supposed to do
 - Identify the user-facing behavior boundary
 
-This context helps you write a better issue — but the issue itself should NOT reference specific files, line numbers, or internal implementation details.
+This context helps you write a better issue — but the issue itself should not reference specific files, line numbers, or internal implementation details.
 
 ### 3. Assess scope: single issue or breakdown?
 
@@ -47,74 +47,31 @@ Keep as a single issue when:
 
 ### 4. File the GitHub issue(s)
 
-Create issues with `gh issue create`. Do NOT ask the user to review first — just file and share URLs.
+Create issues with `gh issue create`. Don't ask the user to review first — just file and share URLs.
 
 Issues must be **durable** — they should still make sense after major refactors. Write from the user's perspective.
 
-#### For a single issue
-
-Use this template:
+#### Issue body template
 
 ```
 ## What happened
 
-[Describe the actual behavior the user experienced, in plain language]
+[The actual behavior the user experienced, in plain language]
 
 ## What I expected
 
-[Describe the expected behavior]
+[The expected behavior]
 
 ## Steps to reproduce
 
-1. [Concrete, numbered steps a developer can follow]
-2. [Use domain terms from the codebase, not internal module names]
-3. [Include relevant inputs, flags, or configuration]
+1. [Concrete, numbered steps a developer can follow, in the codebase's domain terms rather than internal module names, with the inputs, flags, or configuration that matter]
 
 ## Additional context
 
-[Any extra observations from the user or from codebase exploration that help frame the issue — e.g. "this only happens when using the Docker layer, not the filesystem layer" — use domain language but don't cite files]
+[Any extra observations from the user or from exploration that help frame the issue — e.g. "this only happens on the Docker layer, not the filesystem layer" — in domain language, citing no files]
 ```
 
-#### For a breakdown (multiple issues)
-
-Create issues in dependency order (blockers first) so you can reference real issue numbers.
-
-Use this template for each sub-issue:
-
-```
-## Parent issue
-
-#<parent-issue-number> (if you created a tracking issue) or "Reported during QA session"
-
-## What's wrong
-
-[Describe this specific behavior problem — just this slice, not the whole report]
-
-## What I expected
-
-[Expected behavior for this specific slice]
-
-## Steps to reproduce
-
-1. [Steps specific to THIS issue]
-
-## Blocked by
-
-- #<issue-number> (if this issue can't be fixed until another is resolved)
-
-Or "None — can start immediately" if no blockers.
-
-## Additional context
-
-[Any extra observations relevant to this slice]
-```
-
-When creating a breakdown:
-
-- **Prefer many thin issues over few thick ones** — each should be independently fixable and verifiable
-- **Mark blocking relationships honestly** — if issue B genuinely can't be tested until issue A is fixed, say so. If they're independent, mark both as "None — can start immediately"
-- **Create issues in dependency order** so you can reference real issue numbers in "Blocked by"
-- **Maximize parallelism** — the goal is that multiple people (or agents) can grab different issues simultaneously
+For a breakdown, scope "What happened" to one slice and add two sections to each sub-issue: **Parent issue** (the tracking issue's number, or "Reported during QA session") and **Blocked by** (the issues that must land first, or "None — can start immediately"). File blockers first so their numbers exist to reference. Prefer many thin issues over few thick ones, mark a blocking relationship only where B genuinely cannot be tested until A is fixed, and keep each one independently fixable so several people or agents can take different issues at once.
 
 #### Rules for all issue bodies
 
@@ -129,3 +86,5 @@ After filing, print all issue URLs (with blocking relationships summarized) and 
 ### 5. Continue the session
 
 Keep going until the user says they're done. Each issue is independent — don't batch them.
+
+Done when every problem the user raised is filed, each issue carries reproduction steps and no file paths, and the user has every URL.

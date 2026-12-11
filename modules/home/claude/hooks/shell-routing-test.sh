@@ -16,6 +16,14 @@ expect "context drops retired rewrites" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("tsc --noEmit")')" false
 resumed=$(printf '{"source":"resume"}' | "$HOOK")
 expect "resume skips duplicate injection" "$resumed" ""
+sub=$(printf '{"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"general-purpose"}' | "$HOOK")
+expect "subagent event name" "$(printf '%s' "$sub" | jq -r .hookSpecificOutput.hookEventName)" "SubagentStart"
+expect "subagent context carries the routes and the write denials" \
+  "$(printf '%s' "$sub" | jq -r '.hookSpecificOutput.additionalContext | contains("denies cd->z and grep -r->bgrep") and contains("heredoc") and contains("create with Write") and contains("sleep-poll")')" true
+expect "session context omits the subagent clause" \
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("sleep-poll")')" false
+expect "web-fetch subagent has no shell, so no routes" \
+  "$(printf '{"hook_event_name":"SubagentStart","agent_type":"web-fetch"}' | "$HOOK")" ""
 expect "the adapter does not repeat the routes" "$(grep -c -F -- '**Shell guard**' "$ADAPTER")" 0
 
 [ "$fail" -eq 0 ] || exit 1

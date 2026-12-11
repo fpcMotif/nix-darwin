@@ -30,9 +30,7 @@ Each gap has a tag, a coaching move, and a self-check question the user can ask 
 
    The count is a floor: `recall` caps its hits and reads one folder. Done when you hold a number.
 
-2. **Write the card** as the report's last lines, above any What I need from you section. The count picks the form.
-
-   **Count 0 or 1: the full card.**
+2. **Write the card** as the report's last lines, above any What I need from you section.
 
    ```markdown
    **Sharper ask** (TAG): "the rewritten request, in the user's words plus the missing piece"
@@ -42,17 +40,7 @@ Each gap has a tag, a coaching move, and a self-check question the user can ask 
 
    For a `concept` or `assumption` card, add the picture that the picture ladder below picks.
 
-   **Count 2 or 3: the retrieval card.** The user answers the question in their head before reading the answer. Recall builds memory that rereading does not.
-
-   ```markdown
-   **Sharper ask** (TAG), gap N in this folder. Before you read on: what was missing from your request?
-   ➡️ the missing piece, then the rewrite in quotes.
-   **Habit**: one concrete step that supplies this piece before the user sends a prompt.
-   ```
-
-   N is the count plus one.
-
-   **Count 4 or more: the drill offer.** Write the retrieval card, then offer one drill in one line: "Want a 3-prompt drill on TAG? I write three weak prompts, you fix them, I check." Offer it at most once per session.
+   When the tag already has earlier cards in this folder, make the user retrieve the answer before reading it, because recall builds memory that rereading does not: open with "gap N in this folder. Before you read on: what was missing from your request?" (N is the count plus one), then `➡️` the missing piece and the rewrite in quotes, and replace **Next time** with a **Habit** line naming one concrete step that supplies this piece before the user sends a prompt. When the habits have not stuck and the gap keeps returning, add one line offering a drill, at most once per session: "Want a 3-prompt drill on TAG? I write three weak prompts, you fix them, I check."
 
    Done when the card's rewrite supplies the missing piece in the user's own words.
 

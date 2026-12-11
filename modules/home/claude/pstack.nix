@@ -116,8 +116,70 @@ let
     assert lib.assertMsg (builtins.stringLength description <= maxLen) "${skill}: description exceeds ${toString maxLen} chars";
     assert lib.assertMsg (rewrittenFm != fm) "${skill}: description unchanged";
     { fm = finalFm; body = rest; };
+  pstackGuardedRewrites = {
+    poteto-mode = [
+      "Copy its steps into the todolist tool first. A step you choose not to do stays in the list with a one-line `skip: <reason>`."
+      "On Codex, read [`references/codex-tools.md`](references/codex-tools.md) for the Codex equivalent of a Claude tool, model, or skill named by these workflows. "
+    ];
+    show-me-your-work = [
+      "Lead with the reviewer's model on its own line (`reviewed by <model>`), then list each flag pointing to specific rows or moments. \"No flags\" is a valid value. The model name is not."
+    ];
+    no-prose = [
+      "Apply the **principle-encode-lessons-in-structure** skill"
+    ];
+    reflect = [
+      "node \"<plugin>/skills/reflect/scripts/"
+    ];
+  };
+  pstackGuardedAgentRewrites = {
+    "poteto-agent.md" = [ "every Task spawn" ];
+  };
+  # Each pstack skill opens with a "read the platform mapping" line per runtime.
+  # Only Claude Code runs here, so one pointer stays and the rest go. The cut is
+  # local because cross-runtime routing is pstack's own feature upstream.
+  pstackPlatformLine = runtime: ref:
+    "On ${runtime}, read the [platform mapping](../poteto-mode/references/${ref}-tools.md), including its per-skill notes, before following this skill.\n\n";
+  pstackPlatformCuts = [
+    {
+      from = pstackPlatformLine "Codex" "codex";
+      to = "On a runtime other than Claude Code, read that runtime's `../poteto-mode/references/<runtime>-tools.md` platform mapping, including its per-skill notes, before following this skill.\n\n";
+    }
+    { from = pstackPlatformLine "GitHub Copilot" "copilot"; to = ""; }
+    { from = pstackPlatformLine "Muse" "muse"; to = ""; }
+    { from = pstackPlatformLine "Antigravity" "agy"; to = ""; }
+    { from = pstackPlatformLine "OpenCode 2" "opencode"; to = ""; }
+    { from = pstackPlatformLine "Vibe" "vibe"; to = ""; }
+    {
+      from = lib.removeSuffix "\n\n" (pstackPlatformLine "Freehand" "freehand")
+        + " If the relative link is missing, find `poteto-mode` in the skill catalog and open `references/freehand-tools.md` from its directory.\n\n";
+      to = "";
+    }
+    # poteto-mode carries the same routing as one 13-runtime paragraph.
+    {
+      from = "On Codex, read [`references/codex-tools.md`](references/codex-tools.md) for the Codex equivalent of a Claude tool, model, or skill named by these workflows. ";
+      to = "On another runtime, read that runtime's mapping under `references/` for its equivalent of a Claude tool, model, or skill named by these workflows. ";
+    }
+    { from = "No one of these mappings is a cross-runtime map."; to = "No one of those mappings is a cross-runtime map."; }
+  ] ++ map
+    (r: { from = "On ${r.runtime}, read [`references/${r.ref}.md`](references/${r.ref}.md) instead. "; to = ""; })
+    [
+      { runtime = "Pi"; ref = "pi-tools"; }
+      { runtime = "GitHub Copilot"; ref = "copilot-tools"; }
+      { runtime = "Muse"; ref = "muse-tools"; }
+      { runtime = "MiniMax Code"; ref = "minimax-tools"; }
+      { runtime = "Antigravity"; ref = "agy-tools"; }
+      { runtime = "OMP"; ref = "omp-tools"; }
+      { runtime = "Kimi Code CLI"; ref = "kimi-tools"; }
+      { runtime = "Grok Build"; ref = "grok"; }
+      { runtime = "DeepSeek Harness"; ref = "dsh-tools"; }
+      { runtime = "OpenCode 2"; ref = "opencode-tools"; }
+      { runtime = "Vibe"; ref = "vibe-tools"; }
+      { runtime = "Freehand"; ref = "freehand-tools"; }
+    ];
+  missingRewriteTargets = targets: raw: builtins.filter (s: !(lib.hasInfix s raw)) targets;
   pstackTransform = id: { original, ... }:
     let
+      drifted = missingRewriteTargets (pstackGuardedRewrites.${id} or [ ]) original;
       desc = pstackDescriptions.${id} or (throw "pstackDescriptions missing id '${id}'");
       split = rewriteFrontmatterDesc {
         skill = "pstack/${id}";
@@ -127,7 +189,7 @@ let
         slashOnly = builtins.elem id pstackSlashOnlyIds;
       };
       body = lib.replaceStrings
-        [
+        (map (c: c.from) pstackPlatformCuts ++ [
           "with the **in-your-own-words** skill,"
           "pstack:poteto-agent"
           "pstack:effort-"
@@ -154,6 +216,9 @@ let
           "Before handing back, spawn a subagent on a model from another family than the one that did the work. Self-review is not a substitute."
           "Keep every item the playbook's reply names, each rendered as prose, with no section headers."
           "Role defaults, stamped from `plugins/pstack/models.json` (edit there, rerun `tools/generate.mjs`). A matching role line in the `pstack-models.md` override sheet overrides each at runtime; `/setup-pstack` writes it and lists its path per runtime."
+          "Copy its steps into the todolist tool first. A step you choose not to do stays in the list with a one-line `skip: <reason>`."
+          "Lead with the reviewer's model on its own line (`reviewed by <model>`), then list each flag pointing to specific rows or moments. \"No flags\" is a valid value. The model name is not."
+          "Apply the **principle-encode-lessons-in-structure** skill"
           "`/setup-pstack` writes `pstack-models.md`, whose per-role lines"
           "`/setup-pstack` writes it and lists its path per runtime"
           "(`/setup-pstack` lists its path per runtime)"
@@ -172,8 +237,8 @@ let
           "claude-haiku-4-5"
           " — "
           "—"
-        ]
-        [
+        ])
+        (map (c: c.to) pstackPlatformCuts ++ [
           "in your own words,"
           "poteto-agent"
           "effort-"
@@ -183,7 +248,7 @@ let
           "Write it through the Writing section of CLAUDE.md"
           "Run `find-transcript.mjs` inside `reflect/scripts/`"
           "node ~/.claude/skills/reflect/scripts/"
-          "node \"~/.claude/skills/reflect/scripts/"
+          "node \"$HOME/.claude/skills/reflect/scripts/"
           "node ~/.claude/skills/poteto-mode/scripts/check-playbooks.mjs"
           "These skills are Nix-managed symlinks under `~/.claude/skills/` and `~/.agents/skills/`, so route edits back to the source repository."
           "writing-for-agents"
@@ -200,6 +265,9 @@ let
           "For high-stakes, contested, or multi-hour unattended runs, spawn an independent reviewer (a different model family when available) before handing back. Skip for short or low-risk runs where direct verification proves the outcome."
           "Keep every item the playbook's reply names, in the shape the Final report section of CLAUDE.md sets."
           pstackModelsIntro
+          "Track its steps in the todolist when the work spans several contexts or runs unattended; a step you choose not to do then stays in the list with a one-line `skip: <reason>`."
+          "When a reviewer ran, lead with its model on its own line (`reviewed by <model>`); otherwise write `no cross-model review` and the reason. Then list each flag pointing to specific rows or moments. \"No flags\" is a valid value."
+          "Apply the **principle-encode-lessons-in-structure** section of the **pstack-principles** skill"
           "Nix writes `~/.claude/pstack-models.md`, whose per-role lines"
           "nix installs it at `~/.claude/pstack-models.md`"
           "(nix installs it at `~/.claude/pstack-models.md`)"
@@ -218,9 +286,18 @@ let
           "haiku"
           ", "
           ", "
-        ]
+        ])
         split.body;
+      platformLeft = builtins.filter (c: lib.hasInfix c.from body) pstackPlatformCuts;
+      # A skill that still routes per runtime must carry the Codex line the
+      # pointer replaces, or the whole preamble would be cut with nothing left
+      # in its place.
+      platformAnchored = !(lib.hasInfix "platform mapping](../poteto-mode/references/" original)
+        || lib.hasInfix (pstackPlatformLine "Codex" "codex") original;
     in
+    assert lib.assertMsg (drifted == [ ]) "pstack/${id}: rewrite target drifted upstream: ${builtins.toJSON drifted}";
+    assert lib.assertMsg platformAnchored "pstack/${id}: platform preamble lost its Codex anchor line";
+    assert lib.assertMsg (platformLeft == [ ]) "pstack/${id}: platform boilerplate survived the cut";
     split.fm + "\n---\n" + body + lib.optionalString (id == "poteto-mode") pstackPotetoAppendix;
 
   # The 23 principle leaves as one module, one section per upstream id, so
@@ -280,7 +357,7 @@ let
   pstackModelsSheetText = ''
     # pstack model configuration
 
-    Nix-owned: modules/home/claude/pstack.nix, pstackModelRoles. One line per pstack role; each overrides the default the skill's Models section states. Values are the Agent tool's aliases: fable is Fable 5.2, opus is Opus 5.5, sonnet is Sonnet 5.5, haiku is Haiku 5.5. The hardest changes in any role go to the strongest judgment model.
+    Nix-owned: modules/home/claude/pstack.nix, pstackModelRoles. One line per pstack role; each overrides the default the skill's Models section states. Values are the Agent tool's aliases: fable is Fable 5.2, opus is Opus 5.5, sonnet is Sonnet 5.5, haiku is Haiku 5.5.
 
   '' + lib.concatMapStringsSep "\n" (r: "${r.role}: ${r.models}") pstackModelRoles + "\n";
   pstackModelsSheet = pkgs.writeText "pstack-models.md" pstackModelsSheetText;
@@ -361,18 +438,26 @@ let
   # The agent description is a context pointer the lead reads on every turn,
   # so it states what the agent is and when to pick it, and leaves the
   # "read SKILL.md first" instruction to the body, which already carries it.
-  pstackAgentText = name: lib.replaceStrings
-    [
-      "description: Delegate subagent for code-writing and helper tasks spawned during a `/poteto-mode` run. Use for delegates, not as the runner for `/poteto-mode` itself. Spawn a fresh `poteto-agent` for each new task, and resume one only in the strict cases that poteto-mode's Subagents section names. Reads the `poteto-mode` skill's `SKILL.md` in full before any work, including its inline Principles index. Substituting `general-purpose` skips that read and drifts."
-      "Read the `poteto-mode` skill's `SKILL.md` in full before doing any work, including its inline Principles index. Use the absolute path your parent gave you. With no path, before any other work, search `\${CLAUDE_CODE_PLUGIN_CACHE_DIR:-\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins}/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.claude-plugin/plugin.json` has the highest `version`. Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent. If no such file exists, stop and tell your parent."
-      "Navigate to a leaf `principle-*` skill whenever you apply that principle."
-    ]
-    [
-      "description: Subagent for poteto-mode playbook steps. Follows pre-packed briefs directly and reads poteto-mode or principles only when named. Spawn a fresh poteto-agent per task; resume an existing one only when you need its checkout, uncommitted changes, or live process."
-      "When the caller brief already supplies exact file paths, constraints, and verify commands, skip reading `poteto-mode/SKILL.md` in full and start directly on the task. Batch independent Read, Edit, and Bash calls in the same turn instead of serializing one tool call per turn. Open `~/.claude/skills/poteto-mode/SKILL.md` (or `~/.agents/skills/poteto-mode/SKILL.md`, or the path your parent gave you) only when the brief names a playbook or leaves workflow rules unspecified."
-      "Open the matching section of the `pstack-principles` skill (`~/.claude/skills/pstack-principles/SKILL.md`) only when the brief names a principle."
-    ]
-    (builtins.readFile (inputs.pstack-claude + "/plugins/pstack/agents/${name}"));
+  pstackAgentText = name:
+    let
+      raw = builtins.readFile (inputs.pstack-claude + "/plugins/pstack/agents/${name}");
+      drifted = missingRewriteTargets (pstackGuardedAgentRewrites.${name} or [ ]) raw;
+    in
+    assert lib.assertMsg (drifted == [ ]) "pstack agent ${name}: rewrite target drifted upstream: ${builtins.toJSON drifted}";
+    lib.replaceStrings
+      [
+        "description: Delegate subagent for code-writing and helper tasks spawned during a `/poteto-mode` run. Use for delegates, not as the runner for `/poteto-mode` itself. Spawn a fresh `poteto-agent` for each new task, and resume one only in the strict cases that poteto-mode's Subagents section names. Reads the `poteto-mode` skill's `SKILL.md` in full before any work, including its inline Principles index. Substituting `general-purpose` skips that read and drifts."
+        "Read the `poteto-mode` skill's `SKILL.md` in full before doing any work, including its inline Principles index. Use the absolute path your parent gave you. With no path, before any other work, search `\${CLAUDE_CODE_PLUGIN_CACHE_DIR:-\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins}/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.claude-plugin/plugin.json` has the highest `version`. Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent. If no such file exists, stop and tell your parent."
+        "Navigate to a leaf `principle-*` skill whenever you apply that principle."
+        "every Task spawn"
+      ]
+      [
+        "description: Subagent for poteto-mode playbook steps. Follows pre-packed briefs directly and reads poteto-mode or principles only when named. Spawn a fresh poteto-agent per task; resume an existing one only when you need its checkout, uncommitted changes, or live process."
+        "When the caller brief already supplies exact file paths, constraints, and verify commands, skip reading `poteto-mode/SKILL.md` in full and start directly on the task. Batch independent Read, Edit, and Bash calls in the same turn instead of serializing one tool call per turn. Open `~/.claude/skills/poteto-mode/SKILL.md` (or `~/.agents/skills/poteto-mode/SKILL.md`, or the path your parent gave you) only when the brief names a playbook or leaves workflow rules unspecified."
+        "Open the matching section of the `pstack-principles` skill (`~/.claude/skills/pstack-principles/SKILL.md`) only when the brief names a principle."
+        "every Agent spawn"
+      ]
+      raw;
 in
 {
   inherit pstackSkillsRoot pstackPrinciples pstackSkills pstackSlashOnlyIds pstackDescriptions
