@@ -3,27 +3,50 @@
 let
   skillsRoot = inputs.addy-agent-skills + "/skills";
 
-  mkPatchedSkill = id: from: to:
+  mkSlimAddySkill = { id, description, from ? [ ], to ? [ ], exclude ? [ ], extraInstall ? "" }:
     let
-      original = builtins.readFile (skillsRoot + "/${id}/SKILL.md");
-      rewritten = lib.replaceStrings from to original;
+      raw = builtins.readFile (skillsRoot + "/${id}/SKILL.md");
+      parts = lib.splitString "\n---\n" raw;
+      fm = builtins.head parts;
+      originalBody = lib.concatStringsSep "\n---\n" (lib.drop 1 parts);
+      fmLines = lib.splitString "\n" fm;
+      folded = builtins.foldl'
+        (acc: line:
+          if lib.hasPrefix "description:" line then
+            { found = true; skipping = true; lines = acc.lines ++ [ "description: ${builtins.toJSON description}" ]; }
+          else if acc.skipping && (line == "" || lib.hasPrefix " " line || lib.hasPrefix "\t" line) then
+            acc
+          else
+            { inherit (acc) found; skipping = false; lines = acc.lines ++ [ line ]; })
+        { found = false; skipping = false; lines = [ ]; }
+        fmLines;
+      rewrittenFm = lib.concatStringsSep "\n" folded.lines;
+      body = lib.replaceStrings from to originalBody;
+      skillText = rewrittenFm + "\n---\n" + body;
+      excludeCheck = lib.concatMapStringsSep " && " (x: ''[ "$fname" != "${x}" ]'') ([ "SKILL.md" ] ++ exclude);
     in
-    assert lib.assertMsg (rewritten != original) "addy skill ${id} SKILL.md drifted upstream";
+    assert lib.assertMsg (builtins.length parts >= 2 && lib.hasPrefix "---\n" raw) "addy skill ${id} missing YAML frontmatter";
+    assert lib.assertMsg folded.found "addy skill ${id} missing description frontmatter";
+    assert lib.assertMsg (builtins.stringLength description <= 90) "addy skill ${id} description exceeds 90 chars";
+    assert lib.assertMsg (rewrittenFm != fm) "addy skill ${id} description unchanged";
+    assert lib.assertMsg (lib.all (s: lib.hasInfix s originalBody) from) "addy skill ${id} SKILL.md drifted upstream";
     pkgs.runCommandLocal "addy-skill-${id}" { } ''
       mkdir -p "$out"
       for f in ${skillsRoot}/${id}/*; do
         fname="$(basename "$f")"
-        if [ "$fname" != "SKILL.md" ]; then
+        if ${excludeCheck}; then
           ln -s "$f" "$out/$fname"
         fi
       done
-      cp ${pkgs.writeText "SKILL.md" rewritten} "$out/SKILL.md"
+      cp ${pkgs.writeText "SKILL.md" skillText} "$out/SKILL.md"
       chmod 0444 "$out/SKILL.md"
+      ${extraInstall}
     '';
 
-  constraintDrv = mkPatchedSkill "constraint-driven-development"
-    [
-      ''description: Establishes a project's quality bar as a written contract and stops agents quietly lowering it. Interviews the user on which dimensions matter, supplies sane default thresholds when they have no number in mind, records everything in CONSTRAINTS.md, and watches the diff for a weakened bar — new @ts-ignore or eslint-disable suppressions, skipped or deleted tests, assertions stripped out, unimplemented stubs, thresholds edited down. Use when no quality bar is written down, when the user says "set up constraints" or "define our standards", when the user wants dimensions they care about — accessibility, web performance, coverage — set up as enforced constraints, when an agent keeps silencing checks or skipping tests to get to green, when you need a coverage or performance threshold and don't know what number to pick, or when an agent writes more code than anyone will read.''
+  constraintDrv = mkSlimAddySkill {
+    id = "constraint-driven-development";
+    description = "Record quality standards in CONSTRAINTS.md and block weakened checks or skipped tests.";
+    from = [
       "An `npm run check`"
       "pipx install semgrep"
       "code-review-and-quality"
@@ -38,9 +61,8 @@ let
       "pip install pytest-cov"
       "npm i -D"
       "npm run"
-    ]
-    [
-      ''description: Establishes a project's quality bar in CONSTRAINTS.md and blocks weakened checks, skipped tests, or lowered thresholds. Use when setting standards or auditing diff integrity.''
+    ];
+    to = [
       "A `bun run check`"
       "uv tool install semgrep"
       "code-review"
@@ -56,10 +78,12 @@ let
       "bun add -d"
       "bun run"
     ];
+  };
 
-  securityDrv = mkPatchedSkill "security-and-hardening"
-    [
-      ''description: Hardens code against vulnerabilities. Use when auditing an input handler for vulnerabilities, when handling user input, authentication, data storage, or external integrations, or when checking a login flow is safe against the OWASP Top Ten. Use when building any feature that accepts untrusted data, manages user sessions or session cookies, or interacts with third-party services. Use when auditing dependencies for known vulnerabilities, triaging package-manager audit findings, or assessing supply-chain risk in a new package. Use when personal data or privacy compliance (GDPR, CCPA) is involved.''
+  securityDrv = mkSlimAddySkill {
+    id = "security-and-hardening";
+    description = "Harden auth, untrusted input, sessions, secrets, and dependencies against OWASP Top 10.";
+    from = [
       ''### Ask First (Requires Human Approval)
 
 - Adding new authentication flows or changing auth logic
@@ -69,9 +93,8 @@ let
 - Adding file upload handlers
 - Modifying rate limiting or throttling
 - Granting elevated permissions or roles''
-    ]
-    [
-      ''description: Hardens code against vulnerabilities (input validation, auth, sessions, OWASP Top Ten, dependency audit, privacy).''
+    ];
+    to = [
       ''### Ask First (Requires Human Approval)
 
 - Adding new authentication flows or changing production auth logic
@@ -80,50 +103,46 @@ let
 - Weakening production CORS, rate limiting, or access-control boundaries
 - Granting elevated permissions or roles''
     ];
+  };
 
-  observabilityDrv = mkPatchedSkill "observability-and-instrumentation"
-    [
-      ''description: Instruments code so production behavior is visible and diagnosable. Use when adding logging, metrics, tracing, or alerting. Use when shipping any feature that runs in production and you need evidence it works. Use when production issues are reported but you can't tell what happened from the available data.''
-    ]
-    [
-      ''description: Instruments production code with structured logging, metrics, tracing, and alerting so failures are diagnosable.''
-    ];
+  observabilityDrv = mkSlimAddySkill {
+    id = "observability-and-instrumentation";
+    description = "Add structured logging, metrics, tracing, and alerts so production bugs are diagnosable.";
+  };
 
-  deprecationDrv = mkPatchedSkill "deprecation-and-migration"
-    [
-      ''description: Manages deprecation and migration. Use when removing old systems, APIs, or features. Use when migrating users from one implementation to another. Use when migrating a database schema in production, such as renaming or dropping a column without downtime (expand/contract). Use when deciding whether to maintain or sunset existing code.''
+  deprecationDrv = mkSlimAddySkill {
+    id = "deprecation-and-migration";
+    description = "Plan deprecations, expand-contract schema migrations, and zero-downtime cutovers.";
+    from = [
       "**Status:** Deprecated as of 2025-03-01"
       "`npx migrate-check`"
-    ]
-    [
-      ''description: Plans deprecations, zero-downtime schema migrations (expand/contract), and API or system cutovers without breaking callers.''
+    ];
+    to = [
       "**Status:** Deprecated as of YYYY-MM-DD"
       "`bunx migrate-check`"
     ];
+  };
 
-  a11ySkillText = lib.replaceStrings
-    [ "npx --yes" ]
-    [ "bunx" ]
-    (builtins.readFile (skillsRoot + "/accessibility-engineering/SKILL.md"));
+  a11yScriptOriginal = builtins.readFile (skillsRoot + "/accessibility-engineering/scripts/audit-a11y.sh");
+  a11yScriptText =
+    let
+      rewritten = lib.replaceStrings [ "Requires: npx" "npx --yes" ] [ "Requires: bunx" "bunx" ] a11yScriptOriginal;
+    in
+    assert lib.assertMsg (rewritten != a11yScriptOriginal) "addy skill accessibility-engineering audit-a11y.sh drifted upstream";
+    rewritten;
 
-  a11yScriptText = lib.replaceStrings
-    [ "Requires: npx" "npx --yes" ]
-    [ "Requires: bunx" "bunx" ]
-    (builtins.readFile (skillsRoot + "/accessibility-engineering/scripts/audit-a11y.sh"));
-
-  a11yDrv = pkgs.runCommandLocal "addy-skill-accessibility-engineering" { } ''
-    mkdir -p "$out/scripts"
-    for f in ${skillsRoot}/accessibility-engineering/*; do
-      fname="$(basename "$f")"
-      if [ "$fname" != "SKILL.md" ] && [ "$fname" != "scripts" ]; then
-        ln -s "$f" "$out/$fname"
-      fi
-    done
-    cp ${pkgs.writeText "SKILL.md" a11ySkillText} "$out/SKILL.md"
-    chmod 0444 "$out/SKILL.md"
-    cp ${pkgs.writeText "audit-a11y.sh" a11yScriptText} "$out/scripts/audit-a11y.sh"
-    chmod 0555 "$out/scripts/audit-a11y.sh"
-  '';
+  a11yDrv = mkSlimAddySkill {
+    id = "accessibility-engineering";
+    description = "Audit UIs for WCAG 2.2 AA compliance, screen readers, contrast, and axe/pa11y issues.";
+    from = [ "npx --yes" ];
+    to = [ "bunx" ];
+    exclude = [ "scripts" ];
+    extraInstall = ''
+      mkdir -p "$out/scripts"
+      cp ${pkgs.writeText "audit-a11y.sh" a11yScriptText} "$out/scripts/audit-a11y.sh"
+      chmod 0555 "$out/scripts/audit-a11y.sh"
+    '';
+  };
 
   tier1Drvs = {
     security-and-hardening = securityDrv;
@@ -133,11 +152,23 @@ let
   };
 
   packWebDrvs = {
-    api-and-interface-design = skillsRoot + "/api-and-interface-design";
+    api-and-interface-design = mkSlimAddySkill {
+      id = "api-and-interface-design";
+      description = "Design stable REST, GraphQL, and module type contracts across service boundaries.";
+    };
     accessibility-engineering = a11yDrv;
-    performance-optimization = skillsRoot + "/performance-optimization";
-    shipping-and-launch = skillsRoot + "/shipping-and-launch";
-    ci-cd-and-automation = skillsRoot + "/ci-cd-and-automation";
+    performance-optimization = mkSlimAddySkill {
+      id = "performance-optimization";
+      description = "Profile and fix frontend Core Web Vitals, slow queries, N+1 patterns, and bottlenecks.";
+    };
+    shipping-and-launch = mkSlimAddySkill {
+      id = "shipping-and-launch";
+      description = "Run pre-launch checklists, monitoring setup, staged rollouts, and rollback plans.";
+    };
+    ci-cd-and-automation = mkSlimAddySkill {
+      id = "ci-cd-and-automation";
+      description = "Automate CI/CD build, test, quality gate, and deployment pipeline workflows.";
+    };
   };
 in
 {

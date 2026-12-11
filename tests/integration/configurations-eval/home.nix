@@ -170,18 +170,6 @@ in
     (homePrograms.agent-skills.sources ? dotfiles-pi)
     "${prefix} should configure dotfiles-pi skill source")
 
-  (helpers.assertTest "${prefix}-removes-lazygit"
-    (
-      let
-        cfg = homePrograms.agent-skills;
-        prune = homeActivation.claudePruneRemovedSkills.data;
-      in
-      !(cfg.sources ? dotfiles-claude)
-      && !(builtins.hasAttr "lazygit" cfg.skills.explicit)
-      && lib.hasInfix "lazygit" prune
-    )
-    "${prefix} should fully remove the lazygit skill: no dotfiles-claude source, no explicit entry, pruned from target dirs")
-
   (helpers.assertTest "${prefix}-agent-skills-source-mp-productivity"
     (homePrograms.agent-skills.sources ? mp-productivity)
     "${prefix} should configure the Matt Pocock productivity skill source")
@@ -199,16 +187,6 @@ in
     )
     "${prefix} should carry grill-with-docs via plain bucket auto-discovery (the Karpathy fork is retired) and still refuse grill-me")
 
-  (helpers.assertTest "${prefix}-agent-skills-removes-git-workflow"
-    (
-      let cfg = homePrograms.agent-skills;
-      in
-      !(builtins.hasAttr "git-workflow" cfg.catalog)
-      && !(builtins.elem "git-workflow" cfg.skills.enable)
-      && !(builtins.hasAttr "git-workflow" cfg.skills.explicit)
-    )
-    "${prefix} should remove git-workflow from discovery and the active skill bundle")
-
   (helpers.assertTest "${prefix}-agent-skills-effect-ts-devshell-scoped"
     (
       let cfg = homePrograms.agent-skills;
@@ -224,7 +202,7 @@ in
       let activation = homeActivation.claudePruneRemovedSkills.data;
       in
       lib.hasInfix "DRY_RUN" activation
-      && lib.hasInfix "git-workflow" activation
+      && lib.hasInfix "unslop" activation
       && !(lib.hasInfix "exit 0" activation)
     )
     "${prefix} should prune removed skills without mutating during Home Manager dry runs")

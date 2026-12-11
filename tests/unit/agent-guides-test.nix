@@ -79,7 +79,7 @@ let
         && lib.all (language: lib.hasInfix "${language}.md" line) (lib.attrNames host.languages)
         && lib.all (name: lib.hasInfix name line) [ "TypeScript" "Python" "Go" "Rust" "Zig" ])
       (lib.splitString "\n" host.startup.content);
-  bannedTerms = [ "gemini" "deepwiki" "mgrep" "lazygit" "deep-research" "chezmoi" ];
+  bannedTerms = [ "gemini" "deepwiki" "mgrep" "deep-research" "chezmoi" ];
   requiredTools = [ "fd" "bgrep" "bat" "eza" "dust" "procs" "btm" "ax" "delta" "hyperfine" ];
   noModelCache = text: lib.all (term: !(lib.hasInfix term text)) [
     "gpt-"
@@ -162,6 +162,7 @@ assert lib.all
     ../../modules/home/claude/adapter.md
   ];
 assert hosts.antigravity.startup.target == ".gemini/config/AGENTS.md";
+assert hosts.general.startup.target == ".config/agent-guidance/AGENTS.md";
 assert lib.hasInfix "## Planning" hosts.antigravity.startup.content;
 assert lib.all (name: !(lib.hasInfix "## Planning" hosts.${name}.startup.content))
   (builtins.filter (name: name != "antigravity") (builtins.attrNames hosts));

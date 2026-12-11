@@ -110,9 +110,14 @@ let
   hooksOld = mkOwnership hooksOldPolicy;
   hooksNew = mkOwnership hooksNewPolicy;
   hooksAsync = mkOwnership hooksAsyncPolicy;
+  aiCliZshInit = pkgs.writeText "ai-cli-zsh-init.zsh"
+    (import ../../modules/home/ai-cli.nix {
+      inherit lib;
+      config = { martin.piOmp.enable = false; };
+    }).programs.zsh.initContent.content;
 in
 pkgs.runCommand "unit-claude-settings-ownership"
-{ nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.coreutils pkgs.diffutils ]; }
+{ nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.coreutils pkgs.diffutils pkgs.zsh pkgs.gawk ]; }
   ''
     ${pkgs.bash}/bin/bash ${./claude-settings-ownership-test.sh} \
       ${current.command}/bin/claude-settings-ownership \
@@ -124,5 +129,6 @@ pkgs.runCommand "unit-claude-settings-ownership"
       ${hooksOld.command}/bin/claude-settings-ownership \
       ${hooksNew.command}/bin/claude-settings-ownership \
       ${hooksAsync.command}/bin/claude-settings-ownership
+    ${pkgs.bash}/bin/bash ${./claude-feature-env-test.sh} ${aiCliZshInit}
     touch $out
   ''

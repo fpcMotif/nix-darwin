@@ -48,6 +48,7 @@ let
     "**no-comments**"
     "**technical-writing**"
     "**unslop**"
+    "**in-your-own-words**"
     "unslop rule"
     "leaf SKILL.md"
     "principle skill"
@@ -125,4 +126,24 @@ helpers.testSuite "pstack-drift" [
   (helpers.assertTest "pstack-drift-role-sheet"
     (builtins.length sheetLines == 10)
     "pstack-models.md has ${toString (builtins.length sheetLines)} role lines, expected 10")
+
+  (helpers.assertTest "pstack-drift-principles-typescript"
+    (!(has principlesSkill "**typescript-best-practices**"))
+    "pstack-principles still mentions **typescript-best-practices**")
+
+  (helpers.assertTest "pstack-drift-slash-only-frontmatter"
+    (lib.all
+      (id: has (built id) "disable-model-invocation: true"
+        && (pstack.pstackDrvs.${id}.passthru.hasDisableModelInvocation or false))
+      pstack.pstackSlashOnlyIds
+    && !(has poteto "disable-model-invocation: true")
+    && !(pstack.pstackDrvs.poteto-mode.passthru.hasDisableModelInvocation or false))
+    "slash-only pstack skills must set disable-model-invocation: true and passthru while poteto-mode stays model-invoked")
+
+  (helpers.assertTest "pstack-drift-descriptions-slim"
+    (lib.all
+      (id: builtins.hasAttr id pstack.pstackDescriptions
+        && builtins.stringLength pstack.pstackDescriptions.${id} <= 95)
+      pstack.pstackSkills)
+    "every pstack skill description must stay <= 95 chars")
 ]

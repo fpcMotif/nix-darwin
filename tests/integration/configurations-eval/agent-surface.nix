@@ -188,4 +188,15 @@ in
       && darwinHome.home.file.".gemini/config/skills/eli5".source.name == "agent-skill-eli5-standard"
     )
     "eli5 should reach Claude with its Claude-only generative-ui overlay, leave Antigravity on the standard copy, and never expose generative-ui globally in Claude")
+
+  (helpers.assertTest "darwin-claude-only-slash-derivations"
+    (
+      darwinHome.home.file.".claude/skills/swarm".source.name == "pstack-skill-swarm"
+      && darwinHome.home.file.".gemini/config/skills/swarm".source.name == "agent-skill-swarm-standard"
+      && (darwinHome.home.file.".claude/skills/auto-optimize-code".source.passthru.hasDisableModelInvocation or false)
+      && darwinHome.home.file.".gemini/config/skills/auto-optimize-code".source.name == "agent-skill-auto-optimize-code-standard"
+      && darwinHome.home.file.".claude/skills/clean".source.name == "agent-skill-clean-claude"
+      && darwinHome.home.file.".gemini/config/skills/clean".source.name == "agent-skill-clean-standard"
+    )
+    "slash-only skills must keep their Claude copies and strip disable-model-invocation: true for non-Claude hosts")
 ]

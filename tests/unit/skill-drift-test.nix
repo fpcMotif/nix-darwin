@@ -38,7 +38,7 @@ helpers.testSuite "skill-drift" (
   (map
     (id: helpers.assertTest "skill-drift-rewrite-applies-${id}"
       (lib.hasInfix mattpocock.rewrites.${id}.old (upstreamText id)
-        && !(lib.hasInfix mattpocock.rewrites.${id}.old (mattpocock.rewrite id (upstreamText id))))
+      && !(lib.hasInfix mattpocock.rewrites.${id}.old (mattpocock.rewrite id (upstreamText id))))
       "upstream '${id}' no longer contains the sentence its rewrite replaces; update `rewrites` in skill-bundle/mattpocock.nix")
     (builtins.attrNames mattpocock.rewrites))
   ++
@@ -80,8 +80,8 @@ helpers.testSuite "skill-drift" (
       (builtins.elem "eli5" skillHosts.everywhere)
       "eli5 must reach every harness, Claude Code included")
     (helpers.assertTest "skill-drift-ste80-targets"
-      (builtins.elem "ste80" skillHosts.outside-claude)
-      "ste80 stays in outside-claude as an opt-in skill for non-Claude hosts.")
+      (builtins.elem "ste80" skillHosts.pack-writing)
+      "ste80 lives in pack-writing instead of global pickers.")
 
     (helpers.assertTest "skill-drift-simplify-omits-claude"
       (!(builtins.elem "claude" skillHosts.hosts.simplify))

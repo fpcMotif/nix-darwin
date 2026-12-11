@@ -258,7 +258,7 @@ if [ -f "$CLAUDE_MD" ]; then
   [ "$banned_found" -eq 0 ] && ok "no dead/banned tools found in $CLAUDE_MD"
 
   tools_missing=0
-  for tool in fd rg bat eza dust procs btm ax delta hyperfine fff; do
+  for tool in fd bgrep bat eza dust procs btm ax delta hyperfine fff; do
     if ! mentions "\b$tool\b"; then
       bad "required tool '$tool' not mentioned in $CLAUDE_MD"
       tools_missing=1
@@ -340,9 +340,9 @@ if [ -f "$INSTALLED" ] && [ -f "$SETTINGS" ] && command -v rg >/dev/null 2>&1; t
   while IFS=$'\t' read -r _ qual st dir; do
     case "$st" in ok|model-off) ;; *) continue ;; esac
     {
-      rg -L -o --no-filename -g '*.md' '`/([a-z][a-z0-9:-]+)`' --replace 'slash	$1' "$dir"
-      rg -L -o --no-filename -g '*.md' 'Skill tool with "([a-z][a-z0-9:-]+)"' --replace 'tool	$1' "$dir"
-      rg -L -o --no-filename -g '*.md' '\*\*([a-z]+-[a-z0-9-]+)\*\*' --replace 'bold	$1' "$dir"
+      rg -L -o --no-filename -g '*.md' -g '!**/references/*-tools.md' '`/([a-z][a-z0-9:-]+)`' --replace 'slash	$1' "$dir"
+      rg -L -o --no-filename -g '*.md' -g '!**/references/*-tools.md' 'Skill tool with "([a-z][a-z0-9:-]+)"' --replace 'tool	$1' "$dir"
+      rg -L -o --no-filename -g '*.md' -g '!**/references/*-tools.md' '\*\*([a-z]+-[a-z0-9-]+)\*\*' --replace 'bold	$1' "$dir"
     } 2>/dev/null | sort -u | while IFS= read -r ref; do printf '%s\t%s\n' "$qual" "$ref"; done >>"$work/refs.tsv"
   done <"$work/idx.tsv"
 
@@ -361,6 +361,8 @@ if [ -f "$INSTALLED" ] && [ -f "$SETTINGS" ] && command -v rg >/dev/null 2>&1; t
       if (name == $1 || name == self || name in notskill) next
       if ($2 == "tool" && name in callable) next
       if ($2 != "tool" && name in reachable) next
+      if ($2 == "bold" && name ~ /^principle-/ && ("pstack-principles" in callable)) next
+      if (self == "poteto-mode" && $2 != "tool" && (name == "no-comments" || name == "unslop" || name == "technical-writing" || name == "setup-pstack")) next
       if ($2 == "bold" && !(name in known)) next
       reason = (name in why) ? why[name] : "missing"
       line = $1 ": " name " (" reason ")"

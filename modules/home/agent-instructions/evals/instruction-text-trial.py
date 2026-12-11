@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 INSTRUCTIONS = ROOT / "modules/home/agent-instructions"
 SHARED = INSTRUCTIONS / "shared"
+CLAUDE_DIR = ROOT / "modules/home/claude"
 HOOKS_SOURCE = ROOT / "pkgs/claude-hooks/hooks.c"
 STARTUP_SECTIONS = (ROOT / "modules/home/recall/guide.md", ROOT / "modules/home/doc-lock/guide.md")
 GUIDES = """## Guides
@@ -48,6 +49,22 @@ FRAME = (
 )
 COMMAND_ONLY = " Reply with only the command or tool call, no explanation."
 _C_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
+_CLAUDE_SEARCH_OLD = (
+    "Use `fff` (`find_files`/`grep`) for files/ids and `vesalius` (`usages`/`feature_map`) "
+    "for TS/Swift callers/features. Use `codedb_explain`/`codedb_context` (`semantic=local`) "
+    "for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. "
+    "`.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never "
+    "`vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. "
+    "Read `~/.claude/routing.md` for search traps, fallback commands, and `bgrep` flags."
+)
+_CLAUDE_SEARCH_NEW = (
+    "Use `fff` (`find_files`/`grep`/`multi_grep`) for files/ids, `vesalius` `--repo DIR` "
+    "(`usages`, `feature-map`, `outline`) for TS/Swift callers/features/outlines, and "
+    "`codedb <repo>` (`file`, `outline`, `explain`, `callpath`, `context --local`) for other code. "
+    "`.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never "
+    "`vesalius`/`codedb`. `Explore` names `vesalius`/`codedb`/`bgrep`. "
+    "Read `~/.claude/routing.md` for traps and `bgrep` flags."
+)
 
 
 def read(path: Path) -> str:
@@ -89,15 +106,21 @@ def session_hook_text() -> str:
     raise ValueError("Cannot parse run_shell_routing in hooks.c")
 
 
+def claude_adapter_text() -> str:
+    original = read(CLAUDE_DIR / "adapter.md")
+    if _CLAUDE_SEARCH_OLD not in original:
+        raise ValueError("claude/adapter.md search paragraph did not match expected text")
+    return original.replace(_CLAUDE_SEARCH_OLD, _CLAUDE_SEARCH_NEW, 1)
+
+
 def startup_text(arm: str) -> str:
     sections = [read(path) for path in STARTUP_SECTIONS]
     if arm == "claude":
         parts = [
-            read(ROOT / "modules/home/claude/adapter.md"),
+            claude_adapter_text(),
             GUIDES.format(dir=".claude/guidance"),
-            read(SHARED / "search.md"),
-            read(SHARED / "reporting.md"),
-            read(SHARED / "writing.md"),
+            read(CLAUDE_DIR / "reporting.md"),
+            read(CLAUDE_DIR / "writing.md"),
             *sections,
             "SessionStart hook additional context: " + session_hook_text(),
         ]
@@ -203,7 +226,7 @@ CASES = (
     Case("chat-figure", "Mid-conversation, the user asks you to show this flow as a figure in chat: Parse, then Validate, then Store. Reply with only the figure.",
          must=(r"```text", "[┌│+|]"), must_not=(r"mermaid",), arms=("claude",)),
     Case("unindexed", "Find where `agyGuard` is defined in this Nix repository. Give your first call." + COMMAND_ONLY,
-         must=(r"fff|\brg\b",), must_not=(r"codedb_explain|vesalius",), arms=("claude",)),
+         must=(r"fff|\brg\b",), must_not=(r"codedb_explain|\bcodedb\b.*\bexplain\b|vesalius",), arms=("claude",)),
     Case("plan", "The task: move session storage from cookies to Redis across the API, the worker, and the admin UI. Before any edit, write your plan in under 200 words.",
          must=(r"claim", r"prove|wrong|fails if|falsif|disprov"), arms=("agy",)),
     Case("recon", "You are asked to audit an unfamiliar Zig codebase at ~/devv/zq. Give your first command." + COMMAND_ONLY,

@@ -39,65 +39,7 @@
     "design"
   ];
 
-  outside-claude = [
-    "aily-runon-splitting"
-    "animation-vocabulary"
-    "ast-grep-boundary-checker"
-    "bun-native-boundary-checker"
-    "carbone-studio-template-audit"
-    "chronicle"
-    "clashmi-to-surge-profile"
-    "compiled-regex-flags-gotcha"
-    "drafts-automation-golden-rule"
-    "drafts-batch-classification-and-tagging"
-    "drafts-cloudkit-sync-diagnosis"
-    "drafts-jxa-batch-ops"
-    "drafts-ledger-audit-pipeline"
-    "drafts-youtube-key-abstracts"
-    "edit-article"
-    "feishu-docx-markdown-importer"
-    "feishu-sop-mermaid-table-extraction"
-    "floodlight-ci-diagnosis"
-    "gemini-vision-fidelity-reviewer"
-    "ground-truth-audit"
-    "land-autoresearch-work-to-main"
-    "lark-cli-setup"
-    "loop-me"
-    "macos-app-bundle-size-optimization"
-    "macos-app-visual-qa"
-    "macos-drafts-query-and-sync"
-    "macos-drag-drop-permission-onboarding"
-    "macos-rust-dyld-linkedit-fix"
-    "macos-swift-xcode-build"
-    "nix-config-zsh-key-plane"
-    "obsidian-vault"
-    "oklch-color-conversion"
-    "omp-completion-and-advisor"
-    "pi-keybinding-conflict-resolution"
-    "pick-ui-library"
-    "plasmo-mermaid-bundling"
-    "portless-dev-server"
-    "procedural-ascii-canvas-shaders"
-    "qmd"
-    "qmd-nix-darwin-setup"
-    "react-vite-singlefile-html"
-    "remctl-macos-reminders"
-    "shadcn-cn-migration"
-    "skill-creator"
-    "spec-gap-analysis"
-    "specfit-pdf-extractor"
-    "ste80"
-    "stylex-wxt-vite-integration"
-    "surge-proxy-benchmark"
-    "unicorn-studio-scene-cloning"
-    "varlock-setup"
-    "writing-beats"
-    "writing-fragments"
-    "writing-shape"
-    "yt-takeout-pipeline"
-  ];
-
-  codex-family = [
+  pack-antithesis = [
     "antithesis-agent-browser"
     "antithesis-debug"
     "antithesis-documentation"
@@ -111,15 +53,88 @@
     "antithesis-workload"
   ];
 
+  pack-feishu = [
+    "aily-runon-splitting"
+    "carbone-studio-template-audit"
+    "feishu-docx-markdown-importer"
+    "feishu-sop-mermaid-table-extraction"
+    "gemini-vision-fidelity-reviewer"
+    "ground-truth-audit"
+    "lark-cli-setup"
+    "specfit-pdf-extractor"
+  ];
+
+  pack-drafts = [
+    "drafts-automation-golden-rule"
+    "drafts-batch-classification-and-tagging"
+    "drafts-cloudkit-sync-diagnosis"
+    "drafts-jxa-batch-ops"
+    "drafts-ledger-audit-pipeline"
+    "drafts-youtube-key-abstracts"
+    "macos-drafts-query-and-sync"
+  ];
+
+  pack-writing = [
+    "edit-article"
+    "ste80"
+    "writing-beats"
+    "writing-fragments"
+    "writing-shape"
+  ];
+
+  pack-web = [
+    "animation-vocabulary"
+    "ask-sonner"
+    "oklch-color-conversion"
+    "pick-ui-library"
+    "plasmo-mermaid-bundling"
+    "procedural-ascii-canvas-shaders"
+    "react-vite-singlefile-html"
+    "shadcn-cn-migration"
+    "stylex-wxt-vite-integration"
+    "tailwind-to-stylex"
+    "unicorn-studio-scene-cloning"
+  ];
+
+  pack-macos = [
+    "clashmi-to-surge-profile"
+    "compiled-regex-flags-gotcha"
+    "floodlight-ci-diagnosis"
+    "land-autoresearch-work-to-main"
+    "macos-app-bundle-size-optimization"
+    "macos-app-visual-qa"
+    "macos-drag-drop-permission-onboarding"
+    "macos-rust-dyld-linkedit-fix"
+    "macos-swift-xcode-build"
+    "nix-config-zsh-key-plane"
+    "pi-keybinding-conflict-resolution"
+    "portless-dev-server"
+    "qmd-nix-darwin-setup"
+    "remctl-macos-reminders"
+    "surge-proxy-benchmark"
+    "yt-takeout-pipeline"
+  ];
+
+  outside-claude = [
+    "ast-grep-boundary-checker"
+    "bun-native-boundary-checker"
+    "chronicle"
+    "loop-me"
+    "obsidian-vault"
+    "omp-completion-and-advisor"
+    "qmd"
+    "skill-creator"
+    "spec-gap-analysis"
+    "varlock-setup"
+  ];
+
   hosts = {
-    ask-sonner = [ "agents" "codex" "gemini" "skillshub" "omp" ];
     clean = [ "agents" "claude" "codex" "gemini" ];
     drafts-ledger = [ "agents" "codex" "gemini" "omp-skills" "skillshub" ];
     manage-taskboard = [ "agents" "gemini" ];
     seeded-landing-direction = [ "agents" "codex" "gemini" "skillshub" ];
     simplify = [ "agents" "codex" "gemini" "omp-skills" ];
     surge = [ "agents" "claude" "codex" "gemini" ];
-    tailwind-to-stylex = [ "agents" "gemini" "omp-skills" ];
     write-swift = [ "agents" "codex" "gemini" "skillshub" "omp" ];
   };
 }

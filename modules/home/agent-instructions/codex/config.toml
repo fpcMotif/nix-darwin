@@ -383,49 +383,9 @@ trusted_hash = "sha256:7c82f58c37fb60b8b8d2bdef1a3d8b1407da919a48678ab41186f303f
 [hooks.state."/Users/martinfan/gosh-my-pi/.codex/hooks.json:stop:0:0"]
 trusted_hash = "sha256:1e8b135860802497d7d71df2351747ffd9e888b3b3d6d7f985bb63255fedee99"
 
-[mcp_servers.cua-driver]
-command = "/Users/martinfan/.local/bin/cua-driver"
-args = ["mcp"]
-startup_timeout_sec = 120
-tool_timeout_sec = 120
-
-[mcp_servers.stagehand]
-command = "/etc/profiles/per-user/martinfan/bin/bun"
-args = ["/Users/martinfan/devv/stagehand/packages/integrations/core/dist/facade/stdio-server.mjs"]
-startup_timeout_sec = 120
-tool_timeout_sec = 120
-
-[mcp_servers.stagehand.env]
-STAGEHAND_BROWSER = "local"
-
 [mcp_servers.fff]
 command = "/etc/profiles/per-user/martinfan/bin/fff-mcp"
 args = ["--no-update-check"]
-
-[mcp_servers.node_repl]
-args = []
-command = "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl"
-startup_timeout_sec = 120
-
-[mcp_servers.node_repl.env]
-NODE_REPL_NATIVE_PIPE_CONNECT_TIMEOUT_MS = "1000"
-NODE_REPL_NODE_MODULE_DIRS = "/Applications/ChatGPT.app/Contents/Resources/cua_node/lib/node_modules"
-NODE_REPL_NODE_PATH = "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node"
-NODE_REPL_TRUSTED_CODE_PATHS = "/Users/martinfan/.codex:/Applications/ChatGPT.app/Contents/Resources/cua_node/lib/node_modules"
-CODEX_HOME = "/Users/martinfan/.codex"
-BROWSER_USE_AVAILABLE_BACKENDS = "chrome,iab"
-BROWSER_USE_TINYSKY_ENABLED = "1"
-NODE_REPL_INSTRUCTIONS_USE_CASE_BROWSER = ""
-NODE_REPL_INSTRUCTIONS_USE_CASE_CHROME = ""
-NODE_REPL_INSTRUCTIONS_USE_CASE_COMPUTER_USE = ""
-BROWSER_USE_CODEX_APP_BUILD_FLAVOR = "prod"
-BROWSER_USE_CODEX_APP_VERSION = "26.908.40834"
-NODE_REPL_TRUSTED_SERVICES = '{"browser":"/Users/martinfan/.codex/plugins/cache/openai-bundled/browser/26.908.40834/scripts/browser-service.mjs","sky":"@oai/sky/service"}'
-SKY_CUA_SERVICE_PATH = "/Users/martinfan/.codex/computer-use/Codex Computer Use.app"
-CODEX_CLI_PATH = "/Applications/ChatGPT.app/Contents/Resources/codex"
-
-[mcp_servers.drafts]
-command = "/etc/profiles/per-user/martinfan/bin/drafts-mcp-server"
 
 [mcp_servers.computer-use]
 command = "./Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient"

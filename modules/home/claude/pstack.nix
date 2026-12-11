@@ -57,10 +57,78 @@ let
     then "Comments change only in docs work, per the Docs lock in CLAUDE.md. There, keep a comment only for a non-obvious *why* the code can't show."
     else "Keep a comment only for a non-obvious *why* the code can't show.";
   pstackModelsIntro = "Role defaults. The Agent tool's `model` parameter takes an alias: `fable` is Fable 5.2, `opus` is Opus 5.5, `sonnet` is Sonnet 5.5, `haiku` is Haiku 5.5. `~/.claude/pstack-models.md` is installed by nix with every role and overrides each line below; change a model there, not here.";
+  pstackSlashOnlyIds = [
+    "how"
+    "why"
+    "architect"
+    "arena"
+    "swarm"
+    "interrogate"
+    "figure-it-out"
+    "correct"
+    "reflect"
+    "show-me-your-work"
+    "create-verification-skill"
+    "maintain-verification-skill"
+  ];
+  pstackDescriptions = {
+    poteto-mode = "poteto style for concise prose, simple code, subagents, and verified work (/poteto-mode).";
+    how = "Explain how a subsystem works, runtime flow, or package ownership before editing.";
+    why = "Explain design rationale, regressions, postmortems, or data-backed thresholds.";
+    architect = "Sketch types, signatures, and module structure before coding and guide implementation.";
+    arena = "Run N parallel candidates on a task, pick a base, and graft strong parts from losers.";
+    swarm = "Fan out N parallel workers, drain them, and synthesize one combined report.";
+    interrogate = "Run adversarial multi-model review to break a change or design with proven runs.";
+    figure-it-out = "Design an auditable hypothesis-loop playbook for large migrations or multi-part work.";
+    benchmark-checklist = "Vet perf benchmarks for limits, noise, repeatability, and real work before reporting.";
+    blast-radius = "Trace what a change could break beyond the diff and prove safety by running real code.";
+    correct = "Turn recurring agent mistakes into architecture, types, lints, tests, then docs.";
+    reflect = "Mine the active transcript for durable learnings and patch existing skills.";
+    show-me-your-work = "Keep a TSV decision log (what, why, evidence, result) for long or unattended work.";
+    create-verification-skill = "Generate a repo verification skill that drives the app like a real user.";
+    maintain-verification-skill = "Audit a repo verification skill and feature map against source and live runs.";
+    no-prose = "Replace enforceable agent prose with code, types, lints, tests, and blinded ablation.";
+  };
+  rewriteFrontmatterDesc = { skill, raw, description, maxLen, slashOnly ? false }:
+    let
+      parts = lib.splitString "\n---\n" raw;
+      fm = builtins.head parts;
+      rest = lib.concatStringsSep "\n---\n" (lib.drop 1 parts);
+      fmLines = lib.splitString "\n" fm;
+      folded = builtins.foldl'
+        (acc: line:
+          if lib.hasPrefix "description:" line then
+            { found = true; skipping = true; lines = acc.lines ++ [ "description: ${builtins.toJSON description}" ]; }
+          else if acc.skipping && (line == "" || lib.hasPrefix " " line || lib.hasPrefix "\t" line) then
+            acc
+          else
+            { inherit (acc) found; skipping = false; lines = acc.lines ++ [ line ]; })
+        { found = false; skipping = false; lines = [ ]; }
+        fmLines;
+      rewrittenFm = lib.concatStringsSep "\n" folded.lines;
+      finalFm =
+        if slashOnly && lib.hasPrefix "---\n" rewrittenFm
+        then "---\ndisable-model-invocation: true\n" + lib.removePrefix "---\n" rewrittenFm
+        else rewrittenFm;
+    in
+    assert lib.assertMsg (builtins.length parts >= 2 && lib.hasPrefix "---\n" raw) "${skill}: missing YAML frontmatter";
+    assert lib.assertMsg folded.found "${skill}: missing description in frontmatter";
+    assert lib.assertMsg (builtins.stringLength description <= maxLen) "${skill}: description exceeds ${toString maxLen} chars";
+    assert lib.assertMsg (rewrittenFm != fm) "${skill}: description unchanged";
+    { fm = finalFm; body = rest; };
   pstackTransform = id: { original, ... }:
     let
+      desc = pstackDescriptions.${id} or (throw "pstackDescriptions missing id '${id}'");
+      split = rewriteFrontmatterDesc {
+        skill = "pstack/${id}";
+        raw = original;
+        description = desc;
+        maxLen = 95;
+        slashOnly = builtins.elem id pstackSlashOnlyIds;
+      };
       body = lib.replaceStrings
         [
+          "with the **in-your-own-words** skill,"
           "pstack:poteto-agent"
           "pstack:effort-"
           "Plugin agents register under the plugin namespace. The bare name `poteto-agent` errors."
@@ -106,6 +174,7 @@ let
           "—"
         ]
         [
+          "in your own words,"
           "poteto-agent"
           "effort-"
           "The agent lives in `~/.claude/agents`, so the bare name resolves."
@@ -150,9 +219,9 @@ let
           ", "
           ", "
         ]
-        original;
+        split.body;
     in
-    body + lib.optionalString (id == "poteto-mode") pstackPotetoAppendix;
+    split.fm + "\n---\n" + body + lib.optionalString (id == "poteto-mode") pstackPotetoAppendix;
 
   # The 23 principle leaves as one module, one section per upstream id, so
   # poteto-mode's index still names each id. Upstream edits flow through.
@@ -175,21 +244,24 @@ let
         raw = builtins.readFile (pstackSkillsRoot + "/${id}/SKILL.md");
         desc = extractDesc raw;
         leafBody = lib.concatStringsSep "\n---\n" (lib.drop 1 (lib.splitString "\n---\n" raw));
-        linked = lib.replaceStrings [ "(../principle-" "/SKILL.md)" ] [ "(#principle-" ")" ] leafBody;
+        linked = lib.replaceStrings [ "(../principle-" "/SKILL.md)" "the **typescript-best-practices** skill" ] [ "(#principle-" ")" "`~/.claude/guidance/languages/typescript.md`" ] leafBody;
       in
       "## ${id}\n" + lib.optionalString (desc != "") "\n${desc}\n" + linked)
     pstackPrinciples;
-  pstackPrinciplesSkill = ''
-    ---
-    name: pstack-principles
-    description: pstack's ${toString (builtins.length pstackPrinciples)} engineering principles as sections (laziness protocol, prove it works, model the domain, guard the context window, and more). Read a section when poteto-mode's Principles index names its id.
-    ---
+  pstackPrinciplesDesc = "pstack's ${toString (builtins.length pstackPrinciples)} principles by id. Read when poteto-mode's Principles index names one.";
+  pstackPrinciplesSkill =
+    assert lib.assertMsg (builtins.stringLength pstackPrinciplesDesc <= 95) "pstack-principles description exceeds 95 chars";
+    ''
+      ---
+      name: pstack-principles
+      description: ${pstackPrinciplesDesc}
+      ---
 
-    # pstack principles
+      # pstack principles
 
-    One section per principle, headed by its upstream id. poteto-mode's Principles index says when each applies.
+      One section per principle, headed by its upstream id. poteto-mode's Principles index says when each applies.
 
-  '' + pstackPrincipleSections;
+    '' + pstackPrincipleSections;
 
   # ~/.claude/pstack-models.md: a role line here overrides each skill's
   # default model, so this sheet is the one place model routing lives.
@@ -254,7 +326,11 @@ let
     assert lib.assertMsg (rewritten != raw) "pstack worker.md PR body line drifted upstream";
     rewritten;
 
-  pstackSkillDrv = id: pkgs.runCommand "pstack-skill-${id}" { preferLocalBuild = true; } ''
+  pstackSkillDrv = id: pkgs.runCommand "pstack-skill-${id}"
+    {
+      preferLocalBuild = true;
+      passthru.hasDisableModelInvocation = builtins.elem id pstackSlashOnlyIds;
+    } ''
     mkdir -p "$out"
     shopt -s nullglob
     for f in ${pstackSkillsRoot}/${id}/*; do
@@ -299,7 +375,7 @@ let
     (builtins.readFile (inputs.pstack-claude + "/plugins/pstack/agents/${name}"));
 in
 {
-  inherit pstackSkillsRoot pstackPrinciples pstackSkills pstackAliases
-    pstackTransform pstackPrinciplesSkill pstackModelRoles pstackModelsSheetText
+  inherit pstackSkillsRoot pstackPrinciples pstackSkills pstackSlashOnlyIds pstackDescriptions
+    pstackAliases pstackTransform pstackPrinciplesSkill pstackModelRoles pstackModelsSheetText
     pstackModelsSheet pstackDrvs pstackAgentText pstackPotetoAppendix pstackPotetoScripts;
 }

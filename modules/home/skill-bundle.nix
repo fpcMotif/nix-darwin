@@ -35,75 +35,100 @@ let
 
   inherit (mattpocock) enabledIds;
 
+  passthroughBundleIds = [ "grill-with-docs" "improve-codebase-architecture" ];
   rewrittenIds = lib.optionals includeClaude
-    (builtins.filter (id: builtins.elem id enabledIds) (builtins.attrNames mattpocock.rewrites));
+    (lib.subtractLists passthroughBundleIds enabledIds);
 
   bundleAudience = if includeClaude then "pickers" else "pickers-outside-claude";
 
   rewrittenDrv = id:
     let
-      src = inputs.mattpocock-skills + "/skills/${mattpocock.rewrites.${id}.bucket}/${id}";
+      src = inputs.mattpocock-skills + "/skills/${mattpocock.bucketsById.${id}}/${id}";
       rewrittenText = mattpocock.rewrite id (builtins.readFile (src + "/SKILL.md"));
     in
-    pkgs.runCommandLocal "mattpocock-skill-${id}" { } ''
-      mkdir -p "$out"
-      for f in ${src}/*; do
-        fname="$(basename "$f")"
-        if [ "$fname" != "SKILL.md" ]; then
-          ln -s "$f" "$out/$fname"
-        fi
-      done
-      cp ${pkgs.writeText "SKILL.md" rewrittenText} "$out/SKILL.md"
-      chmod 0444 "$out/SKILL.md"
-    '';
+    pkgs.runCommandLocal "mattpocock-skill-${id}"
+      { passthru.hasDisableModelInvocation = lib.hasInfix "disable-model-invocation:" rewrittenText; }
+      ''
+        mkdir -p "$out"
+        shopt -s nullglob
+        for f in ${src}/*; do
+          fname="$(basename "$f")"
+          if [ "$fname" != "SKILL.md" ]; then
+            ln -s "$f" "$out/$fname"
+          fi
+        done
+        cp ${pkgs.writeText "SKILL.md" rewrittenText} "$out/SKILL.md"
+        chmod 0444 "$out/SKILL.md"
+      '';
 
-  autoOptimizeSrc = inputs.auto-optimize + "/skills/auto-optimize-code";
-  autoOptimizeOriginal = builtins.readFile (autoOptimizeSrc + "/SKILL.md");
-  autoOptimizeText =
+  mkSlimSkill = { drvName, src, frontmatter, from ? [ ], to ? [ ] }:
     let
-      rewritten = lib.replaceStrings
-        [
-          ''description: >-
-  Search for a faster, leaner or smaller implementation of code by running
-  many small experiments and keeping what survives. Use when asked to
-  optimize, speed up or slim a function, a script, a command-line tool or a
-  library, or to search over implementations of it for speed, memory or output
-  size; to improve one number while another must not move ("faster, but
-  outputs match to 1e-5"); to check on a running search or read what one
-  found ("how is the search going", "what is on the frontier", "what did A7
-  try"); to end, resume or finish one; or to ship the winner ("ship it",
-  "open a PR with the result", "apply the change to my script"): written
-  into the original files, as a branch, or as an optimization PR, a
-  unit-test PR and a bug report on GitHub, reviewed before posting. Covers
-  the objective/gate/observer interview, a git worktree per iteration,
-  optimizing a copy of a GitHub repository, new unit tests as a gate, a setup
-  subagent for the benchmark and baseline, median-of-N-seeds against a noise
-  band, a tree search that promotes each kept change, generated briefs and
-  READMEs, the paired timing of the winner, shipping, the final report, and
-  the dashboard. Router skill: read the step's reference file under `references/`
-  before doing that step's work.''
-          "the prompt cache\nlives five, and the turn after a longer call writes the whole context to it\nagain, at many times the price of reading it."
-        ]
-        [
-          ''description: Search for a faster or smaller code implementation via benchmarked tree-search iterations and ship the winner.
-disable-model-invocation: true''
-          "long foreground calls risk expiring the active prompt cache and rewriting the full context."
-        ]
-        autoOptimizeOriginal;
+      raw = builtins.readFile (src + "/SKILL.md");
+      parts = lib.splitString "\n---\n" raw;
+      originalBody = lib.concatStringsSep "\n---\n" (lib.drop 1 parts);
+      body = lib.replaceStrings from to originalBody;
+      skillText = frontmatter + body;
+      skillFile = pkgs.writeText "SKILL.md" skillText;
     in
-    assert lib.assertMsg (rewritten != autoOptimizeOriginal) "auto-optimize-code SKILL.md drifted upstream";
-    rewritten;
-  autoOptimizeDrv = pkgs.runCommandLocal "auto-optimize-code-skill" { } ''
-    mkdir -p "$out"
-    for f in ${autoOptimizeSrc}/*; do
-      fname="$(basename "$f")"
-      if [ "$fname" != "SKILL.md" ]; then
-        ln -s "$f" "$out/$fname"
-      fi
-    done
-    cp ${pkgs.writeText "SKILL.md" autoOptimizeText} "$out/SKILL.md"
-    chmod 0444 "$out/SKILL.md"
-  '';
+    assert lib.assertMsg (builtins.length parts >= 2 && lib.hasPrefix "---\n" raw) "${drvName}: missing YAML frontmatter";
+    assert lib.assertMsg (lib.all (s: lib.hasInfix s originalBody) from) "${drvName}: body drifted upstream";
+    assert lib.assertMsg (skillText != raw) "${drvName}: SKILL.md unchanged";
+    pkgs.runCommandLocal drvName
+      { passthru.hasDisableModelInvocation = lib.hasInfix "disable-model-invocation:" frontmatter; }
+      ''
+        mkdir -p "$out"
+        shopt -s nullglob
+        for f in ${src}/*; do
+          fname="$(basename "$f")"
+          if [ "$fname" != "SKILL.md" ]; then
+            ln -s "$f" "$out/$fname"
+          fi
+        done
+        cp ${skillFile} "$out/SKILL.md"
+        chmod 0444 "$out/SKILL.md"
+      '';
+
+  webBrowserDrv = mkSlimSkill {
+    drvName = "web-browser-slim";
+    src = inputs.dotfiles + "/dot_pi/agent/skills/web-browser";
+    frontmatter = ''
+      ---
+      name: web-browser
+      description: "CDP browser automation for live UI testing, screenshots, and DOM inspection."
+      ---
+    '';
+  };
+
+  impeccableDrv = mkSlimSkill {
+    drvName = "impeccable-slim";
+    src = inputs.impeccable + "/.agents/skills/impeccable";
+    frontmatter = ''
+      ---
+      name: impeccable
+      description: "Design, audit, polish, or animate frontend UI and design tokens."
+      metadata:
+        version: 4.13.1
+      ---
+    '';
+  };
+
+  autoOptimizeDrv = mkSlimSkill {
+    drvName = "auto-optimize-code-slim";
+    src = inputs.auto-optimize + "/skills/auto-optimize-code";
+    frontmatter = ''
+      ---
+      name: auto-optimize-code
+      disable-model-invocation: true
+      description: "Autonomous benchmark-driven optimization loop (/auto-optimize-code)."
+      ---
+    '';
+    from = [
+      "the prompt cache\nlives five, and the turn after a longer call writes the whole context to it\nagain, at many times the price of reading it."
+    ];
+    to = [
+      "long foreground calls risk expiring the active prompt cache and rewriting the full context."
+    ];
+  };
 
   # `link` points every target at the same store SKILL.md files. Pi de-dupes
   # skills by realpath, so the shared store paths collapse across picker dirs.
@@ -135,11 +160,11 @@ in
   config = {
     martin.agentSurface.skills = {
       web-browser = {
-        source = inputs.dotfiles + "/dot_pi/agent/skills/web-browser";
+        source = webBrowserDrv;
         audience = "pickers-outside-claude";
       };
       impeccable = {
-        source = inputs.impeccable + "/.agents/skills/impeccable";
+        source = impeccableDrv;
         audience = "pickers-outside-claude";
       };
       auto-optimize-code = {
