@@ -1487,7 +1487,9 @@ static bool split_tokens_q(const char *s, size_t len, StrList *raws, StrList *va
       } else if (c == '"') {
         i++;
         while (i < len && s[i] != '"') {
-          if (s[i] == '\\' && i + 1 < len) i++;
+          /* In double quotes a backslash escapes only these; before anything
+             else, grep receives the backslash itself. */
+          if (s[i] == '\\' && i + 1 < len && strchr("$`\"\\\n", s[i + 1]) != NULL) i++;
           buf_putc(&v, s[i++]);
         }
         if (i >= len) {
@@ -1659,6 +1661,7 @@ static char *grep_seg_to_bgrep(const char *seg, size_t len) {
 
   if (bail || !recursive || !pat_val) goto done;
   if (pat_raw && strncmp(pat_raw, "$'", 2) == 0) goto done;
+  if (pat_val[0] == '-') pat_from_e = true;
 
   if (fixed || ere) {
     pat_ere = xstrdup(pat_val);
@@ -1799,7 +1802,7 @@ static char *rewrite_grep_segments(char *cmd, StrList *rewrites) {
         break;
       }
       at_start = false;
-      i = j;
+      i++;
     }
     if (!changed) break;
   }
@@ -1852,44 +1855,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
       regfree(&sed_re);
 
-      regex_t grep_re;
-      regcomp(&grep_re, "(^|[;&|][[:space:]]*)grep(([[:space:]]+-[rRnilcwvFEH]+)+)[[:space:]]+([^-[:space:]])", REG_EXTENDED);
-      size_t goff = 0;
-      while (goff < strlen(cmd) && regexec(&grep_re, cmd + goff, 5, m, goff ? REG_NOTBOL : 0) == 0) {
-        size_t so = goff + (size_t)m[0].rm_so;
-        size_t eo = goff + (size_t)m[0].rm_eo;
-        const char *fs = cmd + goff + m[2].rm_so;
-        size_t fl = (size_t)(m[2].rm_eo - m[2].rm_so);
-        bool recursive = false;
-        char keep[16];
-        size_t nk = 0;
-        for (size_t i = 0; i < fl; i++) {
-          char c = fs[i];
-          if (c == 'r' || c == 'R') recursive = true;
-          else if (strchr("nilcwvFH", c) && !memchr(keep, c, nk) && nk < sizeof keep - 1) keep[nk++] = c;
-        }
-        if (!recursive) {
-          goff = eo;
-          continue;
-        }
-        Buf r;
-        buf_init(&r);
-        buf_put_n(&r, cmd + goff + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-        buf_put(&r, "bgrep");
-        if (nk) {
-          buf_put(&r, " -");
-          buf_put_n(&r, keep, nk);
-        }
-        buf_putc(&r, ' ');
-        buf_put_n(&r, cmd + goff + m[4].rm_so, (size_t)(m[4].rm_eo - m[4].rm_so));
-        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, r.data);
-        goff = so + r.len;
-        buf_free(&r);
-        free(cmd);
-        cmd = next;
-        strlist_push_unique(&rewrites, "grep -r -> bgrep");
-      }
-      regfree(&grep_re);
+      cmd = rewrite_grep_segments(cmd, &rewrites);
 
       regex_t rg_re;
       regcomp(&rg_re, "(^|[;&|][[:space:]]*)rg([[:space:]]|$)", REG_EXTENDED);
