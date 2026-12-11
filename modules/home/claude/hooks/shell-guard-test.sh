@@ -82,14 +82,24 @@ check allow "sed -n '1,20p' file.ts"
 check allow "rg -l PAT src | sed -E 's/a/b/'"
 check allow "cat file.ts"
 check allow "cat -n file.ts | head -n 40"
-seq 400 >"$PLAIN/big.txt"; seq 300 >"$PLAIN/edge.txt"
-check allow "cat big.txt"
+seq 400 >"$PLAIN/big.txt"; seq 300 >"$PLAIN/edge.txt"; seq 62 >"$PLAIN/small.md"
+check deny  "cat big.txt"
 check allow "bat -pp big.txt"
-check allow "cat $PLAIN/big.txt"
-check allow "z $PLAIN && cat big.txt" "$JJ"
-check allow "cat edge.txt big.txt"
-check allow "cat big.txt || true"
-check allow "cat edge.txt"
+check deny  "cat $PLAIN/big.txt"
+check deny  "z $PLAIN && cat big.txt" "$JJ"
+check deny  "cat edge.txt big.txt"
+check deny  "cat big.txt || true"
+check deny  "cat edge.txt"
+check deny  "cat small.md"
+check deny  "cat -n small.md"
+check allow "bat -pp small.md"
+check allow "bat -n small.md"
+check allow "cat small.md | jq ."
+check allow "cat small.md > copy.txt"
+check allow "x=\$(cat small.md)"
+check allow "cat"
+check allow "cat -"
+check allow "cat $PLAIN"
 check allow "bat -pp -r 1:40 big.txt"
 check allow "bat -pp --line-range=1:40 big.txt"
 check allow "cat big.txt | head -n 40"
@@ -393,6 +403,17 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   pb_got=$(jq -cn --arg c "git init" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
   [ "$pb_got" = "jj git init --colocate" ] || { fail=$((fail + 1)); printf 'FAIL pre-bash rewrite got=%s\n' "$pb_got"; }
 fi
+
+check deny  "until [ -s out.log ]; do sleep 5; done; bat -pp out.log"
+check deny  "F=out.log; until bgrep -q combined \$F; do sleep 10; done"
+check deny  "z $PLAIN && while ! test -f done.flag; do sleep 2; done"
+check allow "for i in 1 2 3; do make bench; done"
+check allow "while read -r line; do echo \"\$line\"; done < list.txt"
+check allow "until make test; do echo retry; done"
+check allow "bgrep -n 'until x; do sleep 5; done' docs/notes.md"
+n=$((n + 1))
+jq -cn --arg c "until [ -s out.log ]; do sleep 5; done" --arg d "$PLAIN" '{tool_name:"Bash",tool_input:{command:$c,run_in_background:true},cwd:$d}' | "$HOOK" >/dev/null 2>&1; rc=$?
+[ "$rc" -ne 2 ] || { fail=$((fail + 1)); printf 'FAIL background sleep-poll denied rc=%s\n' "$rc"; }
 
 printf '%s/%s rows passed\n' "$((n - fail))" "$n"
 [ "$fail" -eq 0 ]

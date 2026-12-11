@@ -3,7 +3,20 @@
 let
   skillsRoot = inputs.addy-agent-skills + "/skills";
 
-  mkSlimAddySkill = { id, description, from ? [ ], to ? [ ], exclude ? [ ], extraInstall ? "" }:
+  # Remove the span from `start` up to `stop`, keeping `stop`. Both markers must
+  # appear exactly once, so an upstream rename fails the build instead of
+  # silently leaving the span in place.
+  cutSpan = id: body: { start, stop }:
+    let
+      head = lib.splitString start body;
+      rest = lib.concatStringsSep start (lib.drop 1 head);
+      tail = lib.splitString stop rest;
+    in
+    assert lib.assertMsg (builtins.length head == 2) "addy skill ${id}: cut marker ${start} is not unique";
+    assert lib.assertMsg (builtins.length tail >= 2) "addy skill ${id}: cut marker ${stop} missing after ${start}";
+    builtins.head head + stop + lib.concatStringsSep stop (lib.drop 1 tail);
+
+  mkSlimAddySkill = { id, description, from ? [ ], to ? [ ], cuts ? [ ], exclude ? [ ], extraInstall ? "" }:
     let
       raw = builtins.readFile (skillsRoot + "/${id}/SKILL.md");
       parts = lib.splitString "\n---\n" raw;
@@ -21,7 +34,7 @@ let
         { found = false; skipping = false; lines = [ ]; }
         fmLines;
       rewrittenFm = lib.concatStringsSep "\n" folded.lines;
-      body = lib.replaceStrings from to originalBody;
+      body = lib.replaceStrings from to (builtins.foldl' (cutSpan id) originalBody cuts);
       skillText = rewrittenFm + "\n---\n" + body;
       excludeCheck = lib.concatMapStringsSep " && " (x: ''[ "$fname" != "${x}" ]'') ([ "SKILL.md" ] ++ exclude);
     in
@@ -43,9 +56,15 @@ let
       ${extraInstall}
     '';
 
+  # Every tier-1 addy skill ends with a Common Rationalizations table and a Red
+  # Flags list that restate the body; the Verification list covers both, so it
+  # stays. Local, not upstream: the trailers are the author's house style.
+  trailerCut = { start = "## Common Rationalizations\n"; stop = "## Verification\n"; };
+
   constraintDrv = mkSlimAddySkill {
     id = "constraint-driven-development";
     description = "Record quality standards in CONSTRAINTS.md and block weakened checks or skipped tests.";
+    cuts = [ trailerCut ];
     from = [
       "An `npm run check`"
       "pipx install semgrep"
@@ -61,6 +80,9 @@ let
       "pip install pytest-cov"
       "npm i -D"
       "npm run"
+      "| VERIFY | `/test` |"
+      "| REVIEW | `/review` |"
+      "| SHIP | `/ship` |"
     ];
     to = [
       "A `bun run check`"
@@ -77,12 +99,19 @@ let
       "uv add --dev pytest-cov"
       "bun add -d"
       "bun run"
+      "| VERIFY | local test run |"
+      "| REVIEW | the `code-review` skill |"
+      "| SHIP | CI |"
     ];
   };
 
   securityDrv = mkSlimAddySkill {
     id = "security-and-hardening";
     description = "Harden auth, untrusted input, sessions, secrets, and dependencies against OWASP Top 10.";
+    # The Review Checklist section is only the "walk this before sign-off"
+    # framing; its reference file is kept, named from the Verification list that
+    # follows, which is genuine completion criteria.
+    cuts = [{ start = "## Review Checklist\n"; stop = "## Verification\n"; }];
     from = [
       ''### Ask First (Requires Human Approval)
 
@@ -93,6 +122,10 @@ let
 - Adding file upload handlers
 - Modifying rate limiting or throttling
 - Granting elevated permissions or roles''
+      "`debugging-and-error-recovery` skill"
+      ''## Verification
+
+After implementing security-relevant code:''
     ];
     to = [
       ''### Ask First (Requires Human Approval)
@@ -102,24 +135,34 @@ let
 - Adding external service integrations with production credentials
 - Weakening production CORS, rate limiting, or access-control boundaries
 - Granting elevated permissions or roles''
+      "`diagnosing-bugs` skill"
+      ''## Verification
+
+After implementing security-relevant code. The per-area tables and OWASP quick reference in `references/shared/security-checklist.md` back each item up:''
     ];
   };
 
   observabilityDrv = mkSlimAddySkill {
     id = "observability-and-instrumentation";
     description = "Add structured logging, metrics, tracing, and alerts so production bugs are diagnosable.";
+    cuts = [ trailerCut ];
+    from = [ "`debugging-and-error-recovery` skill" ];
+    to = [ "`diagnosing-bugs` skill" ];
   };
 
   deprecationDrv = mkSlimAddySkill {
     id = "deprecation-and-migration";
     description = "Plan deprecations, expand-contract schema migrations, and zero-downtime cutovers.";
+    cuts = [ trailerCut ];
     from = [
       "**Status:** Deprecated as of 2025-03-01"
       "`npx migrate-check`"
+      "Treat each phase as a thin vertical slice — see the `incremental-implementation` skill."
     ];
     to = [
       "**Status:** Deprecated as of YYYY-MM-DD"
       "`bunx migrate-check`"
+      "Treat each phase as a thin vertical slice."
     ];
   };
 
