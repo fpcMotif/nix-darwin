@@ -17,11 +17,7 @@ Use this skill to run Surge operations safely and consistently through `surge-cl
 
 ## Baseline Context Workflow
 
-Before mutating runtime settings, collect baseline state:
-
-1. `surge-cli --raw environment`
-2. `surge-cli --raw dump policy`
-3. `surge-cli --raw dump profile`
+Before mutating runtime settings, read the state the change touches so you can compare and revert: `surge-cli --raw environment`, `surge-cli --raw dump policy`, or `surge-cli --raw dump profile`.
 
 After changes, re-run the relevant read commands to verify effects.
 
@@ -29,10 +25,9 @@ After changes, re-run the relevant read commands to verify effects.
 
 When using `set`:
 
-1. Use minimal key-path deltas only.
-2. Batch related updates in one command when possible.
-3. Treat `<nil>` and `(null)` as null assignments.
-4. Re-check `environment` immediately after mutation.
+- Use minimal key-path deltas only.
+- Batch related updates in one command when possible.
+- Treat `<nil>` and `(null)` as null assignments.
 
 Examples:
 
@@ -46,9 +41,9 @@ surge-cli --raw set AutoPolicyGroupOverride.Streaming=<nil>
 
 For streaming commands (for example diagnostics/bandwidth tests):
 
-1. Process incremental chunks.
-2. Respect completion markers (`hasMore=false` or command-specific completion payload).
-3. Do not assume a single response frame.
+- Process incremental chunks.
+- Respect completion markers (`hasMore=false` or command-specific completion payload).
+- Do not assume a single response frame.
 
 ## Tailscale and WireGuard Diagnostics
 
@@ -75,8 +70,8 @@ benchmarks the remote Surge device.
 
 ## Platform and Capability Notes
 
-1. Some commands are platform-limited (for example certain device-management and profile-edit commands).
-2. Validate capability and platform before execution in automation workflows.
+- Some commands are platform-limited (for example certain device-management and profile-edit commands).
+- Validate capability and platform before execution in automation workflows.
 
 ## Reference
 

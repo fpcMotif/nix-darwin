@@ -243,7 +243,7 @@ ok "dangling-symlink sweep completed"
 
 section "9. Global CLAUDE.md hygiene (real tools only, dead tools removed)"
 CLAUDE_MD="${HOME}/.claude/CLAUDE.md"
-CLAUDE_DEV="${HOME}/.claude/guidance/tooling.md"
+CLAUDE_DEV="${HOME}/.claude/guidance/tool.md"
 if [ -f "$CLAUDE_MD" ]; then
   claude_md_content=$(cat "$CLAUDE_MD" "$CLAUDE_DEV" 2>/dev/null || cat "$CLAUDE_MD")
   mentions() { printf '%s\n' "$claude_md_content" | grep -q "$@"; }

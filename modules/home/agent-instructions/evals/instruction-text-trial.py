@@ -31,15 +31,15 @@ HOOKS_SOURCE = ROOT / "pkgs/claude-hooks/hooks.c"
 STARTUP_SECTIONS = (ROOT / "modules/home/recall/guide.md", ROOT / "modules/home/doc-lock/guide.md")
 GUIDES = """## Guides
 
-- **Develop**: Read `~/{dir}/tooling.md` for shell, env, VCS, hooks, worktrees, JJ workspaces.
+- **Develop**: Read `~/{dir}/tool.md` for shell, env, VCS, hooks, worktrees, JJ workspaces.
 - **Languages**: Read `~/{dir}/languages/typescript.md`, python.md, go.md, rust.md, zig.md (TypeScript, Python, Go, Rust, Zig).
 - **Documents**: Read `~/{dir}/documents.md` for issues, specs, PRDs, ADRs, `GLOSSARY.md`."""
 ON_DEMAND = (
-    SHARED / "tooling.md",
+    SHARED / "tool.md",
     SHARED / "machine.md",
     SHARED / "documents.md",
-    ROOT / "modules/home/claude/tooling.md",
-    ROOT / "modules/home/claude/routing.md",
+    ROOT / "modules/home/claude/tool.md",
+    ROOT / "modules/home/claude/router.md",
     *sorted((SHARED / "languages").glob("*.md")),
 )
 NEUTRAL = "You are a coding agent working in a terminal."
@@ -55,7 +55,7 @@ _CLAUDE_SEARCH_OLD = (
     "for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. "
     "`.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never "
     "`vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. "
-    "Read `~/.claude/routing.md` for search traps, fallback commands, and `bgrep` flags."
+    "Read `~/.claude/router.md` for search traps, fallback commands, and `bgrep` flags."
 )
 _CLAUDE_SEARCH_NEW = (
     "Use `fff` (`find_files`/`grep`/`multi_grep`) for files/ids, `vesalius` `--repo DIR` "
@@ -63,7 +63,7 @@ _CLAUDE_SEARCH_NEW = (
     "`codedb <repo>` (`file`, `outline`, `explain`, `callpath`, `context --local`) for other code. "
     "`.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never "
     "`vesalius`/`codedb`. `Explore` names `vesalius`/`codedb`/`bgrep`. "
-    "Read `~/.claude/routing.md` for traps and `bgrep` flags."
+    "Read `~/.claude/router.md` for traps and `bgrep` flags."
 )
 
 

@@ -53,8 +53,24 @@ let
       bucket = "engineering";
       old = ''If in doubt, call the Skill tool twice, for "grilling" and "domain-modeling".'';
       new = ''If the ticket needs clarification, invoke `grilling` (and `domain-modeling` only if terminology or ADRs are shifting).'';
+      more = [
+        {
+          old = ''Always call the Skill tool twice, for "grilling" and "domain-modeling".'';
+          new = ''Call the Skill tool for "grilling", and for "domain-modeling" when terminology or ADRs are shifting.'';
+        }
+      ];
+    };
+    to-spec = {
+      bucket = "engineering";
+      old = "Do NOT interview the user; just synthesize what you already know.";
+      new = "Don't interview the user; synthesize what you already know and confirm only the test seams.";
     };
   };
+
+  rewritePairs = id:
+    if rewrites ? ${id}
+    then [{ inherit (rewrites.${id}) old new; }] ++ (rewrites.${id}.more or [ ])
+    else [ ];
 
   rewrite = id: raw:
     let
@@ -74,16 +90,14 @@ let
         { found = false; skipping = false; lines = [ ]; }
         fmLines;
       rewrittenFm = lib.concatStringsSep "\n" folded.lines;
-      body =
-        if rewrites ? ${id}
-        then lib.replaceStrings [ rewrites.${id}.old ] [ rewrites.${id}.new ] originalBody
-        else originalBody;
+      pairs = rewritePairs id;
+      body = lib.replaceStrings (map (p: p.old) pairs) (map (p: p.new) pairs) originalBody;
     in
     assert lib.assertMsg (builtins.length parts >= 2 && lib.hasPrefix "---\n" raw) "mattpocock ${id}: missing YAML frontmatter";
     assert lib.assertMsg folded.found "mattpocock ${id}: missing description frontmatter";
     assert lib.assertMsg (builtins.stringLength description <= 90) "mattpocock ${id}: description exceeds 90 chars";
     assert lib.assertMsg (rewrittenFm != fm) "mattpocock ${id}: description unchanged";
-    assert lib.assertMsg (!(rewrites ? ${id}) || lib.hasInfix rewrites.${id}.old originalBody) "mattpocock ${id}: body rewrite target missing upstream";
+    assert lib.assertMsg (lib.all (p: lib.hasInfix p.old originalBody) pairs) "mattpocock ${id}: body rewrite target missing upstream";
     rewrittenFm + "\n---\n" + body;
 in
 assert lib.assertMsg (lib.all (id: builtins.hasAttr id slimDescriptions && builtins.stringLength slimDescriptions.${id} <= 90) enabledIds)
