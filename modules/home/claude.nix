@@ -111,6 +111,14 @@ let
     let parts = lib.splitString "@" id;
     in "${lib.last parts}/${lib.head parts}";
 
+  userInvocableOnlyPluginDocs = [
+    "${pluginCacheDir pstackPluginId}/*/skills/setup-pstack/SKILL.md"
+    "${pluginCacheDir autoresearchPluginId}/*/commands/autoresearch.md"
+    "${pluginCacheDir autoresearchPluginId}/*/skills/autoresearch-create/SKILL.md"
+    "${pluginCacheDir autoresearchPluginId}/*/skills/autoresearch-finalize/SKILL.md"
+    "${pluginCacheDir autoresearchPluginId}/*/skills/autoresearch-hooks/SKILL.md"
+  ];
+
   # Memory is hand-curated, so auto-memory and its background consolidation
   # are pinned off every switch. Existing memory dirs stay on disk, unread.
   claudeMemorySettings = {
@@ -707,14 +715,15 @@ in
         rmdir "$version/skills-disabled" 2>/dev/null || true
       fi
     done
-    for setup_md in "${homeDir}/.claude/plugins/cache/${pluginCacheDir pstackPluginId}"/*/skills/setup-pstack/SKILL.md; do
-      [ -f "$setup_md" ] || continue
-      ${pkgs.gnugrep}/bin/grep -q '^disable-model-invocation: true' "$setup_md" && continue
+    for locked_md in ${lib.concatStringsSep " " (map (p: ''"${homeDir}/.claude/plugins/cache/"${p}'') userInvocableOnlyPluginDocs)}; do
+      [ -f "$locked_md" ] || continue
+      ${pkgs.gnugrep}/bin/grep -q '^disable-model-invocation: true' "$locked_md" && continue
       if [ -n "''${DRY_RUN:-}" ]; then
-        echo "claude-prune-plugin-skills: would mark $setup_md disable-model-invocation" >&2
+        echo "claude-prune-plugin-skills: would mark $locked_md disable-model-invocation" >&2
       else
         tmp=$(mktemp)
-        ${pkgs.gawk}/bin/awk 'NR==1 && /^---$/ { print; print "disable-model-invocation: true"; next } { print }' "$setup_md" > "$tmp" && mv -- "$tmp" "$setup_md"
+        ${pkgs.gawk}/bin/awk 'NR==1 && /^---$/ { print; print "disable-model-invocation: true"; next } { print }' "$locked_md" > "$tmp" && mv -- "$tmp" "$locked_md"
+        echo "claude-prune-plugin-skills: marked $locked_md disable-model-invocation" >&2
       fi
     done
     ${lib.optionalString (!coworkSyncedSkills.enable) ''
