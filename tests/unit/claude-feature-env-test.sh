@@ -20,7 +20,7 @@ fi
 export HOME="$work/home"
 mkdir -p "$HOME/.local/bin" "$HOME/.claude"
 cat > "$HOME/.local/bin/claude" <<'EOF'
-#!/usr/bin/env bash
+#!/bin/sh
 printf 'ARTIFACT=%s WORKFLOWS=%s BUNDLED=%s ARGS=%s\n' \
   "${CLAUDE_CODE_DISABLE_ARTIFACT-<unset>}" \
   "${CLAUDE_CODE_DISABLE_WORKFLOWS-<unset>}" \
