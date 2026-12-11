@@ -142,7 +142,7 @@ let
 
   # `sparsePaths` is a per-repo monorepo setting, so it stays out of here.
   claudeWorktreeSettings = {
-    symlinkDirectories = [ "node_modules" ".cache" ".claude/skills" ".agents/skills" ];
+    symlinkDirectories = [ "node_modules" ".venv" ".cache" ".claude/skills" ".agents/skills" ];
   };
 
   # === auto-compact windows ===
@@ -450,6 +450,11 @@ let
     CLAUDE_AUTO_BACKGROUND_TASKS = "1";
     CLAUDE_CODE_SUBAGENT_MODEL = "sonnet";
     CLAUDE_CODE_DISABLE_ARTIFACT = "1";
+    CLAUDE_CODE_FORK_SUBAGENT = "1";
+    CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING = "1";
+    ENABLE_PROMPT_CACHING_1H = "1";
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS = "64000";
     # Below ~300 lines, a denied read costs more than reading the file.
     RIPGREP_CONFIG_PATH = "${homeDir}/.config/ripgrep/agent-config";
     READ_GUARD_MAX_LINES = "300";
