@@ -13,4 +13,4 @@
 
 ## Search
 
-Use `fff` (`find_files`/`grep`) for files/ids and `vesalius` (`usages`/`feature_map`) for TS/Swift callers/features. Use `codedb_explain`/`codedb_context` (`semantic=local`) for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. `.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never `vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. Read `~/.claude/routing.md` for search traps, fallback commands, and `bgrep` flags.
+Use `fff` (`find_files`/`grep`) for files/ids and `vesalius` (`usages`/`feature_map`) for TS/Swift callers/features. Use `codedb_explain`/`codedb_context` (`semantic=local`) for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. `.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never `vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. Read `~/.claude/router.md` for search traps, fallback commands, and `bgrep` flags.

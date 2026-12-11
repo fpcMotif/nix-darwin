@@ -458,6 +458,7 @@ let
     { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
     { event = "SessionStart"; matcher = "compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
     { event = "SessionStart"; matcher = "startup|clear|compact"; command = "$HOME/.claude/hooks/shell-routing"; }
+    { event = "SubagentStart"; matcher = ""; command = "$HOME/.claude/hooks/shell-routing"; }
   ] ++ claudeHooks.add;
   retiredClaudeHooks = [
     { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff save"; }

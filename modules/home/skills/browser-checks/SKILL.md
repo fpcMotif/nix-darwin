@@ -50,3 +50,5 @@ agent-browser is a per-project dev dependency, carried by projects that take UI 
 
 Run the project's own test command, such as its `test:e2e` script.
 Playwright stays the test runner; this skill covers checks outside the suite.
+
+Done when the check actually ran in a browser and you have looked at what it produced — the screenshot, the snapshot, or the failure.

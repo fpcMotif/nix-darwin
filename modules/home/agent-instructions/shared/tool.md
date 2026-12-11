@@ -14,7 +14,7 @@ Use purpose-built tools when exposed, else fallback.
 | HTTP/diff/bench | `ax URL`, `delta`, `hyperfine` |
 | AST search | `sg -p 'PAT' --lang LANG` |
 
-Cap discovery with `head -n 20`. Narrow lookups >10s. Read numbered spans (Read or `bat -pp -r A:B`) for `file:line`.
+Cap exploratory listings with `head -n 20` (never counts, absence checks, or `gh` output). Narrow lookups >10s. Read numbered spans (Read or `bat -pp -r A:B`) for `file:line`.
 Triage logs via `bgrep -n -m 30 'error|FAIL|✘|\*\*\*|exited with code' LOG` and `bgrep -o '\([a-zA-Z]+\)' LOG | sort | uniq -c`. Read passing output only for counts/timings. Use `ax` before `curl`.
 
 ## Waiting and background work
