@@ -77,6 +77,7 @@ let
     "interfaces@interfaces"
     "stately@stately"
     "semguard@semguard"
+    autoresearchPluginId
     convexPluginId
     mattpocockPluginId
     pstackPluginId
@@ -93,7 +94,6 @@ let
   pstackPluginId = "pstack@cursor-plugins";
   autoresearchPluginId = "autoresearch@autoresearch";
   claudeManagedPlugins = {
-    ${autoresearchPluginId} = true;
     "plannotator@plannotator" = true;
     "swift-lsp@claude-plugins-official" = true;
   };
