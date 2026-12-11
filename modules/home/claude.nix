@@ -333,15 +333,6 @@ let
   claudeRejectedMcpjsonServers = [ "traits" ];
   claudeOffSkillIds = config.martin.agentSurface.skillPlacement.offIds.claude;
   claudeUserInvocableOnlySkillIds = [
-    "anthropic-skills:pptx"
-    "anthropic-skills:xlsx"
-    "anthropic-skills:docx"
-    "anthropic-skills:pdf-reading"
-    "anthropic-skills:pdf"
-    "anthropic-skills:frontend-design"
-    "anthropic-skills:explain-usage"
-    "anthropic-skills:consolidate-memory"
-    "anthropic-skills:setup-claude"
     "dataviz"
     "claude-api"
     "update-config"
@@ -371,7 +362,20 @@ let
       "xstate-v6"
     ];
   };
+  deniedAnthropicSkillIds = [
+    "pptx"
+    "xlsx"
+    "docx"
+    "pdf-reading"
+    "pdf"
+    "frontend-design"
+    "explain-usage"
+    "consolidate-memory"
+    "setup-claude"
+    "setup-cowork"
+  ];
   deniedPluginSkills = map (id: "Skill(mattpocock-skills:${id})") excludedSkillIds
+    ++ map (id: "Skill(anthropic-skills:${id})") deniedAnthropicSkillIds
     ++ lib.concatLists (lib.mapAttrsToList
     (dir: ids: map (id: "Skill(${baseNameOf dir}:${id})") ids)
     idleClaudePluginSkills);
