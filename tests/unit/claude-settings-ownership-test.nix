@@ -112,7 +112,7 @@ let
   hooksAsync = mkOwnership hooksAsyncPolicy;
   aiCliZshInit = pkgs.writeText "ai-cli-zsh-init.zsh"
     (import ../../modules/home/ai-cli.nix {
-      inherit lib;
+      inherit lib pkgs;
       config = { martin.piOmp.enable = false; };
     }).programs.zsh.initContent.content;
 in
