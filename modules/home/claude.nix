@@ -305,6 +305,10 @@ let
     lib.optionals mattpocockPluginEnabled pluginProvidedSkillIds
     ++ lib.optionals pstackPluginEnabled pstackPluginSkillIds;
   claudeHiddenSkillIds = harnessProvidedSkillIds;
+  # Servers every project .mcp.json may declare but no session loads on its own.
+  # The CLI stays on PATH; summon the server per project with
+  # `claude mcp add-json NAME '{"command":...}' -s local` when it is actually needed.
+  claudeRejectedMcpjsonServers = [ "traits" ];
   claudeOffSkillIds = config.martin.agentSurface.skillPlacement.offIds.claude;
   claudeUserInvocableOnlySkillIds = [
     "anthropic-skills:pptx"
@@ -460,6 +464,7 @@ let
     env = claudeSeedEnv;
     permissions = claudePermissions;
     enabledMcpjsonServers = [ ];
+    disabledMcpjsonServers = claudeRejectedMcpjsonServers;
     disableBundledSkills = true;
     disableWorkflows = true;
     disableArtifact = true;
@@ -507,6 +512,7 @@ let
       { path = [ "env" "ENABLE_CLAUDEAI_MCP_SERVERS" ]; value = "false"; }
       { path = [ "claudeMdExcludes" ]; value = [ "${homeDir}/AGENTS.md" "${homeDir}/devv/AGENTS.md" ]; }
       { path = [ "enabledMcpjsonServers" ]; value = [ ]; }
+      { path = [ "disabledMcpjsonServers" ]; value = claudeRejectedMcpjsonServers; }
     ]
     ++ map (id: { path = [ "skillOverrides" id ]; value = "off"; }) claudeOffSkillIds
     ++ map (id: { path = [ "skillOverrides" id ]; value = "user-invocable-only"; }) claudeUserInvocableOnlySkillIds
