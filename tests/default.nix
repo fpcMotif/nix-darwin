@@ -147,11 +147,6 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.coreutils ];
     args = [ "${pkgs.martin.claude-hooks}/bin/pr-body-guard" ];
   };
-  unit-vesalius-language-guard = shellTest "unit-vesalius-language-guard" {
-    script = ../modules/home/claude/hooks/vesalius-language-guard-test.sh;
-    inputs = [ pkgs.jq pkgs.gnugrep ];
-    args = [ "${pkgs.martin.claude-hooks}/bin/vesalius-language-guard" ];
-  };
   unit-context-handoff = shellTest "unit-context-handoff" {
     script = ../modules/home/claude/hooks/context-handoff-test.sh;
     inputs = [ pkgs.jq pkgs.coreutils ];

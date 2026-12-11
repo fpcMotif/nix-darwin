@@ -451,15 +451,15 @@ let
     READ_GUARD_MAX_LINES = "300";
   };
 
-  claudeHookBins = [ "pre-bash" "browser-file-guard" "vesalius-language-guard" "context-handoff" "shell-routing" ];
+  claudeHookBins = [ "pre-bash" "browser-file-guard" "context-handoff" "shell-routing" ];
   claudeGuardHooks = [
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/pre-bash"; }
     { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard"; }
-    { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
     { event = "SessionStart"; matcher = "compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
     { event = "SessionStart"; matcher = "startup|clear|compact"; command = "$HOME/.claude/hooks/shell-routing"; }
   ] ++ claudeHooks.add;
   retiredClaudeHooks = [
+    { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
     { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff save"; }
     { event = "SessionStart"; matcher = "clear|compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/search-guard.sh"; }

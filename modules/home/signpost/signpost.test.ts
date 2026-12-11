@@ -155,8 +155,8 @@ test("names Vesalius in a TypeScript repo and CodeDB elsewhere", async () => {
   writeFileSync(join(ts, "package.json"), "{}");
   mkdirSync(join(ts, "src/deep"), { recursive: true });
   const answer = { answers: { search: choice({ none: 0.1, feature: 0.6 }) } };
-  expect(context(await route(question, { cwd: join(ts, "src/deep"), answer }))).toContain("Vesalius `feature_map`");
-  expect(context(await route(question, { cwd: join(codedbRepo, "modules"), answer }))).toContain("CodeDB `codedb_context`");
+  expect(context(await route(question, { cwd: join(ts, "src/deep"), answer }))).toContain("`vesalius feature-map --repo <repo>`");
+  expect(context(await route(question, { cwd: join(codedbRepo, "modules"), answer }))).toContain("`codedb <repo> context --local`");
 });
 
 describe("running as a hook", () => {
@@ -167,7 +167,7 @@ describe("running as a hook", () => {
     const parsed = JSON.parse(call.output);
     expect(parsed.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
     expect(parsed.hookSpecificOutput.additionalContext).toContain("alpha (0.90)");
-    expect(parsed.hookSpecificOutput.additionalContext).toContain("CodeDB `codedb_explain`");
+    expect(parsed.hookSpecificOutput.additionalContext).toContain("`codedb <repo> explain NAME`");
     expect(call.log).toHaveLength(1);
     expect(call.log[0].at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     expect(call.log[0]).toMatchObject({ status: 200, skills: [{ name: "alpha", p: 0.9 }], search: [{ intent: "symbol", p: 0.9 }] });
