@@ -1,29 +1,14 @@
 { config, lib, pkgs, ... }:
 
 let
-  inherit (pkgs.stdenv.hostPlatform) isDarwin;
   homeDir = config.home.homeDirectory;
   agyGuard = "${pkgs.martin.claude-hooks}/bin/agy-guard";
   eager = tools: lib.genAttrs tools (_: { eager = true; });
   mcpSeed = {
-    fff = {
-      command = "/etc/profiles/per-user/${config.home.username}/bin/fff-mcp";
-      args = [ "--no-update-check" ];
-      tools = eager [ "grep" "multi_grep" "find_files" ];
-    };
     codedb = {
       command = "${homeDir}/bin/codedb";
       args = [ "mcp" ];
-      tools = eager [ "codedb_context" "codedb_explain" "codedb_callpath" "codedb_list_dir" ];
-    };
-  } // lib.optionalAttrs isDarwin {
-    drafts = {
-      command = "/etc/profiles/per-user/${config.home.username}/bin/drafts-mcp-server";
-      args = [ ];
-    };
-    plannotator-inbox = {
-      command = "/etc/profiles/per-user/${config.home.username}/bin/plannotator";
-      args = [ "inbox" "mcp" ];
+      tools = eager [ "codedb_context" "codedb_explain" "codedb_callpath" ];
     };
   };
   mcpSeedJson = builtins.toJSON mcpSeed;
@@ -69,7 +54,7 @@ in
         if [ -f "$target" ]; then
           current=$("$jqBin" -c '.' "$target" 2>/dev/null || echo "{}")
         fi
-        next=$("$jqBin" --argjson s "$seed" '.mcpServers = (((.mcpServers // {}) | del(.vesalius)) + $s)' <<<"$current")
+        next=$("$jqBin" --argjson s "$seed" '.mcpServers = (((.mcpServers // {}) | del(.vesalius, .fff, .drafts, ."plannotator-inbox")) + $s)' <<<"$current")
         if [ "$("$jqBin" -c '.' <<<"$next")" != "$current" ]; then
           tmp=$(mktemp)
           printf '%s\n' "$next" > "$tmp" && mv "$tmp" "$target"

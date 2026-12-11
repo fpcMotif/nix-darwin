@@ -50,8 +50,8 @@ in
   # Niche skills trimmed to keep the auto-loaded catalog small. Handled like
   # disabledMattpocockSkills, listed apart because the reason is noise, not
   # breakage.
-  leanExcludedMattpocockSkills = [ "ask-matt" "wait-what" "wizard" "implement" "implement-spec" "handoff" "retro" ];
-  removedSkillIds = [ "git-workflow" "lazygit" "ralph-loop" "unslop" "ub-mode" "ubiquitous-language" "design-an-interface" "claude-handoff" ] ++ interfacesSkillNames;
+  leanExcludedMattpocockSkills = [ "ask-matt" "wait-what" "wizard" "implement" "implement-spec" "handoff" ];
+  removedSkillIds = [ "unslop" "ub-mode" "ubiquitous-language" "design-an-interface" "claude-handoff" ] ++ interfacesSkillNames;
   # Ids the Claude harness already ships (e.g. anthropic-skills:notebooklm);
   # the local copy is hidden in Claude but stays visible to other agents.
   harnessProvidedSkillIds = [ ];

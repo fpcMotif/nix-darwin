@@ -191,6 +191,7 @@ let
     "Bash(ast-grep:*)"
     "Bash(sg:*)"
     "Bash(codedb:*)"
+    "Bash(drafts-ledger:*)"
     "Bash(gh:*)"
     "Bash(git status:*)"
     "Bash(git diff:*)"
@@ -206,7 +207,6 @@ let
     "mcp__fff__find_files"
     "mcp__fff__grep"
     "mcp__fff__multi_grep"
-    "mcp__vesalius__*"
     "Bash(vesalius:*)"
 
     "Read(~/.claude.json)"
@@ -306,6 +306,30 @@ let
     ++ lib.optionals pstackPluginEnabled pstackPluginSkillIds;
   claudeHiddenSkillIds = harnessProvidedSkillIds;
   claudeOffSkillIds = config.martin.agentSurface.skillPlacement.offIds.claude;
+  claudeUserInvocableOnlySkillIds = [
+    "anthropic-skills:pptx"
+    "anthropic-skills:xlsx"
+    "anthropic-skills:docx"
+    "anthropic-skills:pdf-reading"
+    "anthropic-skills:pdf"
+    "anthropic-skills:frontend-design"
+    "anthropic-skills:explain-usage"
+    "anthropic-skills:consolidate-memory"
+    "anthropic-skills:setup-claude"
+    "dataviz"
+    "claude-api"
+    "update-config"
+    "claude-approvals"
+    "steward"
+    "ship-local"
+    "plugin-authoring"
+    "workflow-authoring"
+    "keybindings-help"
+    "fewer-permission-prompts"
+    "init"
+    "security-review"
+    "artifact-capabilities"
+  ];
 
   # Plugin skills to block outright. skillOverrides ignores plugin skills, so
   # claudePrunePluginSkills unlists them every switch and a deny rule refuses
@@ -325,7 +349,14 @@ let
     ++ lib.concatLists (lib.mapAttrsToList
     (dir: ids: map (id: "Skill(${baseNameOf dir}:${id})") ids)
     idleClaudePluginSkills);
-  deniedPluginMcpServers = [ "mcp__plugin_marketing_figma" ];
+  deniedPluginMcpServers = [
+    "mcp__plugin_marketing_figma"
+    "mcp__claude_ai_*"
+    "mcp__tldraw__*"
+    "mcp__Claude_Docs__*"
+    "mcp__Control_Chrome__*"
+    "mcp__local_Control_Chrome__*"
+  ];
 
   betterGithubOriginal = builtins.readFile (inputs.better-github-skill + "/SKILL.md");
   betterGithubSkillText =
@@ -335,7 +366,7 @@ let
           ''description: "GitHub work through gh, plus scripts for what raw gh fumbles: one-call PR snapshots, review threads with their resolved state, and a failing CI run down to its log lines. Use when inspecting or babysitting a PR, reading a review, or finding out why CI is red."''
         ]
         [
-          ''description: "GitHub PR snapshots, review threads, CI failure drilldown, and rate-limit-safe PR watching via gh CLI."''
+          ''description: "GitHub PR snapshots, review threads, CI drilldown, and safe PR watching via gh."''
         ]
         betterGithubOriginal;
     in
@@ -388,7 +419,7 @@ let
     CLAUDE_CODE_NO_FLICKER = "1";
     CLAUDE_AUTO_BACKGROUND_TASKS = "1";
     CLAUDE_CODE_SUBAGENT_MODEL = "sonnet";
-    ENABLE_CLAUDEAI_MCP_SERVERS = "false";
+    CLAUDE_CODE_DISABLE_ARTIFACT = "1";
     # Below ~300 lines, a denied read costs more than reading the file.
     RIPGREP_CONFIG_PATH = "${homeDir}/.config/ripgrep/agent-config";
     READ_GUARD_MAX_LINES = "300";
@@ -428,7 +459,10 @@ let
   claudeSettingsSeed = pkgs.writeText "claude-settings-seed.json" (builtins.toJSON {
     env = claudeSeedEnv;
     permissions = claudePermissions;
-    enabledMcpjsonServers = [ "qmd" ];
+    enabledMcpjsonServers = [ ];
+    disableBundledSkills = true;
+    disableWorkflows = true;
+    disableArtifact = true;
     statusLine = {
       type = "command";
       command = "bash ${homeDir}/.claude/statusline-command.sh";
@@ -460,6 +494,7 @@ let
     inputNeededNotifEnabled = true;
     agentPushNotifEnabled = true;
     disableDeepLinkRegistration = "disable";
+    disableRemoteControl = true;
   });
   claudeOwnedSettings = {
     own = [
@@ -469,16 +504,30 @@ let
       { path = [ "permissions" "defaultMode" ]; value = claudePermissions.defaultMode; }
       { path = [ "disableDeepLinkRegistration" ]; value = "disable"; }
       { path = [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ]; value = "1"; }
+      { path = [ "env" "ENABLE_CLAUDEAI_MCP_SERVERS" ]; value = "false"; }
+      { path = [ "claudeMdExcludes" ]; value = [ "${homeDir}/AGENTS.md" "${homeDir}/devv/AGENTS.md" ]; }
+      { path = [ "enabledMcpjsonServers" ]; value = [ ]; }
     ]
     ++ map (id: { path = [ "skillOverrides" id ]; value = "off"; }) claudeOffSkillIds
+    ++ map (id: { path = [ "skillOverrides" id ]; value = "user-invocable-only"; }) claudeUserInvocableOnlySkillIds
     ++ map (id: { path = [ "enabledPlugins" id ]; value = false; }) disabledClaudePlugins
     ++ lib.mapAttrsToList (id: value: { path = [ "enabledPlugins" id ]; inherit value; }) claudeManagedPlugins
     ++ lib.mapAttrsToList (name: value: { path = [ "extraKnownMarketplaces" name ]; inherit value; }) claudeManagedMarketplaces
     ++ lib.mapAttrsToList (key: value: { path = [ key ]; inherit value; }) claudeMemorySettings
     ++ lib.mapAttrsToList (key: value: { path = [ key ]; inherit value; }) claudeWorkflowSettings
     ++ lib.mapAttrsToList (key: value: { path = [ "worktree" key ]; inherit value; }) claudeWorktreeSettings
-    ++ claudeAutoCompactSettings;
-    default = lib.mapAttrsToList (key: value: { path = [ "env" key ]; inherit value; }) claudeSeedEnv;
+    ++ claudeAutoCompactSettings
+    ++ lib.optionals (!coworkSyncedSkills.enable) [
+      { path = [ "syncClaudeAiSkills" ]; value = false; }
+      { path = [ "syncClaudeAiPlugins" ]; value = false; }
+    ];
+    default = lib.mapAttrsToList (key: value: { path = [ "env" key ]; inherit value; }) claudeSeedEnv
+      ++ [
+      { path = [ "disableRemoteControl" ]; value = true; }
+      { path = [ "disableBundledSkills" ]; value = true; }
+      { path = [ "disableWorkflows" ]; value = true; }
+      { path = [ "disableArtifact" ]; value = true; }
+    ];
     add = claudeGuardHooks;
     remove = claudeHooks.remove ++ retiredClaudeHooks;
   };
@@ -779,15 +828,7 @@ in
       echo "claude-mcp: claude CLI not found, skipping" >&2
     else
       registerMcp fff '{"type":"stdio","command":"${pkgs.martin.fff-mcp}/bin/fff-mcp","args":[],"alwaysLoad":true}'
-      # codedb is a hand-installed binary outside Nix; register it only when present.
-      if [ -x "${homeDir}/bin/codedb" ]; then
-        registerMcp codedb '{"type":"stdio","command":"${homeDir}/bin/codedb","args":["mcp"],"alwaysLoad":true}'
-      fi
-      ${lib.optionalString isDarwin ''
-        registerMcp drafts '{"type":"stdio","command":"${pkgs.martin.drafts-mcp-server}/bin/drafts-mcp-server","args":[]}'
-        registerMcp vesalius '{"type":"stdio","command":"${lib.getExe pkgs.martin.vesalius-bin}","args":["mcp"],"alwaysLoad":true}'
-      ''}
-      for staleMcp in deepwiki codegraff; do
+      for staleMcp in deepwiki codegraff drafts codedb vesalius; do
         if [ -f "$target" ] && "$jqBin" -e --arg n "$staleMcp" '.mcpServers[$n] != null' "$target" >/dev/null 2>&1; then
           if [ -n "''${DRY_RUN:-}" ]; then
             echo "claude-mcp: would remove $staleMcp" >&2

@@ -145,3 +145,11 @@ end
 
 -- ── rex-annotate ──
 require("annotate").setup()
+
+local xdg_config = os.getenv("XDG_CONFIG_HOME")
+local codiff_base = (xdg_config and xdg_config ~= "") and xdg_config or (os.getenv("HOME") .. "/.config")
+local codiff_file = io.open(codiff_base .. "/rex/codiff.lua", "r")
+if codiff_file then
+  codiff_file:close()
+  require("codiff")
+end

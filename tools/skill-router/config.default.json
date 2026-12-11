@@ -56,7 +56,7 @@
     "pi": { "dir": "${HOME}/.pi/agent/skills", "mode": "filesystem" }
   },
   "catalog": {
-    "maxEntries": 48,
-    "maxDescriptionChars": 220
+    "maxEntries": 36,
+    "maxDescriptionChars": 120
   }
 }
