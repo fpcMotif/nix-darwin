@@ -1140,6 +1140,45 @@ static bool read_too_long(const char *seg, const char *cmd_no_hd, const char *wo
   return found;
 }
 
+static char *plain_cat_target(const char *seg, const char *cmd_no_hd, const char *work_dir) {
+  const char *hit = strstr(cmd_no_hd, seg);
+  const char *rest = hit ? (hit + strlen(seg)) : cmd_no_hd;
+  while (*rest && isspace((unsigned char)*rest)) rest++;
+  if (rest[0] == '|' && rest[1] != '|') return NULL;
+  if (strchr(seg, '>') != NULL || strchr(seg, '<') != NULL) return NULL;
+
+  StrList args;
+  strlist_init(&args);
+  split_words_ws(seg, &args);
+  char *target = NULL;
+  const char *home = getenv("HOME");
+
+  for (size_t i = 1; i < args.len && target == NULL; i++) {
+    const char *arg = args.items[i];
+    if (strncmp(arg, "-r", 2) == 0 || strncmp(arg, "--line-range", 12) == 0) break;
+    if (arg[0] == '-') continue;
+    char *f = strip_outer_quotes(arg);
+    if (strchr(f, '$') || strchr(f, '*') || strchr(f, '?') || strchr(f, '`')) {
+      free(f);
+      continue;
+    }
+    Buf path;
+    buf_init(&path);
+    if (strncmp(f, "~/", 2) == 0) {
+      buf_printf(&path, "%s/%s", home ? home : "", f + 2);
+    } else if (f[0] == '/') {
+      buf_put(&path, f);
+    } else {
+      buf_printf(&path, "%s/%s", work_dir ? work_dir : "", f);
+    }
+    free(f);
+    if (count_file_lines(path.data) >= 0) target = xstrdup(arg);
+    buf_free(&path);
+  }
+  strlist_free(&args);
+  return target;
+}
+
 static bool match_exact_re(const char *s, const char *pat) {
   regex_t re;
   if (regcomp(&re, pat, REG_EXTENDED | REG_NOSUB) != 0) return false;
@@ -2296,6 +2335,21 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           goto done;
         }
         free(jfw);
+      }
+
+      if (strcmp(fw, "cat") == 0) {
+        char *tgt = plain_cat_target(seg, cmd_no_hd, work_dir);
+        if (tgt) {
+          buf_printf(deny_out,
+                     "shell-guard: cat on a file is denied. Use Read (line numbers, Edit "
+                     "precondition) for %s; a span is 'bat -pp -r A:B %s'; pipes ok.",
+                     tgt, tgt);
+          free(tgt);
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
       }
     }
 
