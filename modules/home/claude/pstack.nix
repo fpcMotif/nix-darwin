@@ -195,7 +195,7 @@ let
           "Cite only principles whose section you read this session."
           " section in pstack-principles"
           "Use the session's task-tracking tools (`TaskCreate` and `TaskUpdate` on Claude Code) for multi-step playbooks. Skip verbatim checklist copies on single-context tasks."
-          "Answer narrow lookups directly with `fff`, `codedb`, or `vesalius`. For broad subsystem walkthroughs, spawn one `Agent` subagent with `subagent_type: \"general-purpose\"` (instructing it not to edit files) that explores and explains in one pass. Give it the user's question and this brief:"
+          "Answer narrow lookups directly with `bgrep` or the `mcp__fff__*` tools. For broad subsystem walkthroughs, spawn one `Agent` subagent with `subagent_type: \"general-purpose\"` (instructing it not to edit files) that explores and explains in one pass. Give it the user's question and this brief:"
           "For changed: one PR of proven corrections, verified with `jj diff`."
           "For high-stakes, contested, or multi-hour unattended runs, spawn an independent reviewer (a different model family when available) before handing back. Skip for short or low-risk runs where direct verification proves the outcome."
           "Keep every item the playbook's reply names, in the shape the Final report section of CLAUDE.md sets."

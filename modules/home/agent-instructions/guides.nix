@@ -101,7 +101,7 @@ let
           "Use `fff` (`find_files`/`grep`) for files/ids and `vesalius` (`usages`/`feature_map`) for TS/Swift callers/features. Use `codedb_explain`/`codedb_context` (`semantic=local`) for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. `.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never `vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. Read `~/.claude/routing.md` for search traps, fallback commands, and `bgrep` flags."
         ]
         [
-          "Call `mcp__fff__find_files`/`mcp__fff__grep`/`mcp__fff__multi_grep` by those full names for files/ids; `mcp__fff` alone is the server, not a callable tool. `vesalius` and `codedb` are shell binaries, not MCP servers, so run them through Bash: `vesalius usages|feature-map|outline --repo DIR` for TS/Swift callers/features/outlines, and `codedb <repo> file|outline|explain|callpath|context --local` for other code. `.nix`/unindexed/counts/absence use the `mcp__fff__*` tools or scoped `bgrep` (state scope), never `vesalius`/`codedb`. `Explore` names `vesalius`/`codedb`/`bgrep`. Read `~/.claude/routing.md` for traps and `bgrep` flags."
+          "`bgrep PAT DIR` and `fd` are the default. Use `mcp__fff__grep` (full name; `mcp__fff` alone is the server, not a callable tool) for a declaration by name (`definitions_only`), and `mcp__fff__find_files` for a fuzzy filename, in the indexed checkout. Scoped `bgrep` (state scope) is the only proof of a count or an absence. Read `~/.claude/routing.md` for call graphs and outlines (`codedb`, `vesalius`), traps, and `bgrep` flags."
         ]
         original;
     in
