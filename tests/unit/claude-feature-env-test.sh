@@ -11,7 +11,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/claude-feature-env.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd -P)
 
-awk '/_unset_ai_env\(\)/,/^    cc-artifact\(\)/' "$init_file" > "$work/claude-fns.zsh"
+awk '/_unset_ai_env\(\)/,/^[[:space:]]*cc-artifact\(\)/' "$init_file" > "$work/claude-fns.zsh"
 if ! grep -q '_claude_feature_env()' "$work/claude-fns.zsh" || ! grep -q 'cc-artifact()' "$work/claude-fns.zsh"; then
   printf 'FAIL: failed to extract claude wrapper functions from %s\n' "$init_file" >&2
   exit 1
