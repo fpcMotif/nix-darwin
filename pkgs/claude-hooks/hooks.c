@@ -240,10 +240,10 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out)
   if (env_nonempty("SEARCH_GUARD_OFF") || !cmd || !cmd[0]) return 0;
 
   if (re_match_line(cmd, "(^|[;&|[:space:]])codedb([[:space:]]+[^[:space:]]+)?[[:space:]]+word[[:space:]]", 0) &&
-      !re_match_line(cmd, "\\|[[:space:]]*(head|wc|tail|sort|uniq|awk|sed|rg|grep|cut)", 0)) {
+      !re_match_line(cmd, "\\|[[:space:]]*(head|wc|tail|sort|uniq|awk|sed|rg|bgrep|grep|cut)", 0)) {
     buf_put(deny_out,
             "search-guard: 'codedb word' is uncapped. Use 'codedb <repo> explain SYM', "
-            "'search --max-results 30', 'rg -c PAT', or '| head -40'.");
+            "'search --max-results 30', 'bgrep -c PAT', or '| head -40'.");
     return 2;
   }
 
@@ -257,7 +257,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out)
     buf_printf(&umb, "%s/devv", home ? home : "");
   }
   if (cwd && strcmp(cwd, umb.data) == 0 &&
-      re_match_line(cmd, "(^|;|&&|\\|\\|)[[:space:]]*(rg|grep|egrep|fgrep)[[:space:]]", 0)) {
+      re_match_line(cmd, "(^|;|&&|\\|\\|)[[:space:]]*(rg|bgrep|grep|egrep|fgrep)[[:space:]]", 0)) {
     char *cd_target = NULL;
     Buf after_cd;
     buf_init(&after_cd);
@@ -296,8 +296,8 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out)
     }
     if (cleared && !has_subpath_arg(after_cd.data)) {
       buf_put(deny_out,
-              "search-guard: rg/grep at umbrella root floods context. "
-              "Scope to a repo: 'rg -n PAT <repo>/'.");
+              "search-guard: bgrep/rg/grep at umbrella root floods context. "
+              "Scope to a repo: 'bgrep -n PAT <repo>/'.");
       free(cd_target);
       buf_free(&after_cd);
       buf_free(&home_devv);
@@ -314,7 +314,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out)
       !re_match_line(cmd, "--line-range|(^|[[:space:]])-r([[:space:]]|[0-9:])", 0)) {
     regex_t seg_re, tail_re, lead_re;
     regcomp(&seg_re, "(^|[[:space:]])(cat|bat)[[:space:]]+[^|;&]*(\\|[[:space:]]*[A-Za-z]+)?", REG_EXTENDED);
-    regcomp(&tail_re, "\\|[[:space:]]*(head|tail|rg|grep|wc|jq|cut|awk|sort|uniq)$", REG_EXTENDED | REG_NOSUB);
+    regcomp(&tail_re, "\\|[[:space:]]*(head|tail|rg|bgrep|grep|wc|jq|cut|awk|sort|uniq)$", REG_EXTENDED | REG_NOSUB);
     regcomp(&lead_re, "^[[:space:]]*(cat|bat)[[:space:]]+", REG_EXTENDED);
     long max_lines = parse_max_lines();
     int rc = 0;
@@ -1584,7 +1584,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         if (strcmp(fw, "cd") == 0) {
           buf_put(deny_out,
                   "shell-guard: use 'z DIR && CMD' instead of cd, or dir flags "
-                  "('git -C DIR', 'make -C DIR', 'rg PAT DIR').");
+                  "('git -C DIR', 'make -C DIR', 'bgrep PAT DIR').");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -1613,7 +1613,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           long ll = 0;
           if (read_too_long(seg, cmd_no_hd, work_dir, &lf, &ll)) {
             buf_printf(deny_out,
-                       "shell-guard: %s has %ld lines. Find span with 'rg -n PAT %s', "
+                       "shell-guard: %s has %ld lines. Find span with 'bgrep -n PAT %s', "
                        "then 'bat -pp -r A:B %s' or Read offset/limit (or pipe to head).",
                        lf, ll, lf, lf);
             free(lf);

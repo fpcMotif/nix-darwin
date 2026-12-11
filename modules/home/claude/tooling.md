@@ -7,5 +7,5 @@
 - **Timeout**: 600s for Nix builds (otherwise rely on the default timeout).
 - **Background**: `run_in_background` resumes on exit. `Read` output only for a reason. Prefer bounded `Monitor` until-loops over foreground `sleep`.
 - **Lifetime**: Foreground subagent shell jobs stop on final reply (`claude -p` ~5s later). Finish shell work first.
-- **Spans**: Read the span around an `rg` hit so wrapped lines stay visible.
+- **Spans**: Read the span around a `bgrep` hit so wrapped lines stay visible.
 - **Review**: Use the `code-review` skill, `better-github-skill` skill, and `hunk`.

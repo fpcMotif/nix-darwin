@@ -23,4 +23,4 @@ Search with the `codedb` CLI first: one call returns a ranked, bounded answer.
 - **Identifier**: Native `grep` for one bare name; `lsp` for references CodeDB misses.
 - **Folder**: `eza --tree -L 2 DIR`.
 - **CodeDB scope**: CodeDB skips node_modules and files over 2 MiB.
-- **Fallback**: After a `codedb` call fails, use scoped `rg`, `glob`, or direct reads, and name the failure.
+- **Fallback**: After a `codedb` call fails, use scoped `bgrep`, `glob`, or direct reads, and name the failure.

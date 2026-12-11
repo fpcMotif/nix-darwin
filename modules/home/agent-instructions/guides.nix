@@ -121,7 +121,7 @@ let
     claude = mkHost {
       name = "claude";
       startupTarget = ".claude/CLAUDE.md";
-      startupAdapter = ../claude/claude-adapter.md;
+      startupAdapter = ../claude/adapter.md;
       toolingTarget = ".claude/guidance/tooling.md";
       toolingAdapter = ../claude/tooling.md;
       documentsTarget = ".claude/guidance/documents.md";

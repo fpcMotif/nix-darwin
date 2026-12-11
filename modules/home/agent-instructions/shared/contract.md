@@ -1,7 +1,7 @@
 ## Working contract
 
 - **Packages**: `bun`/`bunx` (`pnpm` if required, no `npm`/`npx`/`yarn`), `uv run` (Python), `mbx build` (Rust).
-- **Commands**: Shortest one-call command with `rg`, `fd`, `bat`, `eza`, `sg`, `dust`, `procs`, `hyperfine`, `delta`, `z DIR && CMD`. Filter output.
+- **Commands**: Shortest one-call command with `bgrep`, `fd`, `bat`, `eza`, `sg`, `dust`, `procs`, `hyperfine`, `delta`, `z DIR && CMD`. Filter output.
 - **Code Mode**: Chain commands in one call (`&&` for deps). Gather context in one pass.
 - **Precedence**: Repo > global, user > skills. Quote blocking rules.
 - **Act**: Execute "can you", "I want to", "help me". Keep original goal on steers.

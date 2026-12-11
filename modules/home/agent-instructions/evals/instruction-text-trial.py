@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 INSTRUCTIONS = ROOT / "modules/home/agent-instructions"
 SHARED = INSTRUCTIONS / "shared"
-HOOKS_SOURCE = ROOT / "pkgs/claude-hooks/claude-hooks.c"
+HOOKS_SOURCE = ROOT / "pkgs/claude-hooks/hooks.c"
 STARTUP_SECTIONS = (ROOT / "modules/home/recall/guide.md", ROOT / "modules/home/doc-lock/guide.md")
 GUIDES = """## Guides
 
@@ -86,14 +86,14 @@ def session_hook_text() -> str:
     m = re.search(r'"additionalContext"\s*:\s*"((?:[^"\\]|\\.)*)"', decoded_all)
     if m:
         return _decode_c_literals(f'"{m.group(1)}"')
-    raise ValueError("Cannot parse run_shell_routing in claude-hooks.c")
+    raise ValueError("Cannot parse run_shell_routing in hooks.c")
 
 
 def startup_text(arm: str) -> str:
     sections = [read(path) for path in STARTUP_SECTIONS]
     if arm == "claude":
         parts = [
-            read(ROOT / "modules/home/claude/claude-adapter.md"),
+            read(ROOT / "modules/home/claude/adapter.md"),
             GUIDES.format(dir=".claude/guidance"),
             read(SHARED / "search.md"),
             read(SHARED / "reporting.md"),

@@ -160,7 +160,7 @@ lib.fix (checks: {
   unit-shell-routing = shellTest "unit-shell-routing" {
     script = ../modules/home/claude/hooks/shell-routing-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep ];
-    args = [ "${pkgs.martin.claude-hooks}/bin/shell-routing" ../modules/home/claude/claude-adapter.md ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/shell-routing" ../modules/home/claude/adapter.md ];
   };
   unit-recall = shellTest "unit-recall" {
     script = ../modules/home/recall/recall-test.sh;
