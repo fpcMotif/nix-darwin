@@ -8,8 +8,10 @@ out=$(printf '{}' | "$HOOK")
 expect "event name" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.hookEventName)" "SessionStart"
 expect "context carries surviving routes" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Edit/Write") and contains("uv run") and contains("jj/jj pr") and contains("PIPESTATUS")')" true
+expect "context names the command rewrites" \
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("cd->z") and contains("cp->fcp") and contains("sed -n->bat") and contains("grep -r->bgrep")')" true
 expect "context drops retired rewrites" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("z DIR") or contains("fcp SRC DST") or contains("tsc --noEmit")')" false
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("tsc --noEmit")')" false
 resumed=$(printf '{"source":"resume"}' | "$HOOK")
 expect "resume skips duplicate injection" "$resumed" ""
 expect "the adapter does not repeat the routes" "$(grep -c -F -- '**Shell guard**' "$ADAPTER")" 0
