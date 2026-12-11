@@ -108,7 +108,7 @@ let
           && !(builtins.elem guide (lib.attrValues host.languages))
           && !(builtins.elem guide host.extras))
         host.guides;
-      tools = requiredTools ++ lib.optional (name == "claude") "fff";
+      tools = requiredTools;
     in
     assert lib.all (section: lib.hasInfix section content) (sectionsFor name requiredSections);
     assert lib.all (section: count section content == 1) (sectionsFor name onceSections);
@@ -117,6 +117,9 @@ let
       bannedTerms;
     assert noModelCache content;
     assert lib.all (tool: hasWord tool content) tools;
+    # The fff search tools are callable only under their full names, so the
+    # guides name them that way and the bare word never appears.
+    assert name != "claude" || lib.hasInfix "mcp__fff__" content;
     assert lib.all
       (guide: lib.hasInfix "~/${guide.target}" host.startup.content)
       links;
