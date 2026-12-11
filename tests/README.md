@@ -50,6 +50,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-doc-lock`                     | `doc-lock` blocks an agent's new comments at commit for Claude Code, Codex, pi, and omp, and passes a human commit or a granted session. |
 | `unit-doc-lock-extension`           | The pi doc-lock extension blocks a comment edit, a hashline comment, and a Markdown write, names the comment in its reason, and blocks when the checker cannot start. |
 | `unit-signpost`                     | The C `signpost` binary, run against a local mock of the Gemini endpoint, keeps at most three skills over the threshold, adds a search hint only when code is needed, names Vesalius in TS/Swift repos and CodeDB elsewhere, sorts skills as `localeCompare` does, rounds as `toFixed` does, and stays silent for slash commands, short prompts, a missing key, or an API error. |
+| `unit-swarm-run`                    | Exercises `swarm-run` `dag`, `--resume`, `fanout` schema validation/retries, artifact completeness enforcement, and `bench` speedup inside the Nix sandbox. |
 | `unit-comment-lint`                 | Runs the comment-lint fixtures, then lints the comments in every flake `.nix` file. |
 | `unit-jj-pr`                        | Drives `jj pr` against a stub `gh` and a bare remote: open, stack, update, retarget, path-limited commits, and `--land` keeping edits in `@`. |
 | `unit-workspace-backend-lifecycle`  | Drives `wt` and `djo` through create, switch, list, remove, hooks, and a backend switch in disposable repositories, with host "f"'s shipped config. |
