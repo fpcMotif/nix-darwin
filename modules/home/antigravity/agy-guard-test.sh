@@ -27,6 +27,10 @@ check deny  run_command "cat <<'EOF' > notes.txt
 hello
 EOF"
 check allow run_command "ls -la"
+check deny  run_command "rg -n foo src/"
+check deny  run_command "ls | rg foo"
+check allow run_command "bgrep -n foo src/"
+check allow run_command "echo 'rg foo'"
 check allow edit_file   ""
 check allow run_command "ls" "$tmp/broken.sh"
 check deny  run_command "ls" "$tmp/broken.sh" "$tmp/deny-all.sh"

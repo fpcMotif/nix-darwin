@@ -141,8 +141,8 @@ static int run_shell_routing(const JVal *root) {
   const char *route =
       "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
       "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
-      "shell-guard rewrites cd->z, cp->fcp, sed -n->bat, grep -r->bgrep, git init, "
-      "git worktree add, and zsh PIPESTATUS.";
+      "shell-guard rewrites cd->z, cp->fcp, sed -n->bat, grep -r->bgrep, rg->bgrep, "
+      "find DIR -name PAT->fd, git init, git worktree add, and zsh PIPESTATUS.";
   Buf msg, out;
   buf_init(&msg);
   buf_init(&out);
@@ -1336,6 +1336,41 @@ static char *replace_span(const char *s, regoff_t so, regoff_t eo, const char *r
   return buf_take(&b);
 }
 
+static bool offset_in_quotes(const char *s, size_t pos) {
+  bool in_sq = false;
+  bool in_dq = false;
+  bool sq_esc = false;
+  for (size_t i = 0; i < pos && s[i]; i++) {
+    char c = s[i];
+    if (in_sq) {
+      if (sq_esc && c == '\\' && i + 1 < pos) {
+        i++;
+      } else if (c == '\'') {
+        in_sq = false;
+        sq_esc = false;
+      }
+    } else if (in_dq) {
+      if (c == '\\' && i + 1 < pos) {
+        i++;
+      } else if (c == '"') {
+        in_dq = false;
+      }
+    } else if (c == '\\' && i + 1 < pos) {
+      i++;
+    } else if (c == '$' && i + 1 < pos && s[i + 1] == '\'') {
+      in_sq = true;
+      sq_esc = true;
+      i++;
+    } else if (c == '\'') {
+      in_sq = true;
+      sq_esc = false;
+    } else if (c == '"') {
+      in_dq = true;
+    }
+  }
+  return in_sq || in_dq;
+}
+
 static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
   if (!orig_cmd || !orig_cmd[0]) return 0;
   char *cmd = xstrdup(orig_cmd);
@@ -1420,6 +1455,66 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         strlist_push_unique(&rewrites, "grep -r -> bgrep");
       }
       regfree(&grep_re);
+
+      regex_t rg_re;
+      regcomp(&rg_re, "(^|[;&|][[:space:]]*)rg([[:space:]]|$)", REG_EXTENDED);
+      size_t roff = 0;
+      while (roff < strlen(cmd) && regexec(&rg_re, cmd + roff, 3, m, roff ? REG_NOTBOL : 0) == 0) {
+        size_t so = roff + (size_t)m[0].rm_so;
+        size_t eo = roff + (size_t)m[0].rm_eo;
+        size_t rg_so = roff + (size_t)m[1].rm_eo;
+        if (offset_in_quotes(cmd, rg_so)) {
+          roff = eo;
+          continue;
+        }
+        Buf r;
+        buf_init(&r);
+        buf_put_n(&r, cmd + roff + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
+        buf_put(&r, "bgrep");
+        buf_put_n(&r, cmd + roff + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
+        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, r.data);
+        roff = so + r.len;
+        buf_free(&r);
+        free(cmd);
+        cmd = next;
+        strlist_push_unique(&rewrites, "rg -> bgrep");
+      }
+      regfree(&rg_re);
+
+      /* find DIR -name PAT -> fd -H -I -g PAT DIR. Only the single -name form:
+         anything with a second predicate (-o, -size, -exec, -type) still hits
+         the deny below, because translating those silently changes results. */
+      regex_t find_re;
+      regcomp(&find_re,
+              "(^|[;&|][[:space:]]*)find[[:space:]]+([^-[:space:];&|][^[:space:];&|]*)"
+              "[[:space:]]+-name[[:space:]]+(\"[^\"]*\"|'[^']*'|[^[:space:];&|]+)"
+              "[[:space:]]*($|[;&|])",
+              REG_EXTENDED);
+      size_t foff = 0;
+      while (foff < strlen(cmd) && regexec(&find_re, cmd + foff, 5, m, foff ? REG_NOTBOL : 0) == 0) {
+        size_t so = foff + (size_t)m[0].rm_so;
+        size_t eo = foff + (size_t)m[0].rm_eo;
+        size_t find_so = foff + (size_t)m[1].rm_eo;
+        if (offset_in_quotes(cmd, find_so)) {
+          foff = eo;
+          continue;
+        }
+        Buf r;
+        buf_init(&r);
+        buf_put_n(&r, cmd + foff + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
+        buf_put(&r, "fd -H -I -g ");
+        buf_put_n(&r, cmd + foff + m[3].rm_so, (size_t)(m[3].rm_eo - m[3].rm_so));
+        buf_putc(&r, ' ');
+        buf_put_n(&r, cmd + foff + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
+        buf_put_n(&r, cmd + foff + m[4].rm_so, (size_t)(m[4].rm_eo - m[4].rm_so));
+        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, r.data);
+        foff = so + r.len;
+        buf_free(&r);
+        free(cmd);
+        cmd = next;
+        strlist_push_unique(&rewrites, "find DIR -name PAT -> fd -H -I -g PAT DIR");
+      }
+      regfree(&find_re);
     }
 
     regex_t git_re;
@@ -1666,7 +1761,18 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (strcmp(fw, "find") == 0) {
           buf_put(deny_out,
-                  "shell-guard: find is denied. Use 'fd PATTERN [DIR]' (-e, -t f|d, -H, -i, -d N, -E GLOB).");
+                  "shell-guard: find is denied. Use 'fd PATTERN [DIR]' (-e, -t f|d, -H, -i, -d N, -E GLOB). "
+                  "fd takes one pattern, so '-name A -o -name B' becomes the regex 'fd -H -I \"A|B\" DIR'. "
+                  "'-size +8M' becomes 'fd -S +8M'. "
+                  "'find DIR -name PAT' alone is rewritten to fd automatically.");
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+        if (strcmp(fw, "rg") == 0) {
+          buf_put(deny_out,
+                  "shell-guard: rg is denied. Use 'bgrep' instead (drop-in rg replacement).");
           free(fw);
           free(work_dir);
           rc = 2;
