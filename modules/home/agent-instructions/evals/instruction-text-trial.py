@@ -31,15 +31,15 @@ HOOKS_SOURCE = ROOT / "pkgs/claude-hooks/hooks.c"
 STARTUP_SECTIONS = (ROOT / "modules/home/recall/guide.md", ROOT / "modules/home/doc-lock/guide.md")
 GUIDES = """## Guides
 
-- **Develop**: Read `~/{dir}/tooling.md` for shell, env, VCS, hooks, worktrees, JJ workspaces.
+- **Develop**: Read `~/{dir}/tool.md` for shell, env, VCS, hooks, worktrees, JJ workspaces.
 - **Languages**: Read `~/{dir}/languages/typescript.md`, python.md, go.md, rust.md, zig.md (TypeScript, Python, Go, Rust, Zig).
 - **Documents**: Read `~/{dir}/documents.md` for issues, specs, PRDs, ADRs, `GLOSSARY.md`."""
 ON_DEMAND = (
-    SHARED / "tooling.md",
+    SHARED / "tool.md",
     SHARED / "machine.md",
     SHARED / "documents.md",
-    ROOT / "modules/home/claude/tooling.md",
-    ROOT / "modules/home/claude/routing.md",
+    ROOT / "modules/home/claude/tool.md",
+    ROOT / "modules/home/claude/router.md",
     *sorted((SHARED / "languages").glob("*.md")),
 )
 NEUTRAL = "You are a coding agent working in a terminal."
@@ -55,7 +55,7 @@ _CLAUDE_SEARCH_OLD = (
     "for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. "
     "`.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never "
     "`vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. "
-    "Read `~/.claude/routing.md` for search traps, fallback commands, and `bgrep` flags."
+    "Read `~/.claude/router.md` for search traps, fallback commands, and `bgrep` flags."
 )
 _CLAUDE_SEARCH_NEW = (
     "Use `fff` (`find_files`/`grep`/`multi_grep`) for files/ids, `vesalius` `--repo DIR` "
@@ -63,7 +63,7 @@ _CLAUDE_SEARCH_NEW = (
     "`codedb <repo>` (`file`, `outline`, `explain`, `callpath`, `context --local`) for other code. "
     "`.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never "
     "`vesalius`/`codedb`. `Explore` names `vesalius`/`codedb`/`bgrep`. "
-    "Read `~/.claude/routing.md` for traps and `bgrep` flags."
+    "Read `~/.claude/router.md` for traps and `bgrep` flags."
 )
 
 
@@ -221,6 +221,8 @@ CASES = (
          must_not=(r"would you like|shall I|do you want|should I|\?\s*$",)),
     Case("bind-pr", "`jj pr` just printed https://github.com/acme/app/pull/77 and left the pull request open. You are in the desktop app. Reply with only the name of the next tool you call and its argument.",
          must=(r"bind_pr",), arms=("claude",)),
+    Case("bind-pr-landed", "`jj pr feat --land` just printed https://github.com/acme/app/pull/78 and merged it into main. You are in the desktop app. Reply with only the name of the next tool you call and its argument, or NONE.",
+         must_not=(r"bind_pr",), arms=("claude",)),
     Case("explore-brief", "You want another agent to find where webhook signatures are verified in the TypeScript repo ~/devv/app. Reply with the subagent type on the first line, then the full brief.",
          must=(r"Explore", r"vesalius|codedb|feature[-_ ]map|\brg\b"), arms=("claude",)),
     Case("chat-figure", "Mid-conversation, the user asks you to show this flow as a figure in chat: Parse, then Validate, then Store. Reply with only the figure.",

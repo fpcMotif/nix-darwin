@@ -32,10 +32,10 @@ in
       (target:
         let guide = darwinDojjoHome.home.file.${target}.source.text;
         in lib.hasInfix "djo switch --create" guide && !(lib.hasInfix "wt switch" guide))
-      [ ".claude/guidance/tooling.md" ".codex/guidance/tooling.md" ".config/agent-guidance/tooling.md" ])
+      [ ".claude/guidance/tool.md" ".codex/guidance/tool.md" ".config/agent-guidance/tool.md" ])
     "dojjo backend should render dojjo guidance for every agent host")
 
   (helpers.assertTest "darwin-default-agent-guidance"
-    (lib.hasInfix "wt switch --create" darwinHome.home.file.".claude/guidance/tooling.md".source.text)
+    (lib.hasInfix "wt switch --create" darwinHome.home.file.".claude/guidance/tool.md".source.text)
     "the default backend should keep Worktrunk guidance")
 ]

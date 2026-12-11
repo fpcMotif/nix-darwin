@@ -6,7 +6,7 @@ let
   shared = {
     contract = ./shared/contract.md;
     planning = ./shared/planning.md;
-    tooling = ./shared/tooling.md;
+    tooling = ./shared/tool.md;
     machine = ./shared/machine.md;
     reporting = ./shared/reporting.md;
     quality = ./shared/quality.md;
@@ -74,7 +74,7 @@ let
           ++ lib.optional contract shared.quality ++ [
             writingSection
           ] ++ startupSections);
-          tooling = mkGuide "${name}-tooling.md" toolingTarget toolingAdapter
+          tooling = mkGuide "${name}-tool.md" toolingTarget toolingAdapter
             ([ shared.tooling shared.machine ] ++ toolingSections);
           languages = lib.genAttrs languageNames (languageGuide (builtins.dirOf toolingTarget));
         }
@@ -98,10 +98,10 @@ let
       original = builtins.readFile ../claude/adapter.md;
       rewritten = lib.replaceStrings
         [
-          "Use `fff` (`find_files`/`grep`) for files/ids and `vesalius` (`usages`/`feature_map`) for TS/Swift callers/features. Use `codedb_explain`/`codedb_context` (`semantic=local`) for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. `.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never `vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. Read `~/.claude/routing.md` for search traps, fallback commands, and `bgrep` flags."
+          "Use `fff` (`find_files`/`grep`) for files/ids and `vesalius` (`usages`/`feature_map`) for TS/Swift callers/features. Use `codedb_explain`/`codedb_context` (`semantic=local`) for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. `.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never `vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. Read `~/.claude/router.md` for search traps, fallback commands, and `bgrep` flags."
         ]
         [
-          "Call `mcp__fff__find_files`/`mcp__fff__grep`/`mcp__fff__multi_grep` by those full names for files/ids; `mcp__fff` alone is the server, not a callable tool. `vesalius` and `codedb` are shell binaries, not MCP servers, so run them through Bash: `vesalius usages|feature-map|outline --repo DIR` for TS/Swift callers/features/outlines, and `codedb <repo> file|outline|explain|callpath|context --local` for other code. `.nix`/unindexed/counts/absence use the `mcp__fff__*` tools or scoped `bgrep` (state scope), never `vesalius`/`codedb`. `Explore` names `vesalius`/`codedb`/`bgrep`. Read `~/.claude/routing.md` for traps and `bgrep` flags."
+          "`bgrep PAT DIR` and `fd` are the default. Use `mcp__fff__grep` (full name; `mcp__fff` alone is the server, not a callable tool) for a declaration by name (`definitions_only`), and `mcp__fff__find_files` for a fuzzy filename, in the indexed checkout. Scoped `bgrep` (state scope) is the only proof of a count or an absence. Read `~/.claude/router.md` for call graphs and outlines (`codedb`, `vesalius`), traps, and `bgrep` flags."
         ]
         original;
     in
@@ -110,7 +110,7 @@ let
     builtins.toFile "claude-adapter.md" rewritten;
   claudeRouting =
     let
-      original = builtins.readFile ../claude/routing.md;
+      original = builtins.readFile ../claude/router.md;
       rewritten = lib.replaceStrings
         [
           ''
@@ -132,22 +132,22 @@ let
         original;
     in
     assert lib.assertMsg (rewritten != original)
-      "claudeRouting failed to match ../claude/routing.md";
-    builtins.toFile "claude-routing.md" rewritten;
+      "claudeRouting failed to match ../claude/router.md";
+    builtins.toFile "claude-router.md" rewritten;
   hosts = {
     general = mkHost {
       name = "general";
       startupTarget = ".config/agent-guidance/AGENTS.md";
       startupAdapter = ./AGENTS.md;
-      toolingTarget = ".config/agent-guidance/tooling.md";
+      toolingTarget = ".config/agent-guidance/tool.md";
       documentsTarget = ".config/agent-guidance/documents.md";
     };
     codex = mkHost {
       name = "codex";
       startupTarget = ".codex/AGENTS.md";
       startupAdapter = ./codex/AGENTS.md;
-      toolingTarget = ".codex/guidance/tooling.md";
-      toolingAdapter = ./codex/guidance/tooling.md;
+      toolingTarget = ".codex/guidance/tool.md";
+      toolingAdapter = ./codex/guidance/tool.md;
       documentsTarget = ".codex/guidance/documents.md";
       extras.".codex/guidance/setup.md" = ./codex/guidance/setup.md;
     };
@@ -155,22 +155,22 @@ let
       name = "omp";
       startupTarget = ".omp/agent/AGENTS.md";
       startupAdapter = ./omp/agent/AGENTS.md;
-      toolingTarget = ".omp/agent/guidance/tooling.md";
-      toolingAdapter = ./omp/agent/guidance/tooling.md;
+      toolingTarget = ".omp/agent/guidance/tool.md";
+      toolingAdapter = ./omp/agent/guidance/tool.md;
       documentsTarget = ".omp/agent/guidance/documents.md";
     };
     claude = mkHost {
       name = "claude";
       startupTarget = ".claude/CLAUDE.md";
       startupAdapter = claudeAdapter;
-      toolingTarget = ".claude/guidance/tooling.md";
-      toolingAdapter = ../claude/tooling.md;
+      toolingTarget = ".claude/guidance/tool.md";
+      toolingAdapter = ../claude/tool.md;
       documentsTarget = ".claude/guidance/documents.md";
       contract = false;
       reportingSection = ../claude/reporting.md;
       writingSection = ../claude/writing.md;
       extras = {
-        ".claude/routing.md" = claudeRouting;
+        ".claude/router.md" = claudeRouting;
       };
     };
     # Antigravity Desktop and agy share this global rules file. It points at
@@ -181,7 +181,7 @@ let
           name = "antigravity";
           startupTarget = ".gemini/config/AGENTS.md";
           startupAdapter = ./AGENTS.md;
-          toolingTarget = ".config/agent-guidance/tooling.md";
+          toolingTarget = ".config/agent-guidance/tool.md";
           documentsTarget = ".config/agent-guidance/documents.md";
           planning = true;
         };

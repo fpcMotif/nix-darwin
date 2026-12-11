@@ -122,6 +122,8 @@ let
     ++ [
       "s|/autoresearch |/${autoresearchCommand} |g"
       "s|/autoresearch`|/${autoresearchCommand}`|g"
+      ''s|\*\*LOOP FOREVER\.\*\* Never ask [^.]*\.|Keep running experiments without asking whether to continue; the Stop hook returns you after each turn.|''
+      ''s|\*\*NEVER STOP unless interrupted or native recovery is exhausted\.\*\*|Stop only when interrupted or when native recovery is exhausted.|''
     ];
 
   userInvocableOnlyPluginDocs = [
@@ -456,6 +458,7 @@ let
     { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
     { event = "SessionStart"; matcher = "compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
     { event = "SessionStart"; matcher = "startup|clear|compact"; command = "$HOME/.claude/hooks/shell-routing"; }
+    { event = "SubagentStart"; matcher = ""; command = "$HOME/.claude/hooks/shell-routing"; }
   ] ++ claudeHooks.add;
   retiredClaudeHooks = [
     { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff save"; }

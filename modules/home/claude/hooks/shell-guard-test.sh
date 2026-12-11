@@ -404,5 +404,16 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   [ "$pb_got" = "jj git init --colocate" ] || { fail=$((fail + 1)); printf 'FAIL pre-bash rewrite got=%s\n' "$pb_got"; }
 fi
 
+check deny  "until [ -s out.log ]; do sleep 5; done; bat -pp out.log"
+check deny  "F=out.log; until bgrep -q combined \$F; do sleep 10; done"
+check deny  "z $PLAIN && while ! test -f done.flag; do sleep 2; done"
+check allow "for i in 1 2 3; do make bench; done"
+check allow "while read -r line; do echo \"\$line\"; done < list.txt"
+check allow "until make test; do echo retry; done"
+check allow "bgrep -n 'until x; do sleep 5; done' docs/notes.md"
+n=$((n + 1))
+jq -cn --arg c "until [ -s out.log ]; do sleep 5; done" --arg d "$PLAIN" '{tool_name:"Bash",tool_input:{command:$c,run_in_background:true},cwd:$d}' | "$HOOK" >/dev/null 2>&1; rc=$?
+[ "$rc" -ne 2 ] || { fail=$((fail + 1)); printf 'FAIL background sleep-poll denied rc=%s\n' "$rc"; }
+
 printf '%s/%s rows passed\n' "$((n - fail))" "$n"
 [ "$fail" -eq 0 ]

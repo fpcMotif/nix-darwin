@@ -4,9 +4,9 @@ description: Interview the user to plan an incremental refactor and file it as a
 disable-model-invocation: true
 ---
 
-This skill will be invoked when the user wants to create a refactor request. You should go through the steps below. You may skip steps if you don't consider them necessary.
+Goal: a refactor plan of tiny commits, each leaving the code working. Done when scope, preserved behavior, test coverage, and commit order are settled with the user. The steps below are the usual route; skip any the conversation has already settled.
 
-1. Ask the user for a long, detailed description of the problem they want to solve and any potential ideas for solutions.
+1. Ask the user what problem the refactor solves and any ideas they have for solutions. Find the facts in the code yourself.
 
 2. Explore the repo to verify their assertions and understand the current state of the codebase.
 
@@ -20,7 +20,7 @@ This skill will be invoked when the user wants to create a refactor request. You
 
 7. Break the implementation into a plan of tiny commits. Remember Martin Fowler's advice to "make each refactoring step as small as possible, so that you can always see the program working."
 
-8. Create a GitHub issue with the refactor plan. Use the following template for the issue description:
+8. Publish the refactor plan to the project issue tracker (GitHub unless the repo configures another). Use the following template for the issue description:
 
 <refactor-plan-template>
 
@@ -48,7 +48,7 @@ A list of implementation decisions that were made. This can include:
 - API contracts
 - Specific interactions
 
-Do NOT include specific file paths or code snippets. They may end up being outdated very quickly.
+Leave out specific file paths and code snippets; they go stale fast.
 
 ## Testing Decisions
 

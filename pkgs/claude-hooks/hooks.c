@@ -134,9 +134,14 @@ static char *get_cwd_fallback(const JVal *root) {
 }
 
 static int run_shell_routing(const JVal *root) {
+  bool subagent = false;
   if (root) {
     const char *src = jobj_str(root, "source");
     if (src && strcmp(src, "resume") == 0) return 0;
+    const char *evt = jobj_str(root, "hook_event_name");
+    subagent = evt && strcmp(evt, "SubagentStart") == 0;
+    const char *agent = jobj_str(root, "agent_type");
+    if (subagent && agent && (strcmp(agent, "web-fetch") == 0 || strcmp(agent, "statusline-setup") == 0)) return 0;
   }
   const char *route =
       "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
@@ -149,7 +154,16 @@ static int run_shell_routing(const JVal *root) {
   buf_init(&out);
   buf_put(&msg, "Shell routes (override Bash): ");
   buf_put(&msg, route);
-  buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":");
+  if (subagent) {
+    buf_put(&msg,
+            " It also denies writing files from Bash (heredoc, echo/printf redirect, inline script, "
+            "sed -i, perl -i, sd), cat on a file, and foreground sleep-poll loops: create with Write, "
+            "change with Edit, read with Read, and batch independent calls in one message. "
+            "Search with 'bgrep -n PAT DIR' and never 'grep -r'; pass absolute paths instead of cd.");
+  }
+  buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":");
+  jwrite_str(&out, subagent ? "SubagentStart" : "SessionStart");
+  buf_put(&out, ",\"additionalContext\":");
   jwrite_str(&out, msg.data);
   buf_put(&out, "}}\n");
   fwrite(out.data, 1, out.len, stdout);
@@ -2080,6 +2094,22 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       buf_put(deny_out,
               "shell-guard: Inline scripts that call open(...,'w')/.write() are denied. "
               "Use the Edit tool or the Write tool.");
+      rc = 2;
+      goto done;
+    }
+    const JVal *poll_ti = root ? jobj_get(root, "tool_input") : NULL;
+    const JVal *poll_bg = poll_ti ? jobj_get(poll_ti, "run_in_background") : NULL;
+    bool in_background = poll_bg && poll_bg->type == J_BOOL && poll_bg->u.b;
+    if (!in_background &&
+        re_match_line(cmd_no_hd,
+                      "(^|[;&|(`[:space:]])(until|while)[[:space:]].*;[[:space:]]*do[[:space:]]"
+                      "(.*[;&|(`[:space:]])?sleep[[:space:]]+[0-9]",
+                      0)) {
+      buf_put(deny_out,
+              "shell-guard: a foreground sleep-poll loop is denied; it blocks the turn while nothing else runs. "
+              "A run_in_background command re-invokes you when it exits, so start the next independent step "
+              "instead of polling its output. To wait on a condition, use Monitor with the same until-loop, "
+              "or rerun this command with run_in_background: true.");
       rc = 2;
       goto done;
     }

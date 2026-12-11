@@ -35,7 +35,7 @@ jj pr <name> -m "type(scope): msg" -F /path/to/body.md --land -- path/a path/b
 nix run .#martin.jj-pr -- <name> -m "type(scope): msg" -t "PR title" -F /path/to/body.md --land
 ```
 
-- **Flag check**: an older installed `jj pr` lacks `-m`, `--land`, or paths. Run `jj pr --help` first. Without them, run `jj commit -m MSG [PATHS]`, then `jj pr <name> -F FILE`, then `gh pr merge`.
+- **Flag check**: an older installed `jj pr` lacks `-m`, `--land`, or paths. If `jj pr` rejects one of them, run `jj commit -m MSG [PATHS]`, then `jj pr <name> -F FILE`, then `gh pr merge`.
 
 - **Gate on CI**: `--land` merges at once. Use `--land --wait` to merge only after the PR's checks pass. A failed check leaves the PR open.
 - **Dry-run plan**: `jj pr <name> -n` prints the base, commits, and diff without pushing.
