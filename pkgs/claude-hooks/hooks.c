@@ -146,6 +146,7 @@ static int run_shell_routing(const JVal *root) {
   const char *route =
       "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
       "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
+      "Bash starts in the session directory: write each command bare, with relative paths. "
       "shell-guard denies cd->z and grep -r->bgrep, naming the command to rerun; it rewrites "
       "cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, git init, git worktree add, "
       "and zsh PIPESTATUS.";

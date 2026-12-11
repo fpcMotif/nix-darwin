@@ -12,6 +12,8 @@ expect "context names the command rewrites" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("cd->z") and contains("cp->fcp") and contains("sed -n->bat") and contains("grep -r->bgrep")')" true
 expect "context says cd and grep -r are denied, not rewritten" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("denies cd->z and grep -r->bgrep")')" true
+expect "context says Bash starts in the session directory" \
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Bash starts in the session directory: write each command bare")')" true
 expect "context drops retired rewrites" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("tsc --noEmit")')" false
 resumed=$(printf '{"source":"resume"}' | "$HOOK")
