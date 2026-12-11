@@ -125,10 +125,20 @@ let
     from = [
       "the prompt cache\nlives five, and the turn after a longer call writes the whole context to it\nagain, at many times the price of reading it."
       "\n# auto-optimize-code\n"
+      "Developed at the [Programmable Genomics Laboratory](https://programmable-genomics.github.io) @ UMass Chan Medical School.\n\n"
+      "MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are as in RFC 2119.\n\n"
+      "**REQUIRED first:** "
+      "MUST NOT"
+      "MUST"
     ];
     to = [
       "long foreground calls risk expiring the active prompt cache and rewriting the full context."
       "\n# perf\n"
+      ""
+      ""
+      "First: "
+      "must not"
+      "must"
     ];
   };
 
