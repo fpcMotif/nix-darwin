@@ -141,7 +141,8 @@ static int run_shell_routing(const JVal *root) {
   const char *route =
       "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
       "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
-      "shell-guard rewrites git init, git worktree add, and zsh PIPESTATUS.";
+      "shell-guard rewrites cd->z, cp->fcp, sed -n->bat, grep -r->bgrep, git init, "
+      "git worktree add, and zsh PIPESTATUS.";
   Buf msg, out;
   buf_init(&msg);
   buf_init(&out);
@@ -1348,6 +1349,78 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
   if (hook_evt && strcmp(hook_evt, "PreToolUse") == 0 && !tool_off && strstr(cmd, "<<") == NULL) {
     regmatch_t m[8];
+    if (!enforce_cosmetic && re_match_whole(cmd, "^cd[[:space:]]+[^[:space:];&|]+[[:space:]]*(&&|;)", 0, m, 2)) {
+      char *next = xmalloc(strlen(cmd));
+      next[0] = 'z';
+      strcpy(next + 1, cmd + 2);
+      free(cmd);
+      cmd = next;
+      strlist_push_unique(&rewrites, "cd DIR -> z DIR");
+    }
+
+    if (!enforce_cosmetic) {
+      regex_t sed_re;
+      regcomp(&sed_re, "(^|[[:space:]|;&(])sed[[:space:]]+-n[[:space:]]+['\"]?([0-9]+)(,([0-9]+))?p['\"]?([[:space:]]|$)", REG_EXTENDED);
+      while (regexec(&sed_re, cmd, 6, m, 0) == 0) {
+        Buf r;
+        buf_init(&r);
+        buf_put_n(&r, cmd + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
+        buf_put(&r, "bat -pp -r ");
+        buf_put_n(&r, cmd + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
+        buf_putc(&r, ':');
+        if (m[4].rm_so >= 0) {
+          buf_put_n(&r, cmd + m[4].rm_so, (size_t)(m[4].rm_eo - m[4].rm_so));
+        } else {
+          buf_put_n(&r, cmd + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
+        }
+        buf_put_n(&r, cmd + m[5].rm_so, (size_t)(m[5].rm_eo - m[5].rm_so));
+        char *next = replace_span(cmd, m[0].rm_so, m[0].rm_eo, r.data);
+        buf_free(&r);
+        free(cmd);
+        cmd = next;
+        strlist_push_unique(&rewrites, "sed -n 'A,Bp' -> bat -pp -r A:B");
+      }
+      regfree(&sed_re);
+
+      regex_t grep_re;
+      regcomp(&grep_re, "(^|[;&|][[:space:]]*)grep(([[:space:]]+-[rRnilcwvFEH]+)+)[[:space:]]+([^-[:space:]])", REG_EXTENDED);
+      size_t goff = 0;
+      while (goff < strlen(cmd) && regexec(&grep_re, cmd + goff, 5, m, goff ? REG_NOTBOL : 0) == 0) {
+        size_t so = goff + (size_t)m[0].rm_so;
+        size_t eo = goff + (size_t)m[0].rm_eo;
+        const char *fs = cmd + goff + m[2].rm_so;
+        size_t fl = (size_t)(m[2].rm_eo - m[2].rm_so);
+        bool recursive = false;
+        char keep[16];
+        size_t nk = 0;
+        for (size_t i = 0; i < fl; i++) {
+          char c = fs[i];
+          if (c == 'r' || c == 'R') recursive = true;
+          else if (strchr("nilcwvFH", c) && !memchr(keep, c, nk) && nk < sizeof keep - 1) keep[nk++] = c;
+        }
+        if (!recursive) {
+          goff = eo;
+          continue;
+        }
+        Buf r;
+        buf_init(&r);
+        buf_put_n(&r, cmd + goff + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
+        buf_put(&r, "bgrep");
+        if (nk) {
+          buf_put(&r, " -");
+          buf_put_n(&r, keep, nk);
+        }
+        buf_putc(&r, ' ');
+        buf_put_n(&r, cmd + goff + m[4].rm_so, (size_t)(m[4].rm_eo - m[4].rm_so));
+        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, r.data);
+        goff = so + r.len;
+        buf_free(&r);
+        free(cmd);
+        cmd = next;
+        strlist_push_unique(&rewrites, "grep -r -> bgrep");
+      }
+      regfree(&grep_re);
+    }
 
     regex_t git_re;
     regcomp(&git_re, "(^|[;&|][[:space:]]*)(git[[:space:]][^;&|<>()]*)", REG_EXTENDED);
@@ -1379,6 +1452,24 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     }
     free(guard_cwd);
     regfree(&git_re);
+
+    if (!enforce_cosmetic && strstr(cmd, "/nix/store") == NULL) {
+      regex_t cp_re;
+      regcomp(&cp_re, "(^|[;&|][[:space:]]*)cp([[:space:]]+-[rRpa]+)*[[:space:]]+([^-[:space:]])", REG_EXTENDED);
+      while (regexec(&cp_re, cmd, 4, m, 0) == 0) {
+        Buf r;
+        buf_init(&r);
+        buf_put_n(&r, cmd + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
+        buf_put(&r, "fcp ");
+        buf_put_n(&r, cmd + m[3].rm_so, (size_t)(m[3].rm_eo - m[3].rm_so));
+        char *next = replace_span(cmd, m[0].rm_so, m[0].rm_eo, r.data);
+        buf_free(&r);
+        free(cmd);
+        cmd = next;
+        strlist_push_unique(&rewrites, "cp [-rRpa] -> fcp");
+      }
+      regfree(&cp_re);
+    }
 
     if (is_zsh) {
       regex_t ps_re;
