@@ -193,8 +193,8 @@ in
     (
       darwinHome.home.file.".claude/skills/swarm".source.name == "pstack-skill-swarm"
       && darwinHome.home.file.".gemini/config/skills/swarm".source.name == "agent-skill-swarm-standard"
-      && (darwinHome.home.file.".claude/skills/auto-optimize-code".source.passthru.hasDisableModelInvocation or false)
-      && darwinHome.home.file.".gemini/config/skills/auto-optimize-code".source.name == "agent-skill-auto-optimize-code-standard"
+      && (darwinHome.home.file.".claude/skills/perf".source.passthru.hasDisableModelInvocation or false)
+      && darwinHome.home.file.".gemini/config/skills/perf".source.name == "agent-skill-perf-standard"
       && darwinHome.home.file.".claude/skills/clean".source.name == "agent-skill-clean-claude"
       && darwinHome.home.file.".gemini/config/skills/clean".source.name == "agent-skill-clean-standard"
     )

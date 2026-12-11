@@ -111,13 +111,25 @@ let
     let parts = lib.splitString "@" id;
     in "${lib.last parts}/${lib.head parts}";
 
+  autoresearchCommand = "exp";
+  autoresearchSkillRenames = {
+    "autoresearch-create" = "exp-create";
+    "autoresearch-finalize" = "exp-finalize";
+    "autoresearch-hooks" = "exp-hooks";
+  };
+  autoresearchTextRenames =
+    (lib.mapAttrsToList (old: new: "s|${old}|${new}|g") autoresearchSkillRenames)
+    ++ [
+      "s|/autoresearch |/${autoresearchCommand} |g"
+      "s|/autoresearch`|/${autoresearchCommand}`|g"
+    ];
+
   userInvocableOnlyPluginDocs = [
     "${pluginCacheDir pstackPluginId}/*/skills/setup-pstack/SKILL.md"
-    "${pluginCacheDir autoresearchPluginId}/*/commands/autoresearch.md"
-    "${pluginCacheDir autoresearchPluginId}/*/skills/autoresearch-create/SKILL.md"
-    "${pluginCacheDir autoresearchPluginId}/*/skills/autoresearch-finalize/SKILL.md"
-    "${pluginCacheDir autoresearchPluginId}/*/skills/autoresearch-hooks/SKILL.md"
-  ];
+    "${pluginCacheDir autoresearchPluginId}/*/commands/${autoresearchCommand}.md"
+  ] ++ map
+    (id: "${pluginCacheDir autoresearchPluginId}/*/skills/${id}/SKILL.md")
+    (lib.attrValues autoresearchSkillRenames);
 
   # Memory is hand-curated, so auto-memory and its background consolidation
   # are pinned off every switch. Existing memory dirs stay on disk, unread.
@@ -714,6 +726,40 @@ in
       if [ -z "''${DRY_RUN:-}" ]; then
         rmdir "$version/skills-disabled" 2>/dev/null || true
       fi
+    done
+    for version in "${homeDir}/.claude/plugins/cache/${pluginCacheDir autoresearchPluginId}"/*; do
+      [ -d "$version" ] || continue
+      ${lib.concatStrings (lib.mapAttrsToList (old: new: ''
+        if [ -d "$version/skills/${old}" ]; then
+          if [ -n "''${DRY_RUN:-}" ]; then
+            echo "claude-prune-plugin-skills: would rename $version/skills/${old} to ${new}" >&2
+          else
+            rm -rf -- "$version/skills/${new}"
+            mv -- "$version/skills/${old}" "$version/skills/${new}"
+            echo "claude-prune-plugin-skills: renamed $version/skills/${old} to ${new}" >&2
+          fi
+        fi
+      '') autoresearchSkillRenames)}
+      if [ -f "$version/commands/autoresearch.md" ]; then
+        if [ -n "''${DRY_RUN:-}" ]; then
+          echo "claude-prune-plugin-skills: would rename $version/commands/autoresearch.md to ${autoresearchCommand}.md" >&2
+        else
+          mv -- "$version/commands/autoresearch.md" "$version/commands/${autoresearchCommand}.md"
+          echo "claude-prune-plugin-skills: renamed $version/commands/autoresearch.md to ${autoresearchCommand}.md" >&2
+        fi
+      fi
+      [ -z "''${DRY_RUN:-}" ] || continue
+      for md in "$version/commands/${autoresearchCommand}.md" "$version"/skills/*/SKILL.md; do
+        [ -f "$md" ] || continue
+        tmp=$(mktemp)
+        if ${pkgs.gnused}/bin/sed ${lib.concatMapStringsSep " " (e: "-e ${lib.escapeShellArg e}") autoresearchTextRenames} "$md" > "$tmp" \
+            && ! ${pkgs.diffutils}/bin/cmp -s "$tmp" "$md"; then
+          mv -- "$tmp" "$md"
+          echo "claude-prune-plugin-skills: renamed autoresearch ids in $md" >&2
+        else
+          rm -f -- "$tmp"
+        fi
+      done
     done
     for locked_md in ${lib.concatStringsSep " " (map (p: ''"${homeDir}/.claude/plugins/cache/"${p}'') userInvocableOnlyPluginDocs)}; do
       [ -f "$locked_md" ] || continue
