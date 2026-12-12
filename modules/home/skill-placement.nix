@@ -96,6 +96,7 @@ let
       description = "Explain a topic simply with pictures and plain words (/eli5).";
       claudeSlashOnly = true;
     };
+    fast-orchestration = { description = "Speed up sub-agent waves with parallel DAGs, pre-packed briefs, and coverage gates."; };
     installer = {
       description = "Audit and run remote shell installers through ax and bashka without curl.";
       claudeSlashOnly = true;

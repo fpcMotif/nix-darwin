@@ -55,7 +55,6 @@ RULES = [
     ("search.alternation", r"4\+ alternatives"),
     ("search.grep", r"plain grep"),
     ("browser.file_url", r"browser-file-guard|file://"),
-    ("vesalius.language", r"vesalius-language-guard|TS/Swift"),
     ("read.long_file", r"^read-guard"),
     ("doclock.markdown", r"is Markdown"),
     ("doclock.comments", r"comments"),
@@ -111,7 +110,6 @@ def rule_of(hook: str, message: str) -> str:
         "search-guard": ("search.",),
         "pr-body-guard": ("pr_body.",),
         "browser-file-guard": ("browser.",),
-        "vesalius-language-guard": ("vesalius.",),
         "read-guard": ("read.",),
         "doc-lock": ("doclock.",),
     }.get(hook)

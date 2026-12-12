@@ -146,6 +146,7 @@ static int run_shell_routing(const JVal *root) {
   const char *route =
       "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
       "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
+      "Bash starts in the session directory: write each command bare, with relative paths. "
       "shell-guard denies cd->z and grep -r->bgrep, naming the command to rerun; it rewrites "
       "cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, git init, git worktree add, "
       "and zsh PIPESTATUS.";
@@ -198,30 +199,6 @@ static int run_browser_file_guard(const JVal *root) {
             "SendUserFile; visually check with agent-browser or archify visual-check.\n");
     return 2;
   }
-  return 0;
-}
-
-static int run_vesalius_language_guard(const JVal *root) {
-  if (env_nonempty("VESALIUS_LANGUAGE_GUARD_OFF") || !root) return 0;
-  const JVal *ti = jobj_get(root, "tool_input");
-  if (!ti || ti->type != J_OBJ) return 0;
-  const char *target = jobj_str(ti, "target");
-  if (!target) target = jobj_str(ti, "focus");
-  if (!target) target = jobj_str(ti, "path");
-  if (!target) return 0;
-  const char *repo = jobj_str(root, "cwd");
-  if (!repo || !repo[0]) repo = ".";
-  size_t cut = strcspn(target, "#:");
-  char *file = xstrdup_n(target, cut);
-  if (re_match_line(file, "\\.(zig|rs|go|c|h|cc|cpp|py)$", REG_ICASE)) {
-    fprintf(stderr,
-            "vesalius-language-guard: vesalius supports TS/Swift only (%s). Use "
-            "'codedb %s outline %s', codedb_explain, or codedb_callpath (project=%s).\n",
-            file, repo, file, repo);
-    free(file);
-    return 2;
-  }
-  free(file);
   return 0;
 }
 
@@ -3024,8 +3001,6 @@ int main(int argc, char **argv) {
     rc = run_pr_body_guard(root);
   } else if (strcmp(cmd, "browser-file-guard") == 0) {
     rc = run_browser_file_guard(root);
-  } else if (strcmp(cmd, "vesalius-language-guard") == 0) {
-    rc = run_vesalius_language_guard(root);
   } else if (strcmp(cmd, "context-handoff") == 0) {
     rc = run_context_handoff(root, (arg_idx < argc) ? argv[arg_idx] : NULL);
   } else if (strcmp(cmd, "agy-guard") == 0) {

@@ -343,7 +343,7 @@ let
   # ~/.claude/pstack-models.md: a role line here overrides each skill's
   # default model, so this sheet is the one place model routing lives.
   pstackModelRoles = [
-    { role = "feature, refactoring"; models = "opus"; }
+    { role = "feature, refactoring"; models = "sonnet"; }
     { role = "bug-fix"; models = "opus"; }
     { role = "perf-issue"; models = "opus"; }
     { role = "hillclimb"; models = "fable"; }
@@ -351,7 +351,7 @@ let
     { role = "strongest judgment"; models = "fable"; }
     { role = "arena runners"; models = "opus, fable, sonnet"; }
     { role = "arena cross-judge pool"; models = "opus, fable, sonnet"; }
-    { role = "swarm workers"; models = "opus"; }
+    { role = "swarm workers"; models = "sonnet"; }
     { role = "interrogate reviewers"; models = "opus, fable, sonnet"; }
   ];
   pstackModelsSheetText = ''
@@ -447,14 +447,14 @@ let
     lib.replaceStrings
       [
         "description: Delegate subagent for code-writing and helper tasks spawned during a `/poteto-mode` run. Use for delegates, not as the runner for `/poteto-mode` itself. Spawn a fresh `poteto-agent` for each new task, and resume one only in the strict cases that poteto-mode's Subagents section names. Reads the `poteto-mode` skill's `SKILL.md` in full before any work, including its inline Principles index. Substituting `general-purpose` skips that read and drifts."
-        "With no path, before any other work, search `\${CLAUDE_CODE_PLUGIN_CACHE_DIR:-\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins}/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.claude-plugin/plugin.json` has the highest `version`. Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent."
+        "Read the `poteto-mode` skill's `SKILL.md` in full before doing any work, including its inline Principles index. Use the absolute path your parent gave you. With no path, before any other work, search `\${CLAUDE_CODE_PLUGIN_CACHE_DIR:-\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins}/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.claude-plugin/plugin.json` has the highest `version`. Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent. If no such file exists, stop and tell your parent."
         "Navigate to a leaf `principle-*` skill whenever you apply that principle."
         "every Task spawn"
       ]
       [
-        "description: Subagent for poteto-mode playbook steps. It reads poteto-mode's SKILL.md and principles before working, which general-purpose does not. Spawn a fresh poteto-agent per task; resume an existing one only when you need its checkout, uncommitted changes, or live process."
-        "With no path, before any other work, read `~/.claude/skills/poteto-mode/SKILL.md` (or `~/.agents/skills/poteto-mode/SKILL.md`)."
-        "Read the matching section of the `pstack-principles` skill whenever you apply a principle."
+        "description: Subagent for poteto-mode playbook steps. Follows pre-packed briefs directly and reads poteto-mode or principles only when named. Spawn a fresh poteto-agent per task; resume an existing one only when you need its checkout, uncommitted changes, or live process."
+        "When the caller brief already supplies exact file paths, constraints, and verify commands, skip reading `poteto-mode/SKILL.md` in full and start directly on the task. Batch independent Read, Edit, and Bash calls in the same turn instead of serializing one tool call per turn. Open `~/.claude/skills/poteto-mode/SKILL.md` (or `~/.agents/skills/poteto-mode/SKILL.md`, or the path your parent gave you) only when the brief names a playbook or leaves workflow rules unspecified."
+        "Open the matching section of the `pstack-principles` skill (`~/.claude/skills/pstack-principles/SKILL.md`) only when the brief names a principle."
         "every Agent spawn"
       ]
       raw;

@@ -26,6 +26,7 @@ let
     jujutsu
     martin.calldiff
     martin.plannotator
+    martin.swarm-run
     starship
     tmux
     zsh

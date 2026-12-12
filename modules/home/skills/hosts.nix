@@ -2,6 +2,7 @@
   everywhere = [
     "annotated-screenshot"
     "eli5"
+    "fast-orchestration"
     "installer"
     "lint-baseline"
     "prompt-coach"

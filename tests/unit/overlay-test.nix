@@ -20,6 +20,7 @@ let
     "pi-coding-agent"
     "plannotator"
     "sourcegraph-amp"
+    "swarm-run"
   ];
 
   expectedMainPrograms = {
@@ -30,6 +31,7 @@ let
     pi-coding-agent = "pi";
     plannotator = "plannotator";
     sourcegraph-amp = "amp";
+    swarm-run = "swarm-run";
   };
 
   hasAttr = a: builtins.hasAttr a (overlaid.martin or { });

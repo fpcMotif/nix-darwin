@@ -116,7 +116,10 @@ let
   ompAgentOverrides = lib.mapAttrs (_: role: "@${role}") ompAgentRoles;
   ompNormal = {
     modelRoles = ompModelRoles;
-    task.agentModelOverrides = ompAgentOverrides;
+    task = {
+      agentModelOverrides = ompAgentOverrides;
+      maxConcurrency = 12;
+    };
     enabledModels = lib.unique (map selector [ "search" "check" "general" "plan" "economy" ]) ++ ompManualModels;
     retry = {
       enabled = true;
