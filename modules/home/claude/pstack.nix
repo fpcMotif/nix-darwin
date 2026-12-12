@@ -130,7 +130,23 @@ let
     reflect = [
       "node \"<plugin>/skills/reflect/scripts/"
     ];
+    arena = [ pstackArenaPanelRoles ];
+    interrogate = [ pstackInterrogatePanelRole ];
   };
+  # A panel's whole signal is diversity, and neither skill says what to do where
+  # distinct families are unreachable (agy-tools.md:48, opencode-tools.md:63,
+  # pi-tools.md:70). Without this it fans out four identical runners.
+  pstackPanelDegradation = ''
+
+    When the runtime cannot reach distinct model families, keep the panel on the parent model and say in the verdict that model diversity was not established. A panel that ran on one model is not an adversarial result.
+  '';
+  pstackArenaPanelRoles = ''
+    - arena runners: `opus`, `fable`, `sonnet`, `haiku`
+    - arena cross-judge pool: `opus`, `fable`, `sonnet`, `haiku`
+  '';
+  pstackInterrogatePanelRole = ''
+    - interrogate reviewers: `opus`, `fable`, `sonnet`, `haiku`
+  '';
   pstackGuardedAgentRewrites = {
     "poteto-agent.md" = [ "every Task spawn" ];
   };
@@ -190,6 +206,8 @@ let
       };
       body = lib.replaceStrings
         (map (c: c.from) pstackPlatformCuts ++ [
+          pstackArenaPanelRoles
+          pstackInterrogatePanelRole
           "with the **in-your-own-words** skill,"
           "pstack:poteto-agent"
           "pstack:effort-"
@@ -239,6 +257,8 @@ let
           "—"
         ])
         (map (c: c.to) pstackPlatformCuts ++ [
+          (pstackArenaPanelRoles + pstackPanelDegradation)
+          (pstackInterrogatePanelRole + pstackPanelDegradation)
           "in your own words,"
           "poteto-agent"
           "effort-"
@@ -343,24 +363,61 @@ let
   # ~/.claude/pstack-models.md: a role line here overrides each skill's
   # default model, so this sheet is the one place model routing lives.
   pstackModelRoles = [
-    { role = "feature, refactoring"; models = "sonnet"; }
-    { role = "bug-fix"; models = "opus"; }
-    { role = "perf-issue"; models = "opus"; }
-    { role = "hillclimb"; models = "fable"; }
-    { role = "judgment and prose"; models = "opus"; }
-    { role = "strongest judgment"; models = "fable"; }
-    { role = "arena runners"; models = "opus, fable, sonnet"; }
-    { role = "arena cross-judge pool"; models = "opus, fable, sonnet"; }
-    { role = "swarm workers"; models = "sonnet"; }
-    { role = "interrogate reviewers"; models = "opus, fable, sonnet"; }
+    { role = "feature, refactoring"; models = "sonnet"; tier = "worker"; }
+    { role = "bug-fix"; models = "opus"; tier = "primary"; }
+    { role = "perf-issue"; models = "opus"; tier = "primary"; }
+    { role = "hillclimb"; models = "sonnet"; tier = "worker"; }
+    { role = "judgment and prose"; models = "opus"; tier = "primary"; }
+    { role = "strongest judgment"; models = "fable"; tier = "strongest"; }
+    { role = "arena runners"; models = "opus, fable, sonnet, haiku"; tier = "panel"; }
+    { role = "arena cross-judge pool"; models = "opus, fable, sonnet, haiku"; tier = "panel"; }
+    { role = "swarm workers"; models = "sonnet"; tier = "worker"; }
+    { role = "interrogate reviewers"; models = "opus, sonnet, haiku"; tier = "panel"; }
   ];
+  pstackTiers = [ "worker" "primary" "strongest" "panel" ];
   pstackModelsSheetText = ''
     # pstack model configuration
 
     Nix-owned: modules/home/claude/pstack.nix, pstackModelRoles. One line per pstack role; each overrides the default the skill's Models section states. Values are the Agent tool's aliases: fable is Fable 5.2, opus is Opus 5.5, sonnet is Sonnet 5.5, haiku is Haiku 5.5.
 
-  '' + lib.concatMapStringsSep "\n" (r: "${r.role}: ${r.models}") pstackModelRoles + "\n";
+  '' + pstackRoleLines + pstackTierTable;
   pstackModelsSheet = pkgs.writeText "pstack-models.md" pstackModelsSheetText;
+  pstackRoleLines = lib.concatMapStringsSep "\n" (r: "${r.role}: ${r.models}") pstackModelRoles + "\n";
+
+  # Which harness root binds which role, and why five cannot: pstack-roots.md
+  # beside this file. Pi is the one other root that takes the Claude aliases,
+  # resolving each for the session's provider (pi-tools.md:58-65).
+  pstackModelsSheetPi = pkgs.writeText "pstack-models.md" (''
+    # pstack model configuration
+
+    Nix-owned: modules/home/claude/pstack.nix, pstackModelRoles. One line per pstack role, overriding the default the skill's Models section states. Pi passes the alias as the `agent` tool's `model` and resolves it for the session's provider. Where the provider has no column in the Pi mapping's alias table and Pi holds no `anthropic` credentials, every alias resolves to an `anthropic/*` id and the call fails, so add a `pi models: opus=<provider/id>, sonnet=<provider/id>` line here before relying on these.
+
+  '' + pstackRoleLines + pstackTierTable);
+
+  # For a root whose own ids the aliases are not. A sheet of them there reads as
+  # configuration and binds nothing, since the runtime drops what it cannot
+  # resolve, so this one carries the tier alone.
+  pstackModelsSheetTiers = pkgs.writeText "pstack-models.md" (''
+    # pstack model configuration
+
+    Nix-owned: modules/home/claude/pstack.nix, pstackModelRoles. The Claude Code aliases this sheet holds on Claude Code are deliberately absent: they are not this runtime's model ids, and a role line naming one is dropped rather than honoured. Take the tier from the table below, then pick a configured model of that tier from the list the runtime itself reports. Treat a tier as intent, not as a model choice the user made: name a specific model only when the user asks for one.
+  '' + pstackTierTable);
+
+  # Aliases are Claude Code's and resolve nowhere else, so the tier is what
+  # crosses a harness boundary. The four words are the categories the runtime
+  # references already use (codex-tools.md:62-65).
+  pstackTierTable =
+    assert lib.assertMsg (lib.all (r: builtins.elem r.tier pstackTiers) pstackModelRoles)
+      "pstackModelRoles: a role carries a tier outside ${builtins.toJSON pstackTiers}";
+    ''
+
+    ## Tier per role
+
+    Read the tier rather than a Claude Code alias on any runtime where those aliases do not resolve. The runtime's `poteto-mode/references/<runtime>-tools.md` maps each word to its own models: `worker` is its fast code model, `strongest` its strongest, `primary` its main model, and `panel` means run the role across distinct model families. A runtime that cannot reach distinct families keeps the panel on the parent model and says in the verdict that model diversity was not established.
+
+    | Role | Tier |
+    | --- | --- |
+  '' + lib.concatMapStringsSep "\n" (r: "| ${r.role} | ${r.tier} |") pstackModelRoles + "\n";
 
   # bootstrap.ts runs `bun install` in scripts/ unless node_modules matches bun.lock.
   # The store is read-only, so node_modules ships prebuilt. A bun.lock change
@@ -452,7 +509,10 @@ let
         "every Task spawn"
       ]
       [
-        "description: Subagent for poteto-mode playbook steps. Follows pre-packed briefs directly and reads poteto-mode or principles only when named. Spawn a fresh poteto-agent per task; resume an existing one only when you need its checkout, uncommitted changes, or live process."
+        # Without a model line the agent inherits the parent, so every playbook
+        # step runs at the lead's model. sonnet matches the feature,
+        # refactoring role these delegates actually do.
+        "description: Subagent for poteto-mode playbook steps. Follows pre-packed briefs directly and reads poteto-mode or principles only when named. Spawn a fresh poteto-agent per task; resume an existing one only when you need its checkout, uncommitted changes, or live process.\nmodel: sonnet"
         "When the caller brief already supplies exact file paths, constraints, and verify commands, skip reading `poteto-mode/SKILL.md` in full and start directly on the task. Batch independent Read, Edit, and Bash calls in the same turn instead of serializing one tool call per turn. Open `~/.claude/skills/poteto-mode/SKILL.md` (or `~/.agents/skills/poteto-mode/SKILL.md`, or the path your parent gave you) only when the brief names a playbook or leaves workflow rules unspecified."
         "Open the matching section of the `pstack-principles` skill (`~/.claude/skills/pstack-principles/SKILL.md`) only when the brief names a principle."
         "every Agent spawn"
@@ -462,5 +522,6 @@ in
 {
   inherit pstackSkillsRoot pstackPrinciples pstackSkills pstackSlashOnlyIds pstackDescriptions
     pstackAliases pstackTransform pstackPrinciplesSkill pstackModelRoles pstackModelsSheetText
-    pstackModelsSheet pstackDrvs pstackAgentText pstackPotetoAppendix pstackPotetoScripts;
+    pstackModelsSheet pstackModelsSheetPi pstackModelsSheetTiers
+    pstackDrvs pstackAgentText pstackPotetoAppendix pstackPotetoScripts;
 }

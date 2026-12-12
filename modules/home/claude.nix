@@ -419,7 +419,7 @@ let
     inherit lib pkgs inputs;
     inherit (config.martin.development) docLock;
   };
-  inherit (pstack) pstackModelsSheet pstackDrvs;
+  inherit (pstack) pstackModelsSheet pstackModelsSheetPi pstackModelsSheetTiers pstackDrvs;
 
   # The pstack plugin updates itself outside Nix, so no flake check sees it.
   # This scans each new plugin version once against the shell guard.
@@ -617,6 +617,11 @@ in
       };
 
       ".claude/pstack-models.md".source = pstackModelsSheet;
+      # The two other roots that read a sheet. Which role binds where, why
+      # Antigravity and OMP get none, and the one OpenCode step left to the
+      # user: claude/pstack-roots.md.
+      ".pi/agent/pstack-models.md".source = pstackModelsSheetPi;
+      ".config/opencode/pstack-models.md".source = pstackModelsSheetTiers;
       ".agents/playbooks/feature-ext.md".source = ./claude/playbooks/feature-ext.md;
       ".agents/playbooks/bug-fix-ext.md".source = ./claude/playbooks/bug-fix-ext.md;
       ".agents/playbooks/opening-a-pr-ext.md".source = ./claude/playbooks/opening-a-pr-ext.md;
