@@ -61,7 +61,7 @@ in
       keymap_mode = "auto";
       enter_accept = false;
       search.filters = [ "workspace" "directory" "session" "host" "global" ];
-      daemon.socket_path = "${config.home.homeDirectory}/.atuin/data/daemon.sock";
+      daemon.socket_path = "${config.home.homeDirectory}/.atuin/daemon.sock";
       threads = {
         enabled = true;
         capture_tools = true;
