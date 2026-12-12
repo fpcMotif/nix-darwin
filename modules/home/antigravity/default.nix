@@ -5,6 +5,16 @@ let
   agyGuard = "${pkgs.martin.claude-hooks}/bin/agy-guard";
   eager = tools: lib.genAttrs tools (_: { eager = true; });
   mcpSeed = {
+    fff = {
+      command = "${pkgs.martin.fff-mcp}/bin/fff-mcp";
+      args = [ "--no-update-check" ];
+      tools = eager [ "find_files" "grep" "multi_grep" ];
+    };
+    vesalius = {
+      command = "${pkgs.martin.vesalius-bin}/bin/vesalius";
+      args = [ "mcp" ];
+      tools = eager [ "usages" ];
+    };
     codedb = {
       command = "${homeDir}/bin/codedb";
       args = [ "mcp" ];
@@ -28,7 +38,7 @@ in
         ];
         PreToolUse = [
           {
-            matcher = "run_command";
+            matcher = "^(run_command|read_file|view_file)$";
             hooks = [
               {
                 type = "command";
@@ -52,11 +62,14 @@ in
         mkdir -p "$(dirname "$target")"
         current="{}"
         if [ -f "$target" ]; then
-          current=$("$jqBin" -c '.' "$target" 2>/dev/null || echo "{}")
+          current=$("$jqBin" -ce 'select(type == "object")' "$target") || {
+            echo "antigravity-mcp: invalid JSON object in $target" >&2
+            continue
+          }
         fi
-        next=$("$jqBin" --argjson s "$seed" '.mcpServers = (((.mcpServers // {}) | del(.vesalius, .fff, .drafts, ."plannotator-inbox")) + $s)' <<<"$current")
+        next=$("$jqBin" --argjson s "$seed" '.mcpServers = (((.mcpServers // {}) | del(.drafts, ."plannotator-inbox")) + $s)' <<<"$current")
         if [ "$("$jqBin" -c '.' <<<"$next")" != "$current" ]; then
-          tmp=$(mktemp)
+          tmp=$(mktemp "$target.XXXXXX")
           printf '%s\n' "$next" > "$tmp" && mv "$tmp" "$target"
           echo "antigravity-mcp: updated $target" >&2
         fi

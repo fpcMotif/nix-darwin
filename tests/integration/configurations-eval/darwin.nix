@@ -326,6 +326,22 @@ in
     )
     "Darwin should not vendor gemini-cli-preview or expose GOOGLE_API_KEY / gy")
 
+  (helpers.assertTest "darwin-antigravity-search"
+    (
+      let
+        activation = darwinHome.home.activation.antigravityMcp.data;
+      in
+      lib.all (name: lib.hasInfix name activation) [
+        "fff-mcp"
+        "multi_grep"
+        "find_files"
+        "codedb_context"
+        "vesalius"
+        "usages"
+      ]
+    )
+    "Antigravity should seed FFF, CodeDB and Vesalius search tools")
+
   (helpers.assertTest "darwin-no-global-exa-mcp"
     (
       !(lib.hasInfix "exa" darwinHome.home.activation.claudeMcp.data)

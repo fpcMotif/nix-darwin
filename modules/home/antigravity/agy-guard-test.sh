@@ -28,6 +28,14 @@ hello
 EOF"
 check allow run_command "ls -la"
 check deny  run_command "rg -n foo src/"
+printf '%s' "$LAST" | jq -e '.reason | contains("bgrep -n") and contains("mcp_fff_multi_grep")' >/dev/null || { echo "missing bgrep or FFF route"; fail=$((fail + 1)); }
+n=$((n + 1))
+check deny  run_command "/opt/homebrew/bin/rg foo src/"
+check deny  run_command "'/opt/homebrew/bin/rg' foo src/"
+check deny  run_command "command rg foo"
+check deny  run_command "git status && rg foo"
+check allow run_command "ls | bgrep foo"
+check allow run_command "echo /opt/homebrew/bin/rg"
 check deny  run_command "ls | rg foo"
 check allow run_command "bgrep -n foo src/"
 check allow run_command "echo 'rg foo'"
@@ -73,8 +81,12 @@ check_read() {
   fi
 }
 
-check_read deny  "$(jq -cn --arg p "$tmp/long.zig" '{Path:$p}')"
+check_read allow "$(jq -cn --arg p "$tmp/long.zig" '{Path:$p}')"
+printf '%s' "$out" | jq -e '.reason | contains("codedb")' >/dev/null || { echo "missing outline hint"; fail=$((fail + 1)); }
+n=$((n + 1))
 check_read allow "$(jq -cn --arg p "$tmp/long.zig" '{Path:$p,StartLine:1,EndLine:80}')"
+printf '%s' "$out" | jq -e 'has("reason") | not' >/dev/null || { echo "hint on bounded read"; fail=$((fail + 1)); }
+n=$((n + 1))
 check_read allow "$(jq -cn --arg p "$tmp/short.zig" '{Path:$p}')"
 check_read allow "$(jq -cn --arg p "$tmp/notes.md" '{Path:$p}')"
 check_read allow "$(jq -cn --arg p "$tmp/long.nix" '{Path:$p}')"
@@ -90,9 +102,15 @@ check_view() {
   fi
 }
 
-check_view deny  "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p}')"
+check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p}')"
 check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p,StartLine:1,EndLine:80}')"
 check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p,ContentOffset:100}')"
 
+touch "$tmp/package.json" "$tmp/flake.nix" "$tmp/private-name"
+snapshot=$(jq -cn --arg w "$tmp" '{hookEventName:"SessionStart",workspacePaths:[$w]}' | "$HOOK")
+printf '%s' "$snapshot" | jq -e '.injectSteps[0].systemMessage.systemMessage |
+  contains("package.json") and contains("flake.nix") and (contains("private-name") | not)' >/dev/null ||
+  { echo "bad workspace snapshot"; fail=$((fail + 1)); }
+n=$((n + 1))
 printf '%d checks, %d failed\n' "$n" "$fail"
 [ "$fail" -eq 0 ]

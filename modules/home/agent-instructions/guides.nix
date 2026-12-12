@@ -180,7 +180,7 @@ let
         host = mkHost {
           name = "antigravity";
           startupTarget = ".gemini/config/AGENTS.md";
-          startupAdapter = ./AGENTS.md;
+          startupAdapter = ../antigravity/adapter.md;
           toolingTarget = ".config/agent-guidance/tool.md";
           documentsTarget = ".config/agent-guidance/documents.md";
           planning = true;
