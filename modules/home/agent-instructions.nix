@@ -38,6 +38,25 @@ lib.mkMerge [
     martin.agentSurface.foreignSkills.agents = [ "review" ];
     martin.agentSurface.skillsOff.codex = [ "qa" "request-refactor-plan" "review" ];
 
+    martin.agentSurface.codexRequirements = ''
+      [[hooks.PreToolUse]]
+      matcher = "^Bash$"
+      [[hooks.PreToolUse.hooks]]
+      type = "command"
+      command = "${pkgs.martin.claude-hooks}/bin/pre-bash --codex"
+
+      [[hooks.SessionStart]]
+      matcher = "^(startup|clear|compact)$"
+      [[hooks.SessionStart.hooks]]
+      type = "command"
+      command = "${pkgs.martin.claude-hooks}/bin/shell-routing --codex"
+
+      [[hooks.SubagentStart]]
+      [[hooks.SubagentStart.hooks]]
+      type = "command"
+      command = "${pkgs.martin.claude-hooks}/bin/shell-routing --codex"
+    '';
+
     # Codex writes model, reasoning, project-trust, and UI state here. Keep this
     # user layer writable while Nix supplies lower-precedence defaults in /etc.
     home.activation.ensureWritableCodexConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''

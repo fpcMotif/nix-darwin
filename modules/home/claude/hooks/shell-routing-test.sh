@@ -27,6 +27,12 @@ expect "session context omits the subagent clause" \
 expect "web-fetch subagent has no shell, so no routes" \
   "$(printf '{"hook_event_name":"SubagentStart","agent_type":"web-fetch"}' | "$HOOK")" ""
 expect "the adapter does not repeat the routes" "$(grep -c -F -- '**Shell guard**' "$ADAPTER")" 0
+codex_out=$(printf '{}' | "$HOOK" --codex)
+expect "codex session context uses apply_patch and bat -pp" \
+  "$(printf '%s' "$codex_out" | jq -r '.hookSpecificOutput.additionalContext | contains("apply_patch") and contains("bat -pp") and contains("du->dust") and (contains("Edit/Write") | not)')" true
+codex_sub=$(printf '{"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"default"}' | "$HOOK" --codex)
+expect "codex subagent context uses apply_patch and bat -pp" \
+  "$(printf '%s' "$codex_sub" | jq -r '.hookSpecificOutput.additionalContext | contains("apply_patch") and contains("bat -pp") and (contains("read with Read") | not)')" true
 
 [ "$fail" -eq 0 ] || exit 1
 echo "shell-routing: all checks passed"
