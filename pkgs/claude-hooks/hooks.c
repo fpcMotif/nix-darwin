@@ -2243,9 +2243,10 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           rc = 2;
           goto done;
         }
-        if (strcmp(fw, "rg") == 0) {
+        if (re_match_line(fw, "(^['\"]?|/)rg['\"]?$", 0)) {
           buf_put(deny_out,
-                  "shell-guard: rg is denied. Use 'bgrep' instead (drop-in rg replacement).");
+                  "shell-guard: rg is denied. Use 'bgrep -n PAT DIR' or 'CMD | bgrep PAT'. "
+                  "For related identifiers use mcp_fff_multi_grep.");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -2861,6 +2862,26 @@ static void spawn_codedb_reindex(const char *cwd) {
   }
 }
 
+static void agy_snapshot(const char *cwd) {
+  static const char *const markers[] = {
+    ".jj", ".git", "AGENTS.md", "flake.nix", "package.json", "tsconfig.json",
+    "Package.swift", "Cargo.toml", "go.mod", "pyproject.toml", "build.zig", "src", "tests"
+  };
+  Buf found;
+  buf_init(&found);
+  for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) {
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof(path), "%s/%s", cwd, markers[i]);
+    if (n > 0 && (size_t)n < sizeof(path) && access(path, F_OK) == 0)
+      buf_printf(&found, " %s", markers[i]);
+  }
+  if (found.len)
+    printf("{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":\"Workspace markers:%s\"}}]}\n", found.data);
+  else
+    puts("{}");
+  buf_free(&found);
+}
+
 static int run_agy_guard(const JVal *root, int argc, char **argv) {
   if (!root) return agy_allow();
   const char *ev = jobj_str(root, "hookEventName");
@@ -2891,8 +2912,10 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
       }
       buf_free(&gp);
       buf_free(&jp);
+      agy_snapshot(cwd);
+    } else {
+      puts("{}");
     }
-    printf("{}\n");
     return 0;
   }
 
@@ -2908,34 +2931,10 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     const char *target = jobj_str(targs, "Path");
     if (!target || !target[0]) target = jobj_str(targs, "AbsolutePath");
     if (!target || !target[0] || !has_agy_read_ext(target)) return agy_allow();
-    long lines = count_file_lines(target);
-    if (lines > parse_max_lines()) {
-      const char *repo = cwd[0] ? cwd : ".";
-      char *dir_dup = NULL;
-      if (!cwd[0]) {
-        dir_dup = xstrdup(target);
-        char *sl = strrchr(dir_dup, '/');
-        if (sl) {
-          *sl = '\0';
-          repo = dir_dup[0] ? dir_dup : "/";
-        } else {
-          repo = ".";
-        }
-      }
-      Buf msg, out;
-      buf_init(&msg);
-      buf_init(&out);
-      buf_printf(&msg,
-                 "search-guard: %s has %ld lines. Outline with 'codedb %s outline %s' or "
-                 "'vesalius outline %s', then %s with StartLine/EndLine.",
-                 target, lines, repo, target, target, tool);
-      buf_put(&out, "{\"decision\":\"deny\",\"reason\":");
-      jwrite_str(&out, msg.data);
-      buf_put(&out, "}\n");
-      fwrite(out.data, 1, out.len, stdout);
-      buf_free(&msg);
-      buf_free(&out);
-      free(dir_dup);
+    if (count_file_lines(target) > parse_max_lines()) {
+      const char *outline = re_match_line(target, "[.](ts|tsx|swift)$", 0)
+        ? "vesalius outline FILE" : "codedb DIR outline FILE";
+      printf("{\"decision\":\"allow\",\"reason\":\"Large file. Use %s then read the needed span with StartLine and EndLine.\"}\n", outline);
       return 0;
     }
     return agy_allow();

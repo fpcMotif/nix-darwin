@@ -165,6 +165,10 @@ assert lib.all
     ../../modules/home/claude/adapter.md
   ];
 assert hosts.antigravity.startup.target == ".gemini/config/AGENTS.md";
+assert lib.all (name: lib.hasInfix name hosts.antigravity.startup.content)
+  [ "mcp_fff_multi_grep" "mcp_codedb_codedb_context" "mcp_vesalius_usages" "Edits" ];
+assert lib.all (name: !(lib.hasInfix "mcp_fff_multi_grep" hosts.${name}.startup.content))
+  (builtins.filter (name: name != "antigravity") (builtins.attrNames hosts));
 assert hosts.general.startup.target == ".config/agent-guidance/AGENTS.md";
 assert lib.hasInfix "## Planning" hosts.antigravity.startup.content;
 assert lib.all (name: !(lib.hasInfix "## Planning" hosts.${name}.startup.content))
