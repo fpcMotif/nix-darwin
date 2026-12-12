@@ -133,7 +133,7 @@ static char *get_cwd_fallback(const JVal *root) {
   return xstrdup(".");
 }
 
-static int run_shell_routing(const JVal *root) {
+static int run_shell_routing(const JVal *root, bool codex_mode) {
   bool subagent = false;
   if (root) {
     const char *src = jobj_str(root, "source");
@@ -143,13 +143,19 @@ static int run_shell_routing(const JVal *root) {
     const char *agent = jobj_str(root, "agent_type");
     if (subagent && agent && (strcmp(agent, "web-fetch") == 0 || strcmp(agent, "statusline-setup") == 0)) return 0;
   }
-  const char *route =
-      "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
-      "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
-      "Bash starts in the session directory: write each command bare, with relative paths. "
-      "shell-guard denies cd->z and grep -r->bgrep, naming the command to rerun; it rewrites "
-      "cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, git init, git worktree add, "
-      "and zsh PIPESTATUS.";
+  const char *route = codex_mode
+      ? "apply_patch for file edits (scratchpad writes allowed); uv run for Python; "
+        "jj/jj pr in jj repos; Search or bat -pp -r A:B for reads (avoid bare cat on files). "
+        "Bash starts in the session directory: write each command bare, with relative paths. "
+        "shell-guard denies cd->z, du->dust, bare cat->bat -pp, and grep -r->bgrep, naming the "
+        "command to rerun; it rewrites cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, "
+        "git init, git worktree add, and zsh PIPESTATUS."
+      : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
+        "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
+        "Bash starts in the session directory: write each command bare, with relative paths. "
+        "shell-guard denies cd->z and grep -r->bgrep, naming the command to rerun; it rewrites "
+        "cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, git init, git worktree add, "
+        "and zsh PIPESTATUS.";
   Buf msg, out;
   buf_init(&msg);
   buf_init(&out);
@@ -157,10 +163,15 @@ static int run_shell_routing(const JVal *root) {
   buf_put(&msg, route);
   if (subagent) {
     buf_put(&msg,
-            " It also denies writing files from Bash (heredoc, echo/printf redirect, inline script, "
-            "sed -i, perl -i, sd), cat on a file, and foreground sleep-poll loops: create with Write, "
-            "change with Edit, read with Read, and batch independent calls in one message. "
-            "Search with 'bgrep -n PAT DIR' and never 'grep -r'; pass absolute paths instead of cd.");
+            codex_mode
+                ? " It also denies writing files from Bash (heredoc, echo/printf redirect, inline script, "
+                  "sed -i, perl -i, sd), cat on a file, du, and foreground sleep-poll loops: create/change "
+                  "with apply_patch, read with bat -pp, and batch independent calls in one message. "
+                  "Search with 'bgrep -n PAT DIR' and never 'grep -r'; pass absolute paths instead of cd."
+                : " It also denies writing files from Bash (heredoc, echo/printf redirect, inline script, "
+                  "sed -i, perl -i, sd), cat on a file, and foreground sleep-poll loops: create with Write, "
+                  "change with Edit, read with Read, and batch independent calls in one message. "
+                  "Search with 'bgrep -n PAT DIR' and never 'grep -r'; pass absolute paths instead of cd.");
   }
   buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":");
   jwrite_str(&out, subagent ? "SubagentStart" : "SessionStart");
@@ -1149,9 +1160,14 @@ static char *plain_cat_target(const char *seg, const char *cmd_no_hd, const char
     if (strncmp(arg, "-r", 2) == 0 || strncmp(arg, "--line-range", 12) == 0) break;
     if (arg[0] == '-') continue;
     char *f = strip_outer_quotes(arg);
-    if (strchr(f, '$') || strchr(f, '*') || strchr(f, '?') || strchr(f, '`')) {
+    if (strchr(f, '$') || strchr(f, '`') || strchr(f, ')')) {
       free(f);
       continue;
+    }
+    if (strchr(f, '*') || strchr(f, '?')) {
+      free(f);
+      target = xstrdup(arg);
+      break;
     }
     Buf path;
     buf_init(&path);
@@ -1849,7 +1865,7 @@ static char *rewrite_grep_segments(char *cmd, StrList *rewrites) {
   return cmd;
 }
 
-static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
+static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, bool codex_mode, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
   if (!orig_cmd || !orig_cmd[0]) return 0;
   char *cmd = xstrdup(orig_cmd);
   StrList rewrites;
@@ -2347,16 +2363,30 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       if (strcmp(fw, "cat") == 0) {
         char *tgt = plain_cat_target(seg, cmd_no_hd, work_dir);
         if (tgt) {
-          buf_printf(deny_out,
-                     "shell-guard: cat on a file is denied. Use Read (line numbers, Edit "
-                     "precondition) for %s; a span is 'bat -pp -r A:B %s'; pipes ok.",
-                     tgt, tgt);
+          if (codex_mode) {
+            buf_printf(deny_out,
+                       "shell-guard: cat on a file is denied. Use 'bat -pp %s' (or 'bat -pp -r A:B %s' for a span); pipes ok.",
+                       tgt, tgt);
+          } else {
+            buf_printf(deny_out,
+                       "shell-guard: cat on a file is denied. Use Read (line numbers, Edit "
+                       "precondition) for %s; a span is 'bat -pp -r A:B %s'; pipes ok.",
+                       tgt, tgt);
+          }
           free(tgt);
           free(fw);
           free(work_dir);
           rc = 2;
           goto done;
         }
+      }
+      if (strcmp(fw, "du") == 0) {
+        buf_put(deny_out,
+                "shell-guard: du is denied. Use 'dust [DIR]' (e.g. 'dust -d 1 DIR'; no -s/-h flags).");
+        free(fw);
+        free(work_dir);
+        rc = 2;
+        goto done;
       }
     }
 
@@ -2636,7 +2666,7 @@ static int run_pr_body_guard(const JVal *root) {
   return rc;
 }
 
-static int run_shell_guard(const JVal *root) {
+static int run_shell_guard(const JVal *root, bool codex_mode) {
   if (!root) return 0;
   const JVal *ti = jobj_get(root, "tool_input");
   const char *cmd = jobj_str(ti, "command");
@@ -2644,7 +2674,7 @@ static int run_shell_guard(const JVal *root) {
   Buf deny, rjson;
   buf_init(&deny);
   buf_init(&rjson);
-  int rc = run_shell_guard_core(root, cmd, false, &deny, NULL, &rjson);
+  int rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, NULL, &rjson);
   if (rc == 2 && deny.len > 0) {
     fprintf(stderr, "%s\n", deny.data);
   } else if (rc == 0 && rjson.len > 0) {
@@ -2655,7 +2685,7 @@ static int run_shell_guard(const JVal *root) {
   return rc;
 }
 
-static int run_pre_bash(const JVal *root) {
+static int run_pre_bash(const JVal *root, bool codex_mode) {
   if (!root) return 0;
   const JVal *ti = jobj_get(root, "tool_input");
   const char *cmd = jobj_str(ti, "command");
@@ -2667,7 +2697,7 @@ static int run_pre_bash(const JVal *root) {
   char *rewritten = NULL;
 
   int rc = run_search_guard_cmd(cmd, cwd, &deny);
-  if (rc == 0) rc = run_shell_guard_core(root, cmd, false, &deny, &rewritten, &rjson);
+  if (rc == 0) rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, &rewritten, &rjson);
   if (rc == 0) rc = run_pr_body_guard_cmd(rewritten ? rewritten : cmd, cwd, &deny);
 
   if (rc == 2 && deny.len > 0) {
@@ -2943,7 +2973,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     if (strcmp(base, "search-guard") == 0 || strcmp(base, "search-guard.sh") == 0) {
       grc = run_search_guard_cmd(cmd, cwd[0] ? cwd : ".", &reason);
     } else if (strcmp(base, "shell-guard") == 0 || strcmp(base, "shell-guard.sh") == 0) {
-      grc = run_shell_guard_core(croot, cmd, true, &reason, NULL, NULL);
+      grc = run_shell_guard_core(croot, cmd, true, false, &reason, NULL, NULL);
     } else if (strcmp(base, "pr-body-guard") == 0 || strcmp(base, "pr-body-guard.sh") == 0) {
       grc = run_pr_body_guard_cmd(cmd, cwd[0] ? cwd : ".", &reason);
     } else if (access(g, F_OK) == 0) {
@@ -2988,13 +3018,14 @@ int main(int argc, char **argv) {
   JVal *root = jparse(raw);
   free(raw);
 
+  bool codex_mode = (arg_idx < argc && strcmp(argv[arg_idx], "--codex") == 0);
   int rc = 0;
   if (strcmp(cmd, "shell-routing") == 0) {
-    rc = run_shell_routing(root);
+    rc = run_shell_routing(root, codex_mode);
   } else if (strcmp(cmd, "pre-bash") == 0) {
-    rc = run_pre_bash(root);
+    rc = run_pre_bash(root, codex_mode);
   } else if (strcmp(cmd, "shell-guard") == 0) {
-    rc = run_shell_guard(root);
+    rc = run_shell_guard(root, codex_mode);
   } else if (strcmp(cmd, "search-guard") == 0) {
     rc = run_search_guard(root);
   } else if (strcmp(cmd, "pr-body-guard") == 0) {

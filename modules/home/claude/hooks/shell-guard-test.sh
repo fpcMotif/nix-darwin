@@ -92,6 +92,17 @@ check deny  "cat big.txt || true"
 check deny  "cat edge.txt"
 check deny  "cat small.md"
 check deny  "cat -n small.md"
+check deny  "cat client/src/hooks/*.ts"
+check allow "cat client/src/stageshow/{parts,HomeHeroDemo,preview}.tsx | grep -E '^import|^export'"
+check deny  "du -sh client/src/stageshow/kit/*"
+check deny  "du -h ."
+check allow "dust -d 1 client/src/stageshow/kit"
+check allow 'echo "du -sh"'
+n=$((n + 1))
+codex_cat=$(jq -cn --arg c "cat small.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$HOOK" --codex 2>&1 >/dev/null); rc=$?
+if [ "$rc" -ne 2 ] || ! printf '%s' "$codex_cat" | grep -q "bat -pp" || printf '%s' "$codex_cat" | grep -q "Use Read"; then
+  fail=$((fail + 1)); printf 'FAIL codex cat deny rc=%s: %s\n' "$rc" "$codex_cat"
+fi
 check allow "bat -pp small.md"
 check allow "bat -n small.md"
 check allow "cat small.md | jq ."
@@ -402,6 +413,11 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   n=$((n + 1))
   pb_got=$(jq -cn --arg c "git init" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
   [ "$pb_got" = "jj git init --colocate" ] || { fail=$((fail + 1)); printf 'FAIL pre-bash rewrite got=%s\n' "$pb_got"; }
+  n=$((n + 1))
+  pb_codex=$(jq -cn --arg c "cat small.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" --codex 2>&1 >/dev/null); rc=$?
+  if [ "$rc" -ne 2 ] || ! printf '%s' "$pb_codex" | grep -q "bat -pp" || printf '%s' "$pb_codex" | grep -q "Use Read"; then
+    fail=$((fail + 1)); printf 'FAIL pre-bash codex cat deny rc=%s: %s\n' "$rc" "$pb_codex"
+  fi
 fi
 
 check deny  "until [ -s out.log ]; do sleep 5; done; bat -pp out.log"

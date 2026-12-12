@@ -12,6 +12,16 @@ in
       && lib.hasInfix "## Docs lock" darwinHome.home.file.".claude/CLAUDE.md".source.text)
     "host f should wire doc-lock into Codex, hk, Claude hooks, and the agent guides")
 
+  (helpers.assertTest "darwin-codex-shell-guards"
+    (
+      let reqs = darwinConfig.environment.etc."codex/requirements.toml".text;
+      in lib.hasInfix "pre-bash --codex" reqs
+        && lib.hasInfix "shell-routing --codex" reqs
+        && lib.hasInfix "[[hooks.SessionStart]]" reqs
+        && lib.hasInfix "[[hooks.SubagentStart]]" reqs
+    )
+    "host f should wire pre-bash and shell-routing into Codex requirements.toml")
+
   (helpers.assertTest "darwin-cleanup-covers-every-skill-target"
     (
       let

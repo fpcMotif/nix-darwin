@@ -333,48 +333,12 @@ show_tooltips = false
 
 [hooks.state]
 
-[hooks.state."/Users/martinfan/.codex/hooks.json:pre_tool_use:0:0"]
-trusted_hash = "sha256:6e039a8410fa79849c35ed46f8731ca1a17a933872c51c06edbf7934f4022b10"
-enabled = false
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:session_start:0:0"]
-trusted_hash = "sha256:bf13882845da1e9fd9556a74aa68f47e5e2a85c1b9c618021a4e44dae4d1d792"
-enabled = false
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:stop:0:0"]
-trusted_hash = "sha256:68f4af5798a1144a5c97d22dd83706601dff0b32b27b3b7ed1d8dc96d8284e15"
-enabled = false
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:user_prompt_submit:0:0"]
-trusted_hash = "sha256:b8080c773f971a7a7da8605f3d11d32e921b62c13229d62f3e27a01a27cab231"
-enabled = false
-
 [hooks.state."codex@openai-codex:hooks/hooks.json:session_start:0:0"]
 trusted_hash = "sha256:e6b9df143de11443eb576c38874cf6e0c48358f948170948fdf630f1c047c098"
 enabled = false
 
 [hooks.state."codex@openai-codex:hooks/hooks.json:stop:0:0"]
 trusted_hash = "sha256:3dfaa7e4f022570b260b8a8cf4ac7585c986175256b887a4723fac4f358a482f"
-enabled = false
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:pre_tool_use:1:0"]
-trusted_hash = "sha256:072537d84d819a17ce38b2cf5a8c9da0dd7db9b7e89996bbc4c53a7ccdd52d61"
-enabled = false
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:permission_request:0:0"]
-trusted_hash = "sha256:14c3597c4dba8f1f25f531152ef485dea588e39b4981b783bb67542d2cd7997b"
-enabled = false
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:session_start:1:0"]
-trusted_hash = "sha256:9835be6ec4c8debb470d63ed4be9b4bc507408e8baef664f0a1f968b0537a5a3"
-enabled = false
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:user_prompt_submit:1:0"]
-trusted_hash = "sha256:34c79fd41b3c0b4c83dbad3bb57d3f3019b8c3bdd0b6ad79a2528b66a8caa431"
-enabled = false
-
-[hooks.state."/Users/martinfan/.codex/hooks.json:stop:1:0"]
-trusted_hash = "sha256:4ac4113ef4f10bff51ad7d257cb7aed1133ce36a898a1925d5acbe7e24067747"
 enabled = false
 
 [hooks.state."/Users/martinfan/gosh-my-pi/.codex/hooks.json:post_tool_use:0:0"]
