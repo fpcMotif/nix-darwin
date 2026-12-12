@@ -54,6 +54,7 @@ apply_ignored_files() {
   local -a linked=()
   for dir in ${SYMLINK_DIRS[@]+"${SYMLINK_DIRS[@]}"}; do
     [ ! -e "$dst/$dir" ] || continue
+    mkdir -p "$(dirname "$dst/$dir")"
     ln -s "$src/$dir" "$dst/$dir"
     linked+=("$dir")
   done

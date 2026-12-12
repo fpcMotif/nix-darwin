@@ -7,7 +7,7 @@ export HOME=$TMP/home JJ_CONFIG=$TMP/jj.toml CLAUDE_SETTINGS=$TMP/settings.json
 mkdir -p "$HOME"
 printf '[user]\nname = "t"\nemail = "t@example.com"\n' >"$JJ_CONFIG"
 git config --global user.name t; git config --global user.email t@example.com; git config --global init.defaultBranch main
-printf '{"worktree":{"symlinkDirectories":["node_modules"]}}' >"$CLAUDE_SETTINGS"
+printf '{"worktree":{"symlinkDirectories":["node_modules",".claude/skills"]}}' >"$CLAUDE_SETTINGS"
 fail=0; n=0
 ok() { n=$((n + 1)); if ! eval "$2" >/dev/null 2>&1; then fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; tail -3 "$TMP/err" 2>/dev/null; fi; }
 hook() { jq -cn --arg n "$2" --arg d "$3" --arg p "$3" "$1" | bash "$AC" "$4" 2>"$TMP/err"; }
@@ -15,12 +15,13 @@ desc() { jj log --no-graph -r "$1" -T 'description.first_line() ++ "\n"'; }
 
 # JJ: the subagent sees the parent's uncommitted work, stays usable while the parent edits, and lands under @.
 R=$TMP/jjrepo; jj git init --colocate "$R" >/dev/null 2>&1; cd "$R" || exit 1
-echo a >f; printf 'node_modules/\n.env\n' >.gitignore; mkdir node_modules; echo s >.env; printf '.env\n' >.worktreeinclude
+echo a >f; printf 'node_modules/\n.env\n.claude/\n' >.gitignore; mkdir -p node_modules .claude/skills; echo s >.env; printf '.env\n' >.worktreeinclude
 jj commit -m base >/dev/null 2>&1; echo wip >w
 P=$(hook '{name:$n,cwd:$d}' sub "$R" create)
 ok "jj create prints the sibling path" '[ "$P" = "$TMP/jjrepo.sub" ]'
 ok "jj create copies the parent's uncommitted file" '[ "$(cat "$P/w")" = wip ]'
 ok "jj create links symlinkDirectories" '[ -L "$P/node_modules" ]'
+ok "jj create links a nested symlinkDirectory whose parent is ignored" '[ -L "$P/.claude/skills" ]'
 ok "jj create copies .worktreeinclude files" '[ "$(cat "$P/.env")" = s ]'
 ok "jj create registers the workspace" 'jj workspace list -T "name ++ \"\n\"" | grep -qx sub'
 echo more >>w; jj status >/dev/null 2>&1
