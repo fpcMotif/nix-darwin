@@ -41,6 +41,8 @@ assert economy.modelRoles.default == routing.selector "economy";
 assert economy.modelRoles.reviewer == routing.selector "check";
 assert economy.modelRoles.plan == routing.selector "plan";
 assert economy.task.agentModelOverrides == omp.normal.task.agentModelOverrides;
+assert omp.normal.task.maxConcurrency == 12;
+assert economy.task.maxConcurrency == 4;
 assert economy.retry == omp.normal.retry;
 assert routing.adapters.codex.profiles.fast.model == routing.modelId "search";
 assert routing.adapters.codex.profiles.plan.model == routing.modelId "plan";

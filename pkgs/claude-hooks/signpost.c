@@ -50,12 +50,12 @@ static const char *const SEARCH_INTENTS[][2] = {
 };
 
 static const char *const SEARCH_HINTS[][3] = {
-  {"recon", "Vesalius `architecture`, then `outline` on long files.", "CodeDB `codedb_list_dir` (or `codedb <repo> tree`), then `outline` on long files."},
-  {"file_name", "FFF `find_files` with one or two terms.", "FFF `find_files` with one or two terms."},
-  {"identifier", "FFF `grep`, with spellings batched in one `multi_grep`.", "FFF `grep`, with spellings batched in one `multi_grep`."},
-  {"symbol", "Vesalius `usages` for callers and imports, CodeDB `codedb_explain` for the definition.", "CodeDB `codedb_explain` with `project=<repo>`."},
-  {"feature", "Vesalius `feature_map` with the question in plain words.", "CodeDB `codedb_context` with `semantic=local`."},
-  {"call_chain", "CodeDB `codedb_callpath`.", "CodeDB `codedb_callpath`."},
+  {"recon", "`vesalius architecture --repo <repo>`, then `vesalius outline` on long files.", "`codedb <repo> tree`, then `codedb <repo> outline FILE` on long files."},
+  {"file_name", "`fd` with one or two terms, or `mcp__fff__find_files` for a fuzzy name.", "`fd` with one or two terms, or `mcp__fff__find_files` for a fuzzy name."},
+  {"identifier", "`bgrep PAT DIR`, `mcp__fff__grep` with `definitions_only` for a declaration, or `mcp__fff__multi_grep` for several spellings.", "`bgrep PAT DIR`, `mcp__fff__grep` with `definitions_only` for a declaration, or `mcp__fff__multi_grep` for several spellings."},
+  {"symbol", "`vesalius usages NAME --repo <repo>` for callers and imports, `codedb <repo> explain NAME` for the definition.", "`codedb <repo> explain NAME`."},
+  {"feature", "`vesalius feature-map --repo <repo>` with the question in plain words.", "`codedb <repo> context --local` with the question in plain words."},
+  {"call_chain", "`codedb <repo> callpath FROM TO`.", "`codedb <repo> callpath FROM TO`."},
 };
 
 #define INTENT_COUNT (sizeof(SEARCH_HINTS) / sizeof(SEARCH_HINTS[0]))

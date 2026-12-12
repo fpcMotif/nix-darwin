@@ -147,11 +147,6 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.coreutils ];
     args = [ "${pkgs.martin.claude-hooks}/bin/pr-body-guard" ];
   };
-  unit-vesalius-language-guard = shellTest "unit-vesalius-language-guard" {
-    script = ../modules/home/claude/hooks/vesalius-language-guard-test.sh;
-    inputs = [ pkgs.jq pkgs.gnugrep ];
-    args = [ "${pkgs.martin.claude-hooks}/bin/vesalius-language-guard" ];
-  };
   unit-context-handoff = shellTest "unit-context-handoff" {
     script = ../modules/home/claude/hooks/context-handoff-test.sh;
     inputs = [ pkgs.jq pkgs.coreutils ];
@@ -202,6 +197,61 @@ lib.fix (checks: {
     cp ${../modules/home/signpost/signpost.test.ts} signpost.test.ts
     SIGNPOST_BIN=${lib.getExe pkgs.martin.signpost} bun test ./signpost.test.ts
     touch $out
+  '';
+  unit-swarm-run = pkgs.runCommand "unit-swarm-run" { nativeBuildInputs = [ pkgs.martin.swarm-run pkgs.jq pkgs.coreutils pkgs.gnugrep ]; } ''
+    set -euo pipefail
+    work="$TMPDIR/swarm-run-check"
+    mkdir -p "$work/ws/out"
+
+    printf '{"tasks":[{"id":"a","cmd":"printf ok > %s/a.out","verify_cmd":"grep -qx ok %s/a.out","required_artifacts":["%s/a.out"]},{"id":"b","deps":["a"],"cmd":"test -f %s/a.out && printf ok > %s/b.out","output_file":"%s/b.out"},{"id":"c","deps":["a"],"cmd":"test -f %s/a.out && printf ok > %s/c.out","output_file":"%s/c.out"}]}\n' \
+      "$work" "$work" "$work" "$work" "$work" "$work" "$work" "$work" "$work" > "$work/dag-ok.json"
+    dag_ok=$(swarm-run dag "$work/dag-ok.json" --concurrency 4 --out-dir "$work/logs-ok")
+    printf '%s\n' "$dag_ok" | jq -e '.completeness_ok == true and .passed == 3 and .failed == 0' >/dev/null
+
+    printf '{"tasks":[{"id":"miss","cmd":"true","required_artifacts":["%s/never.out"]}]}\n' "$work" > "$work/dag-miss.json"
+    if swarm-run dag "$work/dag-miss.json" --out-dir "$work/logs-miss" >"$work/miss.json"; then
+      echo "expected missing artifact dag to fail" >&2
+      exit 1
+    fi
+    jq -e '.completeness_ok == false and .failed == 1' "$work/miss.json" >/dev/null
+
+    printf '1\n' > "$work/fail.flag"
+    printf '{"tasks":[{"id":"s1","cmd":"printf x >> %s/s1.runs && printf ok > %s/s1.out","required_artifacts":["%s/s1.out"]},{"id":"s2","deps":["s1"],"cmd":"if [ -f %s/fail.flag ]; then exit 1; fi; printf ok > %s/s2.out","required_artifacts":["%s/s2.out"]}]}\n' \
+      "$work" "$work" "$work" "$work" "$work" "$work" > "$work/dag-resume.json"
+    if swarm-run dag "$work/dag-resume.json" --resume "$work/dag-state.json" --out-dir "$work/logs-r1" >/dev/null; then
+      echo "expected initial resume dag to fail on s2" >&2
+      exit 1
+    fi
+    rm -f "$work/fail.flag"
+    resumed=$(swarm-run dag "$work/dag-resume.json" --resume "$work/dag-state.json" --out-dir "$work/logs-r2")
+    printf '%s\n' "$resumed" | jq -e '.completeness_ok == true and .cached == 1 and .passed == 1 and .failed == 0' >/dev/null
+    [ "$(wc -c < "$work/s1.runs" | tr -d ' ')" = "1" ]
+
+    printf '%s\n' \
+      '#!/bin/sh' \
+      'set -eu' \
+      'id="$1"' \
+      'out="$2"' \
+      'flag="$3"' \
+      'if [ "$id" = "s2" ] && [ -f "$flag" ]; then' \
+      '  rm -f "$flag"' \
+      '  printf "{bad" > "$out"' \
+      '  exit 0' \
+      'fi' \
+      'printf "{\"shard_id\":\"%s\",\"status\":\"ok\"}\n" "$id" > "$out"' \
+      > "$work/shard.sh"
+    chmod +x "$work/shard.sh"
+    touch "$work/shard.bad"
+    printf '{"cmd_template":"%s/shard.sh {shard_id} {output_file} %s/shard.bad","workspace":"%s/ws","required_fields":["shard_id","status"],"concurrency":3,"max_retries":1,"shards":[{"shard_id":"s1","output_file":"out/s1.json"},{"shard_id":"s2","output_file":"out/s2.json"},{"shard_id":"s3","output_file":"out/s3.json"}]}\n' \
+      "$work" "$work" "$work" > "$work/fanout.json"
+    fan1=$(swarm-run fanout "$work/fanout.json" --resume "$work/fanout-state.json" --out-dir "$work/flogs1")
+    printf '%s\n' "$fan1" | jq -e '.completeness_ok == true and .passed == 3 and .retried == 1 and (.missing_shards | length) == 0' >/dev/null
+    fan2=$(swarm-run fanout "$work/fanout.json" --resume "$work/fanout-state.json" --out-dir "$work/flogs2")
+    printf '%s\n' "$fan2" | jq -e '.completeness_ok == true and .cached == 3 and .passed == 0' >/dev/null
+
+    bench=$(swarm-run bench --tasks 40 --work-ms 30 --concurrency 40)
+    printf '%s\n' "$bench" | jq -e '.completeness_ok == true and .speedup > 5' >/dev/null
+    touch "$out"
   '';
   unit-claude-settings-ownership = callTest ./unit/claude-settings-ownership-test.nix { };
   unit-cleanup-legacy-dotfiles = onlyOn "darwin" "unit-cleanup-legacy-dotfiles"

@@ -142,7 +142,7 @@ let
 
   # `sparsePaths` is a per-repo monorepo setting, so it stays out of here.
   claudeWorktreeSettings = {
-    symlinkDirectories = [ "node_modules" ".cache" ".claude/skills" ".agents/skills" ];
+    symlinkDirectories = [ "node_modules" ".venv" ".cache" ".claude/skills" ".agents/skills" ];
   };
 
   # === auto-compact windows ===
@@ -333,15 +333,6 @@ let
   claudeRejectedMcpjsonServers = [ "traits" ];
   claudeOffSkillIds = config.martin.agentSurface.skillPlacement.offIds.claude;
   claudeUserInvocableOnlySkillIds = [
-    "anthropic-skills:pptx"
-    "anthropic-skills:xlsx"
-    "anthropic-skills:docx"
-    "anthropic-skills:pdf-reading"
-    "anthropic-skills:pdf"
-    "anthropic-skills:frontend-design"
-    "anthropic-skills:explain-usage"
-    "anthropic-skills:consolidate-memory"
-    "anthropic-skills:setup-claude"
     "dataviz"
     "claude-api"
     "update-config"
@@ -371,7 +362,20 @@ let
       "xstate-v6"
     ];
   };
+  deniedAnthropicSkillIds = [
+    "pptx"
+    "xlsx"
+    "docx"
+    "pdf-reading"
+    "pdf"
+    "frontend-design"
+    "explain-usage"
+    "consolidate-memory"
+    "setup-claude"
+    "setup-cowork"
+  ];
   deniedPluginSkills = map (id: "Skill(mattpocock-skills:${id})") excludedSkillIds
+    ++ map (id: "Skill(anthropic-skills:${id})") deniedAnthropicSkillIds
     ++ lib.concatLists (lib.mapAttrsToList
     (dir: ids: map (id: "Skill(${baseNameOf dir}:${id})") ids)
     idleClaudePluginSkills);
@@ -446,21 +450,26 @@ let
     CLAUDE_AUTO_BACKGROUND_TASKS = "1";
     CLAUDE_CODE_SUBAGENT_MODEL = "sonnet";
     CLAUDE_CODE_DISABLE_ARTIFACT = "1";
+    CLAUDE_CODE_FORK_SUBAGENT = "1";
+    CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING = "1";
+    ENABLE_PROMPT_CACHING_1H = "1";
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS = "64000";
     # Below ~300 lines, a denied read costs more than reading the file.
     RIPGREP_CONFIG_PATH = "${homeDir}/.config/ripgrep/agent-config";
     READ_GUARD_MAX_LINES = "300";
   };
 
-  claudeHookBins = [ "pre-bash" "browser-file-guard" "vesalius-language-guard" "context-handoff" "shell-routing" ];
+  claudeHookBins = [ "pre-bash" "browser-file-guard" "context-handoff" "shell-routing" ];
   claudeGuardHooks = [
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/pre-bash"; }
     { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard"; }
-    { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
     { event = "SessionStart"; matcher = "compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
     { event = "SessionStart"; matcher = "startup|clear|compact"; command = "$HOME/.claude/hooks/shell-routing"; }
     { event = "SubagentStart"; matcher = ""; command = "$HOME/.claude/hooks/shell-routing"; }
   ] ++ claudeHooks.add;
   retiredClaudeHooks = [
+    { event = "PreToolUse"; matcher = "mcp__vesalius__.*"; command = "$HOME/.claude/hooks/vesalius-language-guard"; }
     { event = "SessionEnd"; matcher = "clear"; command = "$HOME/.claude/hooks/context-handoff save"; }
     { event = "SessionStart"; matcher = "clear|compact"; command = "$HOME/.claude/hooks/context-handoff resume"; }
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/search-guard.sh"; }
