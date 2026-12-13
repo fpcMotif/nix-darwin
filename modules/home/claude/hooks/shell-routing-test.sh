@@ -10,8 +10,8 @@ expect "context carries surviving routes" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Edit/Write") and contains("uv run") and contains("jj/jj pr") and contains("PIPESTATUS")')" true
 expect "context names the command rewrites" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("cd->z") and contains("cp->fcp") and contains("sed -n->bat") and contains("grep -r->bgrep")')" true
-expect "context says cd and grep -r are denied, not rewritten" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("denies cd->z and grep -r->bgrep")')" true
+expect "context says cd and grep -r are rewritten, not denied" \
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("rewrites and runs cd->z, grep -r->bgrep")')" true
 expect "context says Bash starts in the session directory" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Bash starts in the session directory: write each command bare")')" true
 expect "context drops retired rewrites" \
@@ -21,7 +21,7 @@ expect "resume skips duplicate injection" "$resumed" ""
 sub=$(printf '{"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"general-purpose"}' | "$HOOK")
 expect "subagent event name" "$(printf '%s' "$sub" | jq -r .hookSpecificOutput.hookEventName)" "SubagentStart"
 expect "subagent context carries the routes and the write denials" \
-  "$(printf '%s' "$sub" | jq -r '.hookSpecificOutput.additionalContext | contains("denies cd->z and grep -r->bgrep") and contains("heredoc") and contains("create with Write") and contains("sleep-poll")')" true
+  "$(printf '%s' "$sub" | jq -r '.hookSpecificOutput.additionalContext | contains("rewrites and runs cd->z, grep -r->bgrep") and contains("heredoc") and contains("create with Write") and contains("sleep-poll")')" true
 expect "session context omits the subagent clause" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("sleep-poll")')" false
 expect "web-fetch subagent has no shell, so no routes" \

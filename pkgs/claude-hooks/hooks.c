@@ -147,13 +147,13 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
       ? "apply_patch for file edits (scratchpad writes allowed); uv run for Python; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for reads (avoid bare cat on files). "
         "Bash starts in the session directory: write each command bare, with relative paths. "
-        "shell-guard denies cd->z, du->dust, bare cat->bat -pp, and grep -r->bgrep, naming the "
-        "command to rerun; it rewrites cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, "
+        "shell-guard denies du->dust and bare cat->bat -pp, naming the command to rerun; it "
+        "rewrites cd->z, grep -r->bgrep, cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, "
         "git init, git worktree add, and zsh PIPESTATUS."
       : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
         "Bash starts in the session directory: write each command bare, with relative paths. "
-        "shell-guard denies cd->z and grep -r->bgrep, naming the command to rerun; it rewrites "
+        "shell-guard rewrites and runs cd->z, grep -r->bgrep (skips ignored files), "
         "cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, git init, git worktree add, "
         "and zsh PIPESTATUS.";
   Buf msg, out;
@@ -608,13 +608,6 @@ static void strlist_push_unique(StrList *l, const char *s) {
     if (strcmp(l->items[i], s) == 0) return;
   }
   strlist_push(l, xstrdup(s));
-}
-
-static bool strlist_contains(const StrList *l, const char *s) {
-  for (size_t i = 0; i < l->len; i++) {
-    if (strcmp(l->items[i], s) == 0) return true;
-  }
-  return false;
 }
 
 static char *strip_heredocs(const char *cmd) {
@@ -2582,28 +2575,6 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       goto done;
     }
     buf_free(&no_sq);
-  }
-
-  bool teach_cd = strlist_contains(&rewrites, "cd DIR -> z DIR");
-  bool teach_grep = strlist_contains(&rewrites, "grep -r -> bgrep");
-  if (teach_cd || teach_grep) {
-    buf_put(deny_out, "shell-guard: ");
-    if (teach_cd && teach_grep) {
-      buf_put(deny_out,
-              "cd and recursive grep are denied. Reach for dir flags ('git -C DIR', "
-              "'bgrep PAT DIR', 'bat DIR/FILE') and bgrep first");
-    } else if (teach_cd) {
-      buf_put(deny_out,
-              "cd is denied. Reach for a dir flag first ('git -C DIR', 'bgrep PAT DIR', "
-              "'bat DIR/FILE'), and 'z DIR && CMD' only when the command has none");
-    } else {
-      buf_put(deny_out,
-              "recursive grep is denied. bgrep is the search tool; non-recursive grep on a named "
-              "file and grep as a pipe filter are fine");
-    }
-    buf_printf(deny_out, ". Rerun exactly this: %s", cmd);
-    rc = 2;
-    goto done;
   }
 
   if (strcmp(cmd, orig_cmd) != 0) {
