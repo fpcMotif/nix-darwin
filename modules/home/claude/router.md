@@ -1,12 +1,10 @@
 # Code search routing and traps
 
-Reference for `~/.claude/CLAUDE.md` search traps.
+## Tools
 
-## MCP or CLI
-
-Cold `codedb` MCP lags while CLI is instant. On `SnapshotLoadFailed`, run `codedb <repo> outline FILE` or `search TEXT`, then pass `project=<repo>`. Fall back to scoped `bgrep`, `fd`, or Read instead of waiting.
-
-- **codedb**: `codedb_explain` for symbols. Pass `semantic=local` to `codedb_context`.
+- **codedb**: `codedb <repo> tree|file|outline|explain|callpath|context --local`. Fall back to scoped `bgrep`, `fd`, or Read instead of waiting.
+- **vesalius**: `vesalius usages|feature-map|architecture|outline --repo <repo>`.
+- **spans**: `swarm-run spans --dir <repo> <file:A:B>... [--grep PAT]` packs numbered spans, >300-line outlines, and grep windows in one call.
 - **fff**: `mcp__fff__find_files` (fuzzy, dirty first), `mcp__fff__grep` (`[def]`), `mcp__fff__multi_grep`. Call those full names; `mcp__fff` alone is the server and errors with `No such tool available`. `0 exact matches` covers indexed scope only and replies cap (`bgrep -c`/`-l`/`-n` proves completeness). Subagents load `fff` via ToolSearch or use `bgrep`.
 - **Outside checkout**: `~/.claude/plugins`, `~/.agents`, `~/.codex`, `~/.config`, `/nix/store` need scoped `bgrep` or `fd -L`.
 

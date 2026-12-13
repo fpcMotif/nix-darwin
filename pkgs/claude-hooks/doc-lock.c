@@ -3265,14 +3265,11 @@ static void envelope_edit(const EntryList *entries, const char *session) {
     const Entry *e = &entries->items[i];
     char *path = absolute_path(e->path);
     char *target = absolute_path(e->move[0] ? e->move : e->path);
-    if (!in_work_tree(path) && !in_work_tree(target)) {
-      free(path);
-      free(target);
-      continue;
-    }
     if (is_markdown(path) || is_markdown(target)) {
-      refuse_markdown(target);
-      found = true;
+      if (in_work_tree(path) || in_work_tree(target)) {
+        refuse_markdown(target);
+        found = true;
+      }
       free(path);
       free(target);
       continue;
@@ -3308,7 +3305,7 @@ static void envelope_edit(const EntryList *entries, const char *session) {
     buf_free(&prop_b);
     free(snapshot);
     free(disk);
-    if (added[0] != '\0') {
+    if (added[0] != '\0' && (in_work_tree(path) || in_work_tree(target))) {
       refuse_comments(target, added);
       found = true;
     }
@@ -3322,14 +3319,14 @@ static void envelope_edit(const EntryList *entries, const char *session) {
 static void file_edit(const JVal *tool_input, const char *file_path, const char *session) {
   if (!file_path || file_path[0] == '\0') return;
   char *path = absolute_path(file_path);
-  if (!in_work_tree(path)) {
+  if (is_markdown(path)) {
+    if (in_work_tree(path)) {
+      refuse_markdown(path);
+      free(path);
+      block_exit();
+    }
     free(path);
     return;
-  }
-  if (is_markdown(path)) {
-    refuse_markdown(path);
-    free(path);
-    block_exit();
   }
   Lang lang = language_for_path(path);
   if (lang == LANG_NONE) {
@@ -3348,7 +3345,7 @@ static void file_edit(const JVal *tool_input, const char *file_path, const char 
   buf_free(&prop);
   free(old);
   free(base);
-  if (added[0] == '\0') {
+  if (added[0] == '\0' || !in_work_tree(path)) {
     free(added);
     free(path);
     return;

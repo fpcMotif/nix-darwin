@@ -67,7 +67,7 @@ in
             continue
           }
         fi
-        next=$("$jqBin" --argjson s "$seed" '.mcpServers = (((.mcpServers // {}) | del(.drafts, ."plannotator-inbox")) + $s)' <<<"$current")
+        next=$("$jqBin" --argjson s "$seed" '.mcpServers = ((((.mcpServers // {}) | del(.drafts, ."plannotator-inbox")) | with_entries(select(.value.command != null))) + $s)' <<<"$current")
         if [ "$("$jqBin" -c '.' <<<"$next")" != "$current" ]; then
           tmp=$(mktemp "$target.XXXXXX")
           printf '%s\n' "$next" > "$tmp" && mv "$tmp" "$target"

@@ -93,47 +93,6 @@ let
       ++ extraGuides;
       extras = extraGuides;
     };
-  claudeAdapter =
-    let
-      original = builtins.readFile ../claude/adapter.md;
-      rewritten = lib.replaceStrings
-        [
-          "Use `fff` (`find_files`/`grep`) for files/ids and `vesalius` (`usages`/`feature_map`) for TS/Swift callers/features. Use `codedb_explain`/`codedb_context` (`semantic=local`) for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. `.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never `vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. Read `~/.claude/router.md` for search traps, fallback commands, and `bgrep` flags."
-        ]
-        [
-          "`bgrep PAT DIR` and `fd` are the default. Use `mcp__fff__grep` (full name; `mcp__fff` alone is the server, not a callable tool) for a declaration by name (`definitions_only`), and `mcp__fff__find_files` for a fuzzy filename, in the indexed checkout. Scoped `bgrep` (state scope) is the only proof of a count or an absence. Read `~/.claude/router.md` for call graphs and outlines (`codedb`, `vesalius`), traps, and `bgrep` flags."
-        ]
-        original;
-    in
-    assert lib.assertMsg (rewritten != original)
-      "claudeAdapter failed to match ../claude/adapter.md";
-    builtins.toFile "claude-adapter.md" rewritten;
-  claudeRouting =
-    let
-      original = builtins.readFile ../claude/router.md;
-      rewritten = lib.replaceStrings
-        [
-          ''
-            Reference for `~/.claude/CLAUDE.md` search traps.
-
-            ## MCP or CLI
-
-            Cold `codedb` MCP lags while CLI is instant. On `SnapshotLoadFailed`, run `codedb <repo> outline FILE` or `search TEXT`, then pass `project=<repo>`. Fall back to scoped `bgrep`, `fd`, or Read instead of waiting.
-
-            - **codedb**: `codedb_explain` for symbols. Pass `semantic=local` to `codedb_context`.''
-        ]
-        [
-          ''
-            ## Tools
-
-            - **codedb**: `codedb <repo> tree|file|outline|explain|callpath|context --local`. Fall back to scoped `bgrep`, `fd`, or Read instead of waiting.
-            - **vesalius**: `vesalius usages|feature-map|architecture|outline --repo <repo>`.''
-        ]
-        original;
-    in
-    assert lib.assertMsg (rewritten != original)
-      "claudeRouting failed to match ../claude/router.md";
-    builtins.toFile "claude-router.md" rewritten;
   hosts = {
     general = mkHost {
       name = "general";
@@ -162,7 +121,7 @@ let
     claude = mkHost {
       name = "claude";
       startupTarget = ".claude/CLAUDE.md";
-      startupAdapter = claudeAdapter;
+      startupAdapter = ../claude/adapter.md;
       toolingTarget = ".claude/guidance/tool.md";
       toolingAdapter = ../claude/tool.md;
       documentsTarget = ".claude/guidance/documents.md";
@@ -170,7 +129,7 @@ let
       reportingSection = ../claude/reporting.md;
       writingSection = ../claude/writing.md;
       extras = {
-        ".claude/router.md" = claudeRouting;
+        ".claude/router.md" = ../claude/router.md;
       };
     };
     # Antigravity Desktop and agy share this global rules file. It points at

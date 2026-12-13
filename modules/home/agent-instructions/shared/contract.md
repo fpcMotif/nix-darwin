@@ -14,7 +14,7 @@
 
 ## Delegation
 
-- **Zero-LLM first**: Batch parallel checks with `swarm-run cmd`, AST edits with `sg -U`, and dependent or sharded shell runs by piping JSON to `swarm-run dag -` or `swarm-run fanout -`.
+- **Zero-LLM first**: Run auto-detected repo checks with `swarm-run verify`, multi-span/outline reads with `swarm-run spans`, ad-hoc parallel checks with `swarm-run cmd`, AST edits with `sg -U`, and dependent or sharded shell runs by piping JSON to `swarm-run dag -` or `swarm-run fanout -`.
 - **Parallel waves**: Partition edits into disjoint file slices and dispatch each ready wave in one turn (`run_in_background`).
 - **Scope**: Work inline unless tasks split across disjoint files, context sweeps, or fresh checks (cap concurrency at 12).
 - **Pre-packed brief**: Run `swarm-run recon DIR --files a,b` once; pass goal, constraints, exact `file:line`, shared types, owned globs, checkout path, verify command, and compact return shape.

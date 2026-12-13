@@ -2684,6 +2684,16 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
   return rc;
 }
 
+static void agy_allow_overwrite(const char *rewritten) {
+  Buf out;
+  buf_init(&out);
+  buf_put(&out, "{\"decision\":\"allow\",\"overwrite\":{\"CommandLine\":");
+  jwrite_str(&out, rewritten);
+  buf_put(&out, "}}\n");
+  fwrite(out.data, 1, out.len, stdout);
+  buf_free(&out);
+}
+
 static int agy_allow(void) {
   printf("{\"decision\":\"allow\"}\n");
   return 0;
@@ -2937,6 +2947,9 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
   buf_put(&claude_payload, "}");
   JVal *croot = jparse(claude_payload.data);
 
+  char *active_cmd = xstrdup(cmd);
+  char *rewritten_cmd = NULL;
+
   for (int i = 0; i < n_guards; i++) {
     const char *g = guards[i];
     const char *base = strrchr(g, '/');
@@ -2945,33 +2958,64 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     buf_init(&reason);
     int grc = 0;
     if (strcmp(base, "search-guard") == 0 || strcmp(base, "search-guard.sh") == 0) {
-      grc = run_search_guard_cmd(cmd, cwd[0] ? cwd : ".", &reason);
+      grc = run_search_guard_cmd(active_cmd, cwd[0] ? cwd : ".", &reason);
     } else if (strcmp(base, "shell-guard") == 0 || strcmp(base, "shell-guard.sh") == 0) {
-      char *rewritten = NULL;
-      grc = run_shell_guard_core(croot, cmd, true, false, &reason, &rewritten, NULL);
-      if (grc == 2 && reason.len > 0) {
-        char *rw2 = NULL;
-        Buf dummy;
-        buf_init(&dummy);
-        int grc2 = run_shell_guard_core(croot, cmd, false, false, &dummy, &rw2, NULL);
-        buf_free(&dummy);
-        if (grc2 == 0 && rw2 && strstr(reason.data, rw2) == NULL) {
-          buf_printf(&reason, " Rerun: %s", rw2);
-        }
-        free(rw2);
-      } else if (grc == 0 && rewritten != NULL) {
-        buf_printf(&reason, "shell-guard: Rerun: %s", rewritten);
-        grc = 2;
+      Buf p1;
+      buf_init(&p1);
+      buf_put(&p1, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":");
+      jwrite_str(&p1, active_cmd);
+      buf_put(&p1, "},\"cwd\":");
+      jwrite_str(&p1, cwd);
+      buf_put(&p1, "}");
+      JVal *r1 = jparse(p1.data);
+      char *rw = NULL;
+      Buf rw_deny;
+      buf_init(&rw_deny);
+      int rw_rc = run_shell_guard_core(r1, active_cmd, false, false, &rw_deny, &rw, NULL);
+      jval_free(r1);
+      buf_free(&p1);
+
+      const char *candidate = (rw_rc == 0 && rw) ? rw : active_cmd;
+      Buf p2;
+      buf_init(&p2);
+      buf_put(&p2, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":");
+      jwrite_str(&p2, candidate);
+      buf_put(&p2, "},\"cwd\":");
+      jwrite_str(&p2, cwd);
+      buf_put(&p2, "}");
+      JVal *r2 = jparse(p2.data);
+      grc = run_shell_guard_core(r2, candidate, true, false, &reason, NULL, NULL);
+      jval_free(r2);
+      buf_free(&p2);
+
+      if (grc == 0 && rw_rc == 0 && rw) {
+        free(active_cmd);
+        active_cmd = xstrdup(rw);
+        free(rewritten_cmd);
+        rewritten_cmd = xstrdup(rw);
+      } else if (grc == 2 && reason.len == 0 && rw_deny.len > 0) {
+        buf_put(&reason, rw_deny.data);
       }
-      free(rewritten);
+      buf_free(&rw_deny);
+      free(rw);
     } else if (strcmp(base, "pr-body-guard") == 0 || strcmp(base, "pr-body-guard.sh") == 0) {
-      grc = run_pr_body_guard_cmd(cmd, cwd[0] ? cwd : ".", &reason);
+      grc = run_pr_body_guard_cmd(active_cmd, cwd[0] ? cwd : ".", &reason);
     } else if (access(g, F_OK) == 0) {
-      grc = run_external_guard(g, claude_payload.data, &reason);
+      Buf ext_payload;
+      buf_init(&ext_payload);
+      buf_put(&ext_payload, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":");
+      jwrite_str(&ext_payload, active_cmd);
+      buf_put(&ext_payload, "},\"cwd\":");
+      jwrite_str(&ext_payload, cwd);
+      buf_put(&ext_payload, "}");
+      grc = run_external_guard(g, ext_payload.data, &reason);
+      buf_free(&ext_payload);
     }
     if (grc == 2 && reason.len > 0) {
       agy_deny(reason.data);
       buf_free(&reason);
+      free(active_cmd);
+      free(rewritten_cmd);
       jval_free(croot);
       buf_free(&claude_payload);
       return 0;
@@ -2981,6 +3025,12 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
 
   jval_free(croot);
   buf_free(&claude_payload);
+  free(active_cmd);
+  if (rewritten_cmd) {
+    agy_allow_overwrite(rewritten_cmd);
+    free(rewritten_cmd);
+    return 0;
+  }
   return agy_allow();
 }
 
