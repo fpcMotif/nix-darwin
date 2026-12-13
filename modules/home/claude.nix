@@ -21,35 +21,36 @@ let
     (builtins.readDir ./skills));
 
   mkSkillTargetRm = ids: ''
+    presentSkillPaths=()
     for dir in ${skillTargetDirsSh}; do
       for skill in ${lib.escapeShellArgs ids}; do
-        rm -rf -- "$dir/$skill"
+        if [ -e "$dir/$skill" ] || [ -L "$dir/$skill" ]; then presentSkillPaths+=("$dir/$skill"); fi
       done
     done
+    if [ "''${#presentSkillPaths[@]}" -gt 0 ]; then rm -rf -- "''${presentSkillPaths[@]}"; fi
   '';
 
   # grep -lZ first: running jq+mv on every session file spawned O(sessions)
   # processes per switch. `cacheAction` sees `$skill` and `$dir`.
   mkSessionSweep = { ids, cacheAction }: lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
     sessions="${homeDir}/Library/Application Support/Claude/local-agent-mode-sessions"
-    if [ -d "$sessions" ]; then
-      for skill in ${lib.escapeShellArgs ids}; do
-        while IFS= read -r -d "" file; do
-          tmp=$(mktemp)
-          ${pkgs.jq}/bin/jq --arg command "anthropic-skills:$skill" '
-            if (.slashCommands? | type) == "array" then
-              .slashCommands = (.slashCommands - [$command])
-            else
-              .
-            end
-          ' "$file" > "$tmp" && mv "$tmp" "$file"
-        done < <(${pkgs.findutils}/bin/find "$sessions" -type f -name "local_*.json" \
-                   -exec ${pkgs.gnugrep}/bin/grep -lZ "anthropic-skills:$skill" {} +)
+    if [ -d "$sessions" ]${lib.optionalString (ids == [ ]) " && false"}; then
+      while IFS= read -r -d "" file; do
+        tmp=$(mktemp)
+        ${pkgs.jq}/bin/jq --argjson commands ${lib.escapeShellArg (builtins.toJSON (map (id: "anthropic-skills:${id}") ids))} '
+          if (.slashCommands? | type) == "array" then
+            .slashCommands = (.slashCommands - $commands)
+          else
+            .
+          end
+        ' "$file" > "$tmp" && mv "$tmp" "$file"
+      done < <(${pkgs.findutils}/bin/find "$sessions" -type f -name "local_*.json" \
+                 -exec ${pkgs.gnugrep}/bin/grep -lZ -F ${lib.concatMapStringsSep " " (id: "-e ${lib.escapeShellArg "anthropic-skills:${id}"}") ids} {} +)
 
-        while IFS= read -r -d "" dir; do
-          ${cacheAction}
-        done < <(${pkgs.findutils}/bin/find "$sessions/skills-plugin" -type d -path "*/skills/$skill" -print0 2>/dev/null || true)
-      done
+      while IFS= read -r -d "" dir; do
+        skill="''${dir##*/}"
+        ${cacheAction}
+      done < <(${pkgs.findutils}/bin/find "$sessions/skills-plugin" -type d \( ${lib.concatMapStringsSep " -o " (id: "-path ${lib.escapeShellArg "*/skills/${id}"}") ids} \) -print0 2>/dev/null || true)
     fi
   '';
 

@@ -84,13 +84,19 @@ in
       echo "antigravity-workflows: would mirror skills from $skillDir to $wfDir" >&2
     elif [ -d "$skillDir" ]; then
       mkdir -p "$wfDir"
-      ${pkgs.findutils}/bin/find "$wfDir" -type l ! -exec test -e {} \; -delete 2>/dev/null || true
+      ${pkgs.findutils}/bin/find "$wfDir" -xtype l -delete 2>/dev/null || true
+      staleWorkflowLinks=()
       for s in "$skillDir"/*; do
         if [ -f "$s/SKILL.md" ]; then
-          name=$(basename "$s")
-          ln -sf "$s/SKILL.md" "$wfDir/$name.md"
+          name="''${s##*/}"
+          if [ ! "$wfDir/$name.md" -ef "$s/SKILL.md" ] || [ ! -L "$wfDir/$name.md" ]; then
+            staleWorkflowLinks+=("$s/SKILL.md" "$wfDir/$name.md")
+          fi
         fi
       done
+      if [ "''${#staleWorkflowLinks[@]}" -gt 0 ]; then
+        printf '%s\0' "''${staleWorkflowLinks[@]}" | ${pkgs.findutils}/bin/xargs -0 -n 2 ln -sf
+      fi
     fi
   '';
 }

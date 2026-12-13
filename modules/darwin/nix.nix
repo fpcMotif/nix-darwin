@@ -1,6 +1,8 @@
 { currentSystemUser, ... }:
 
 {
+  system.systemBuilderArgs.allowSubstitutes = false;
+
   nix.settings = {
     experimental-features = [ "nix-command" "flakes" ];
 

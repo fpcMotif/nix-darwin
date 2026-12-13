@@ -122,7 +122,7 @@ in
         local entry name live
         for entry in "$src"/*; do
           [ -e "$entry" ] || continue
-          name="$(basename -- "$entry")"
+          name="''${entry##*/}"
           live="$dst/$name"
           if [ -e "$live" ] && [ ! -L "$live" ]; then
             rm -rf -- "$live"
