@@ -47,6 +47,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-shell-routing`                | The shell-routing hook adds the shell routes as session-start context, and CLAUDE.md does not repeat them. |
 | `unit-recall`                       | `recall` reads earlier agent sessions for the current folder. |
 | `unit-agent-checkout`               | `agent-checkout` makes a fresh JJ workspace or Git worktree for a host agent, lands its commits under `@`, and removes it. |
+| `unit-fast-home-files`              | The C `home-files-builder` produces the same `home-manager-files` tree as Home Manager's own bash builder: same paths, types, modes, link targets, and file contents. |
 | `unit-doc-lock`                     | `doc-lock` blocks an agent's new comments at commit for Claude Code, Codex, pi, and omp, and passes a human commit or a granted session. |
 | `unit-doc-lock-extension`           | The pi doc-lock extension blocks a comment edit, a hashline comment, and a Markdown write, names the comment in its reason, and blocks when the checker cannot start. |
 | `unit-signpost`                     | The C `signpost` binary, run against a local mock of the Gemini endpoint, keeps at most three skills over the threshold, adds a search hint only when code is needed, names Vesalius in TS/Swift repos and CodeDB elsewhere, sorts skills as `localeCompare` does, rounds as `toFixed` does, and stays silent for slash commands, short prompts, a missing key, or an API error. |
