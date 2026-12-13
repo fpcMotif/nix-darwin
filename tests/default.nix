@@ -264,6 +264,21 @@ lib.fix (checks: {
         "${pkgs.coreutils}/bin/true"
       ];
     });
+  unit-fast-home-files = onlyOn "darwin" "unit-fast-home-files" (
+    let
+      homeFiles = self.darwinConfigurations."f".config.home-manager.users.martinfan.home-files;
+    in
+    pkgs.runCommand "unit-fast-home-files" { nativeBuildInputs = [ pkgs.findutils pkgs.diffutils ]; } ''
+      listing() { (cd "$1" && find . -printf '%P\t%y\t%m\t%l\n' | LC_ALL=C sort); }
+      listing ${homeFiles} > fast.lst
+      listing ${homeFiles.upstream} > upstream.lst
+      sed -i 's|${homeFiles.upstream}|${homeFiles}|g' upstream.lst
+      [ "$(wc -l < fast.lst)" -gt 1 ]
+      diff -u upstream.lst fast.lst
+      diff -r --no-dereference ${homeFiles.upstream} ${homeFiles}
+      touch $out
+    ''
+  );
 
   # Drives wt and djo through create, switch, list, remove, hooks, and a
   # backend switch in disposable repositories. It uses the config files and Zsh
