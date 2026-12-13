@@ -185,6 +185,22 @@ assert lib.all
   (name: hosts.${name}.startup.content
     == unlockedHosts.${name}.startup.content + "\n" + builtins.readFile docLockGuide)
   (builtins.attrNames hosts);
+assert lib.all
+  (host: lib.any
+    (line: lib.hasInfix "~/${host.tooling.target}" line && lib.hasInfix "subagent waves" line)
+    (lib.splitString "\n" host.startup.content))
+  (lib.attrValues hosts);
+assert lib.all
+  (host:
+  let content = contentForHost host; in
+  lib.all (cmd: lib.hasInfix cmd content) [
+    "swarm-run cmd"
+    "swarm-run recon"
+    "swarm-run gate"
+    "agent-checkout land"
+  ])
+  (lib.attrValues hosts);
+assert count "swarm-run recon" hosts.antigravity.startup.content == 1;
 pkgs.runCommand "unit-agent-guides" { } ''
   touch $out
 ''

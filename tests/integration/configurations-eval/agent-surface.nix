@@ -209,4 +209,12 @@ in
       && darwinHome.home.file.".gemini/config/skills/clean".source.name == "agent-skill-clean-standard"
     )
     "slash-only skills must keep their Claude copies and strip disable-model-invocation: true for non-Claude hosts")
+
+  (helpers.assertTest "darwin-fast-orchestration-model-invoked"
+    (
+      (darwinHome.martin.agentSurface.skillPlacement.visibility.claude.fast-orchestration or null) == "on"
+      && !(lib.hasInfix "disable-model-invocation"
+        (builtins.readFile "${darwinHome.home.file.".claude/skills/fast-orchestration".source}/SKILL.md"))
+    )
+    "fast-orchestration must stay model-invoked in Claude Code so agents discover it without slash invocation")
 ]

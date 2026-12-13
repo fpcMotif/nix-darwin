@@ -13,6 +13,7 @@ Use purpose-built tools when exposed, else fallback.
 | Disk/procs/sys | `dust`, `procs`, `btm` |
 | HTTP/diff/bench | `ax URL`, `delta`, `hyperfine` |
 | AST search | `sg -p 'PAT' --lang LANG` |
+| Parallel checks | `swarm-run cmd --named a="CMD1" b="CMD2"` |
 
 Cap exploratory listings with `head -n 20` (never counts, absence checks, or `gh` output). Narrow lookups >10s. Read numbered spans (Read or `bat -pp -r A:B`) for `file:line`.
 Triage logs via `bgrep -n -m 30 'error|FAIL|✘|\*\*\*|exited with code' LOG` and `bgrep -o '\([a-zA-Z]+\)' LOG | sort | uniq -c`. Read passing output only for counts/timings.
@@ -53,7 +54,7 @@ macOS `nix`/`nix-build`/`nix-shell` run `iets` (`iets: falling back to nix: REAS
 
 ## Execution style & Code Mode
 
-Batch bulk work in `eval` (Bun/JS or Python) or compound scripts (`set -euo pipefail`). Gather status/diffs/logs in one pass, chain VCS (`jj pr ... --land`).
+Batch independent checks via `swarm-run cmd`, dependent or sharded pipelines by piping JSON to `swarm-run dag -` or `swarm-run fanout -` (`--resume FILE` skips cached passes), and in-process data work in `eval` (Bun/JS or Python). Load the `fast-orchestration` skill for JSON schemas and subagent gates. Gather status/diffs/logs in one pass, chain VCS (`jj pr ... --land`).
 
 ## Version control
 

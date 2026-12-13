@@ -1,59 +1,74 @@
 ---
 name: fast-orchestration
-description: "Speed up sub-agent waves with parallel DAGs, pre-packed briefs, and coverage gates."
+description: "Batch checks, sharded DAGs, and subagent waves via swarm-run and agent-checkout."
 ---
 
 # Fast orchestration
 
-Choose the lowest-overhead execution tier that solves the task. Keep coordination deterministic and bounded with zero temp files.
+Route each multi-step job to the lowest-overhead parallel runner that matches it. Pipe JSON on stdin (`-`) or pass `--spec '<json>'`.
 
-## Tier 0. Deterministic execution (`swarm-run cmd` and `swarm-run dag -`)
+| Branch | Command | Completion criterion |
+| --- | --- | --- |
+| 2-10 independent checks | `swarm-run cmd --named` | `completeness_ok && failed == 0` |
+| Dependent build or transform graph | `swarm-run dag -` | `completeness_ok && required_artifacts` |
+| Same command across N shards | `swarm-run fanout -` | `completeness_ok && required_fields` |
+| Parallel subagent edits | `recon`, `create-many`, wave, `gate`, `land` | `completeness_ok && disjoint_ok` |
 
-1. Run bulk checks, builds, and transforms without LLM turns via `swarm-run cmd` or `swarm-run dag -`.
-2. Use `swarm-run cmd --named` for parallel ad-hoc commands without writing JSON.
-3. Pipe DAG or fanout JSON on stdin (`-`) or pass `--spec '<json>'` instead of creating scratch files.
-4. Enforce `required_artifacts` and `verify_cmd` on every task so empty outputs fail fast; pass `--resume <state.json>` to skip cached passing shards.
+## Parallel checks (`swarm-run cmd`)
+
+Run independent shell checks, builds, and queries in one call.
 
 ```bash
-swarm-run cmd --named check="hk check --all" build="nix flake check"
-swarm-run dag - --concurrency 16 --resume state.json <<'JSON'
-{"tasks":[{"id":"a","cmd":"echo ok","verify_cmd":"true"}]}
+swarm-run cmd --named check="hk check --all" test="bun test"
+```
+
+## Dependent graphs (`swarm-run dag`)
+
+Run ordered steps with `deps`, `verify_cmd`, and `required_artifacts`. Pass `--resume <state.json>` to skip cached passes on retry.
+
+```bash
+swarm-run dag - --concurrency 16 --resume /tmp/dag-state.json <<'JSON'
+{"tasks":[
+  {"id":"gen","cmd":"bun run codegen","required_artifacts":["dist/schema.json"],"verify_cmd":"test -s dist/schema.json"},
+  {"id":"check","deps":["gen"],"cmd":"bun test"}
+]}
 JSON
 ```
 
-## Tier 1. Recon, workspace batching, and wave-parallel subagents
+## Sharded transforms (`swarm-run fanout`)
 
-1. Run `swarm-run recon DIR --files ...` once to map symbols, exports, line counts, and exact `file:line` spans before writing briefs.
-2. Partition work into a DAG of disjoint file sets and create parallel JJ workspaces in one call with `agent-checkout create-many`.
-3. Dispatch every ready wave in one turn with async background subagents. Never serialize independent workers.
-4. Pre-pack each worker brief with exact fields:
-   - Goal and constraints
-   - Exact `file:line` spans and shared types
-   - Owned paths and checkout path
-   - Verify command and compact return shape
-5. Instruct workers to batch independent tool calls per turn and write large details to disk.
-6. Land finished JJ workspaces in one call with `agent-checkout land`.
+Run one `cmd_template` across N shards, check `required_fields` in each JSON `output_file`, and retry failed shards with `--resume`.
 
 ```bash
-swarm-run recon . --files src/a.ts src/b.ts
-agent-checkout create-many w1 w2 w3
-agent-checkout land w1 w2 w3
+swarm-run fanout - --concurrency 16 --max-retries 1 --resume /tmp/fanout-state.json <<'JSON'
+{
+  "cmd_template":"./process.sh {shard_id} {input_file} {output_file}",
+  "required_fields":["shard_id","ok"],
+  "shards":[{"shard_id":"s1","input_file":"in/s1.json","output_file":"out/s1.json"}]
+}
+JSON
 ```
 
-## Tier 2. Completeness and disjointness gate (`swarm-run gate -`)
+## Subagent waves (`recon` -> `gate` -> `land`)
 
-1. Record an explicit slice manifest before dispatch so zero subtasks drop silently.
-2. Validate structured shard outputs via `swarm-run fanout -` / `--spec` with `required_fields` and `--resume` for shard-only retries.
-3. Pipe expected slices and worker ownership/outputs to `swarm-run gate -` (stdin) to verify 100% slice coverage and disjointness before landing.
-4. Run post-land integrated verification on the combined diff before reporting.
-5. Measure orchestration health with `orchestration-census.py` (`--since YYYY-MM-DD`).
+1. Run `swarm-run recon DIR --files a,b` once to collect VCS status and `file:line` symbol outlines.
+2. Partition edits into disjoint file globs and create JJ workspaces in one call with `agent-checkout create-many`.
+3. Dispatch every ready wave in one turn with background subagents; pre-pack goal, exact `file:line` spans, shared types, owned globs, checkout path, `verify_cmd`, and compact verdict shape in each brief.
+4. Pipe slice ownership to `swarm-run gate -` until `completeness_ok` and `disjoint_ok` pass; inspect active workspaces with `agent-checkout status --json` if a slice fails.
+5. Land passing workspaces in one call with `agent-checkout land`, then verify the integrated diff.
 
 ```bash
-swarm-run fanout - --concurrency 16 --max-retries 1 --resume fanout-state.json <<'JSON'
-{"cmd_template":"...","shards":[]}
-JSON
+swarm-run recon . --files src/a.ts,src/b.ts
+agent-checkout create-many w1 w2
 swarm-run gate - <<'JSON'
-{"expected":["s1","s2"],"actual":[]}
+{
+  "repo":".",
+  "base_rev":"@-",
+  "slices":[
+    {"id":"w1","workspace":"../repo.w1","owned_globs":["src/a/**"],"required_files":["src/a/mod.ts"],"verify_cmd":"bun test src/a"}
+  ]
+}
 JSON
-uv run modules/home/claude/evals/orchestration-census.py --since 2026-12-01
+agent-checkout land w1 w2
+agent-checkout status --json
 ```
