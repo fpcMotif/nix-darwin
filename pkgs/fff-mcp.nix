@@ -4,26 +4,26 @@
 }:
 
 let
-  version = "0.11.1-nightly.0099951";
+  version = "0.12.2-nightly.31eee1e";
 
   releaseBase = "https://github.com/dmtrKovalenko/fff/releases/download/${version}";
 
   sources = {
     aarch64-darwin = {
       asset = "fff-mcp-aarch64-apple-darwin";
-      hash = "sha256-Nt6spT8ICBas7uvBUVG3r+3h88JPzs5j5Bg8z4Lc0Co=";
+      hash = "sha256-vqJFRKftlEmdl2PLU17UHP4dK4tNm9rml3Vuh+lhSxk=";
     };
     x86_64-darwin = {
       asset = "fff-mcp-x86_64-apple-darwin";
-      hash = "sha256-FeH73ps/jvt3PRyVvxDoyd9Yt6zEkDdWUX8hCaG3RiU=";
+      hash = "sha256-nH2G3Kgt+hbgmbkHuqxshyEaPIDbUkpOZF3LIO39qOI=";
     };
     aarch64-linux = {
       asset = "fff-mcp-aarch64-unknown-linux-gnu";
-      hash = "sha256-0pvp0UWUX13HRU2Mye8f1CQYcEMNKN1gsLtbnuyACQw=";
+      hash = "sha256-XPeBJ26DceV3rksvWuZG4Jf6UFWp1+6AiCCRAgKlGkA=";
     };
     x86_64-linux = {
       asset = "fff-mcp-x86_64-unknown-linux-gnu";
-      hash = "sha256-SuJ38ADPVSZh8D+TVTj/yxYo5WceP5hP+dneCg2d/oI=";
+      hash = "sha256-mGj+hpcX+rOMC3BFiNdDPfLzsaQsNDQ84jbYFJpmwDQ=";
     };
   };
 
