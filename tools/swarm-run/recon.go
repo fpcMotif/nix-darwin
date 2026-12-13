@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -346,7 +349,66 @@ func isOutlineMatch(line, trimmed, lang string) bool {
 	return nixAttrOutlineRe.MatchString(line)
 }
 
+func scanGoASTOutline(data []byte) string {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "", data, 0)
+	if err != nil || file == nil {
+		return ""
+	}
+	rawLines := strings.Split(string(data), "\n")
+	headerAt := func(lineNo int) string {
+		if lineNo >= 1 && lineNo <= len(rawLines) {
+			return strings.TrimSpace(strings.TrimRight(rawLines[lineNo-1], "\r"))
+		}
+		return ""
+	}
+	var out []string
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			start := fset.Position(d.Pos()).Line
+			end := fset.Position(d.End()).Line
+			hdr := headerAt(start)
+			if hdr == "" {
+				hdr = "func " + d.Name.Name
+			}
+			out = append(out, fmt.Sprintf("L%d: %s [L%d-%d]", start, hdr, start, end))
+		case *ast.GenDecl:
+			if d.Tok == token.IMPORT {
+				continue
+			}
+			for _, spec := range d.Specs {
+				switch s := spec.(type) {
+				case *ast.TypeSpec:
+					start := fset.Position(s.Pos()).Line
+					end := fset.Position(s.End()).Line
+					hdr := headerAt(start)
+					if hdr == "" {
+						hdr = "type " + s.Name.Name
+					}
+					out = append(out, fmt.Sprintf("L%d: %s [L%d-%d]", start, hdr, start, end))
+				case *ast.ValueSpec:
+					if len(s.Names) > 0 {
+						start := fset.Position(s.Pos()).Line
+						hdr := headerAt(start)
+						if hdr == "" {
+							hdr = strings.ToLower(d.Tok.String()) + " " + s.Names[0].Name
+						}
+						out = append(out, fmt.Sprintf("L%d: %s", start, hdr))
+					}
+				}
+			}
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 func scanOutline(data []byte, lang string) string {
+	if lang == "go" {
+		if astOut := scanGoASTOutline(data); astOut != "" {
+			return astOut
+		}
+	}
 	rawLines := strings.Split(string(data), "\n")
 	var out []string
 	for i, raw := range rawLines {

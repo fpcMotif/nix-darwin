@@ -20,6 +20,11 @@ let
       args = [ "mcp" ];
       tools = eager [ "codedb_context" "codedb_explain" "codedb_callpath" ];
     };
+    code = {
+      command = "${pkgs.martin.swarm-run}/bin/swarm-run";
+      args = [ "mcp" ];
+      tools = eager [ "code_query" "code_edit" "code_check" ];
+    };
   };
   mcpSeedJson = builtins.toJSON mcpSeed;
 in
@@ -67,7 +72,7 @@ in
             continue
           }
         fi
-        next=$("$jqBin" --argjson s "$seed" '.mcpServers = ((((.mcpServers // {}) | del(.drafts, ."plannotator-inbox")) | with_entries(select(.value.command != null))) + $s)' <<<"$current")
+        next=$("$jqBin" --argjson s "$seed" '.mcpServers = ((((.mcpServers // {}) | del(.drafts, ."plannotator-inbox", .stitch)) | with_entries(select(.value.command != null))) + $s)' <<<"$current")
         if [ "$("$jqBin" -c '.' <<<"$next")" != "$current" ]; then
           tmp=$(mktemp "$target.XXXXXX")
           printf '%s\n' "$next" > "$tmp" && mv "$tmp" "$target"
@@ -104,23 +109,13 @@ in
 
   home.activation.antigravityWorkflows = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     wfDir="${homeDir}/.gemini/config/workflows"
-    skillDir="${homeDir}/.gemini/config/skills"
-    if [ -n "''${DRY_RUN:-}" ]; then
-      echo "antigravity-workflows: would mirror skills from $skillDir to $wfDir" >&2
-    elif [ -d "$skillDir" ]; then
-      mkdir -p "$wfDir"
-      ${pkgs.findutils}/bin/find "$wfDir" -xtype l -delete 2>/dev/null || true
-      staleWorkflowLinks=()
-      for s in "$skillDir"/*; do
-        if [ -f "$s/SKILL.md" ]; then
-          name="''${s##*/}"
-          if [ ! "$wfDir/$name.md" -ef "$s/SKILL.md" ] || [ ! -L "$wfDir/$name.md" ]; then
-            staleWorkflowLinks+=("$s/SKILL.md" "$wfDir/$name.md")
-          fi
-        fi
-      done
-      if [ "''${#staleWorkflowLinks[@]}" -gt 0 ]; then
-        printf '%s\0' "''${staleWorkflowLinks[@]}" | ${pkgs.findutils}/bin/xargs -0 -n 2 ln -sf
+    if [ -d "$wfDir" ]; then
+      if [ -n "''${DRY_RUN:-}" ]; then
+        echo "antigravity-workflows: would remove legacy workflow symlinks in $wfDir" >&2
+      else
+        ${pkgs.findutils}/bin/find "$wfDir" -type l -delete 2>/dev/null || true
+        ${pkgs.findutils}/bin/find "$wfDir" -xtype l -delete 2>/dev/null || true
+        rmdir "$wfDir" 2>/dev/null || true
       fi
     fi
   '';

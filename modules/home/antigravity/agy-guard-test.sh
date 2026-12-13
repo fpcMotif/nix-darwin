@@ -133,12 +133,28 @@ check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p}')"
 check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p,StartLine:1,EndLine:80}')"
 check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p,ContentOffset:100}')"
 
+mkdir -p "$tmp/tools"
 touch "$tmp/package.json" "$tmp/flake.nix" "$tmp/private-name"
 snapshot=$(jq -cn --arg w "$tmp" '{hookEventName:"SessionStart",workspacePaths:[$w]}' | "$HOOK")
 printf '%s' "$snapshot" | jq -e '.injectSteps[0].systemMessage.systemMessage |
-  contains("package.json") and contains("flake.nix") and (contains("private-name") | not)' >/dev/null ||
-  { echo "bad workspace snapshot"; fail=$((fail + 1)); }
+  contains("package.json") and contains("flake.nix") and contains("tools/") and (contains("private-name") | not)' >/dev/null ||
+  { echo "bad workspace snapshot: $snapshot"; fail=$((fail + 1)); }
 n=$((n + 1))
+
+AGENT_GUARD="$(dirname "$HOOK")/agent-guard"
+if [ -x "$AGENT_GUARD" ]; then
+  n=$((n + 1))
+  ag_def=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"subagent_type":"Explore","prompt":"find x"}}' | "$AGENT_GUARD")
+  if [ "$(printf '%s' "$ag_def" | jq -r '.hookSpecificOutput.updatedInput.model')" != "sonnet" ] ||
+     [ "$(printf '%s' "$ag_def" | jq -r '.hookSpecificOutput.updatedInput.prompt')" != "find x" ]; then
+    fail=$((fail + 1)); printf 'FAIL agent-guard default sonnet: %s\n' "$ag_def"
+  fi
+  n=$((n + 1))
+  ag_exp=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"opus","prompt":"hard"}}' | "$AGENT_GUARD")
+  if [ -n "$ag_exp" ]; then
+    fail=$((fail + 1)); printf 'FAIL agent-guard overwrote explicit opus: %s\n' "$ag_exp"
+  fi
+fi
 
 mkdir -p "$tmp/jjws/.jj" "$tmp/bin"
 printf '#!/usr/bin/env bash\nprintf '\''%%s\\n'\'' "$2" >> "%s/codedb.calls"\nif [ "$2" = "status" ]; then echo "not indexed"; fi\nif [ "$2" = "reindex" ]; then touch "%s/codedb.reindexed"; fi\n' "$tmp" "$tmp" >"$tmp/bin/codedb"

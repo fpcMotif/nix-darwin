@@ -7,11 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 )
+
+var ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
 
 type CmdItem struct {
 	ID      string
@@ -46,11 +49,13 @@ type cmdParallelOptions struct {
 	MaxOutputBytes int
 	OutDir         string
 	Named          bool
+	Compact        bool
+	Cwd            string
 }
 
 func cmdParallel(args []string) (bool, error) {
-	var concStr, timeoutStr, maxOutStr, outDir string
-	var named bool
+	var concStr, timeoutStr, maxOutStr, outDir, cwd string
+	var named, compact bool
 	pos, seen, err := parseArgsWithBools(
 		args,
 		map[string]*string{
@@ -58,9 +63,11 @@ func cmdParallel(args []string) (bool, error) {
 			"--timeout-ms":       &timeoutStr,
 			"--max-output-bytes": &maxOutStr,
 			"--out-dir":          &outDir,
+			"--cwd":              &cwd,
 		},
 		map[string]*bool{
-			"--named": &named,
+			"--named":   &named,
+			"--compact": &compact,
 		},
 	)
 	if err != nil {
@@ -75,6 +82,8 @@ func cmdParallel(args []string) (bool, error) {
 		MaxOutputBytes: 2048,
 		OutDir:         outDir,
 		Named:          named,
+		Compact:        compact,
+		Cwd:            cwd,
 	}
 	if seen["--concurrency"] {
 		opts.Concurrency, err = parsePositiveInt(concStr, "--concurrency")
@@ -199,15 +208,27 @@ func RunCmdParallel(ctx context.Context, items []CmdItem, opts cmdParallelOption
 			for idx := range jobs {
 				item := items[idx]
 				logPath := filepath.Join(outDir, safeFilename(item.ID)+".log")
+				var env map[string]string
+				if opts.Compact && os.Getenv("CI") == "" {
+					env = map[string]string{"CI": "1"}
+				}
 				start := time.Now()
-				runErr := runShellCmd(ctx, item.Command, "", nil, opts.TimeoutMS, logPath, false)
+				runErr := runShellCmd(ctx, item.Command, opts.Cwd, env, opts.TimeoutMS, logPath, false)
 				elapsed := time.Since(start)
 				durNS[idx] = elapsed.Nanoseconds()
 
 				preview := ""
 				truncated := false
 				if raw, readErr := os.ReadFile(logPath); readErr == nil {
-					preview, truncated = buildOutputPreview(raw, maxOutputBytes)
+					cleaned := raw
+					if opts.Compact {
+						cleaned = ansiEscapeRe.ReplaceAll(raw, nil)
+					}
+					if opts.Compact && runErr == nil {
+						preview, truncated = compactPassPreview(cleaned)
+					} else {
+						preview, truncated = buildOutputPreview(cleaned, maxOutputBytes)
+					}
 				}
 
 				res := CmdResult{
@@ -249,7 +270,7 @@ func RunCmdParallel(ctx context.Context, items []CmdItem, opts cmdParallelOption
 		}
 	}
 
-	return CmdSummary{
+	summary := CmdSummary{
 		Total:          len(items),
 		Passed:         passedCount,
 		Failed:         failedCount,
@@ -258,5 +279,62 @@ func RunCmdParallel(ctx context.Context, items []CmdItem, opts cmdParallelOption
 		SumTaskMS:      sumTaskMS,
 		Speedup:        computeSpeedup(sumTaskNS, wallDur.Nanoseconds()),
 		Results:        results,
-	}, nil
+	}
+	if opts.Compact {
+		fitCmdSummaryMaxBytes(&summary, 8800)
+	}
+	return summary, nil
+}
+
+func compactPassPreview(raw []byte) (string, bool) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return "", false
+	}
+	lines := strings.Split(trimmed, "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	truncated := len(lines) > 1
+	if len(last) > 120 {
+		keep := 120
+		for keep > 0 && !utf8.RuneStart(last[keep]) {
+			keep--
+		}
+		last = last[:keep] + "..."
+		truncated = true
+	}
+	if len(lines) > 1 {
+		return fmt.Sprintf("(%d lines) %s", len(lines), last), true
+	}
+	return last, truncated
+}
+
+func fitCmdSummaryMaxBytes(summary *CmdSummary, maxBytes int) {
+	if maxBytes <= 0 {
+		return
+	}
+	for {
+		b, err := encodeCompactJSON(summary)
+		if err != nil || len(b) <= maxBytes {
+			return
+		}
+		maxIdx := -1
+		maxLen := 0
+		for i := range summary.Results {
+			if len(summary.Results[i].Preview) > maxLen {
+				maxLen = len(summary.Results[i].Preview)
+				maxIdx = i
+			}
+		}
+		if maxIdx < 0 || maxLen == 0 {
+			return
+		}
+		if maxLen <= 64 {
+			summary.Results[maxIdx].Preview = ""
+			summary.Results[maxIdx].Truncated = true
+		} else {
+			p, _ := buildOutputPreview([]byte(summary.Results[maxIdx].Preview), maxLen/2)
+			summary.Results[maxIdx].Preview = p
+			summary.Results[maxIdx].Truncated = true
+		}
+	}
 }
