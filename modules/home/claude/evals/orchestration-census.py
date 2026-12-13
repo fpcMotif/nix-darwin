@@ -15,6 +15,11 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path.home() / ".claude" / "projects"
+AGY_ROOTS = [
+    Path.home() / ".gemini" / "antigravity" / "brain",
+    Path.home() / ".gemini" / "antigravity-cli" / "brain",
+    Path.home() / ".gemini" / "antigravity-acp" / "brain",
+]
 DENIAL = re.compile(
     r"^(?:PreToolUse|PostToolUse):?[\w|]* hook error: \[([^\]]+)\]: ?(.*)", re.DOTALL
 )
@@ -426,7 +431,146 @@ def summarize_model_tiers(counts: Counter) -> dict[str, Any]:
     return {"total": total, "tiers": tiers}
 
 
-def summarize(since: str, until: str, data: dict[str, Any]) -> dict[str, Any]:
+def decode_agy_arg(val: Any) -> Any:
+    if isinstance(val, str):
+        try:
+            return json.loads(val)
+        except json.JSONDecodeError:
+            return val
+    return val
+
+
+def agy_spawn_count(tc: dict[str, Any]) -> int:
+    name = tc.get("name") or tc.get("tool_name")
+    if name == "invoke_subagent":
+        return 1
+    if name == "swarm":
+        args = tc.get("args") or {}
+        if not isinstance(args, dict):
+            return 0
+        if decode_agy_arg(args.get("action")) != "add":
+            return 0
+        tasks = decode_agy_arg(args.get("tasks"))
+        if isinstance(tasks, list) and tasks:
+            return len(tasks)
+        n = decode_agy_arg(args.get("n"))
+        if isinstance(n, int) and n > 1:
+            return n
+        return 1
+    return 0
+
+
+def agy_in_window(row: dict[str, Any], since: str, until: str) -> bool:
+    stamp = (row.get("created_at") or row.get("timestamp") or "")[:10]
+    return bool(stamp) and since <= stamp <= until
+
+
+def scan_agy(roots: list[Path], since: str, until: str) -> dict[str, Any]:
+    cutoff = datetime.fromisoformat(since).timestamp()
+    files: list[Path] = []
+    seen: set[Path] = set()
+    for root in roots:
+        if not root.exists():
+            continue
+        try:
+            candidates = list(root.glob("*/.system_generated/logs/transcript.jsonl"))
+        except OSError:
+            continue
+        for p in candidates:
+            try:
+                resolved = p.resolve()
+                if resolved in seen:
+                    continue
+                if p.stat().st_mtime >= cutoff:
+                    seen.add(resolved)
+                    files.append(p)
+            except OSError:
+                continue
+
+    sessions = 0
+    parent_sessions = 0
+    subagent_sessions = 0
+    subagent_spawns = 0
+    spawn_messages = 0
+    parallel_spawn_messages = 0
+    parallel_spawns = 0
+    assistant_turns = 0
+    tool_turns = 0
+    single_tool_turns = 0
+    multi_tool_turns = 0
+    tool_calls = 0
+    models: Counter = Counter()
+
+    for f in files:
+        active = False
+        has_user_input = False
+        try:
+            fh = f.open(errors="replace")
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                rtype = row.get("type")
+                if rtype == "USER_INPUT":
+                    has_user_input = True
+                if rtype != "PLANNER_RESPONSE" or not agy_in_window(row, since, until):
+                    continue
+                active = True
+                assistant_turns += 1
+                model = row.get("model")
+                if isinstance(model, str) and model:
+                    models[model] += 1
+                raw_tcs = row.get("tool_calls")
+                tcs = [tc for tc in raw_tcs if isinstance(tc, dict)] if isinstance(raw_tcs, list) else []
+                n_tools = len(tcs)
+                if n_tools > 0:
+                    tool_turns += 1
+                    tool_calls += n_tools
+                    if n_tools == 1:
+                        single_tool_turns += 1
+                    else:
+                        multi_tool_turns += 1
+                spawns_in_msg = sum(agy_spawn_count(tc) for tc in tcs)
+                if spawns_in_msg > 0:
+                    spawn_messages += 1
+                    subagent_spawns += spawns_in_msg
+                    if spawns_in_msg > 1 or sum(1 for tc in tcs if agy_spawn_count(tc) > 0) > 1:
+                        parallel_spawn_messages += 1
+                        parallel_spawns += spawns_in_msg
+        if active:
+            sessions += 1
+            if has_user_input:
+                parent_sessions += 1
+            else:
+                subagent_sessions += 1
+
+    return {
+        "sessions": sessions,
+        "parent_sessions": parent_sessions,
+        "subagent_sessions": subagent_sessions,
+        "subagent_spawns": subagent_spawns,
+        "spawn_messages": spawn_messages,
+        "parallel_spawn_messages": parallel_spawn_messages,
+        "parallel_spawn_share": round(parallel_spawn_messages / spawn_messages, 3) if spawn_messages else None,
+        "parallel_spawns": parallel_spawns,
+        "assistant_turns": assistant_turns,
+        "tool_turns": tool_turns,
+        "single_tool_turns": single_tool_turns,
+        "multi_tool_turns": multi_tool_turns,
+        "tool_calls": tool_calls,
+        "tools_per_turn_mean": round(tool_calls / tool_turns, 3) if tool_turns else None,
+        "single_tool_turn_share": round(single_tool_turns / tool_turns, 3) if tool_turns else None,
+        "models": dict(models.most_common()),
+    }
+
+
+def summarize(since: str, until: str, data: dict[str, Any], agy_summary: dict[str, Any] | None = None) -> dict[str, Any]:
     main_tasks = data["tasks_main"]
     sub_tasks = data["tasks_subagent"]
 
@@ -471,8 +615,12 @@ def summarize(since: str, until: str, data: dict[str, Any]) -> dict[str, Any]:
     all_tools = data["turns"]["all"]["tool_calls"]
     total_denials = sum(denials_scope.values())
 
-    return {
+    out: dict[str, Any] = {
         "window": {"since": since, "until": until, "files": data["files"]},
+    }
+    if agy_summary is not None:
+        out["antigravity"] = agy_summary
+    out.update({
         "spawns": {
             "parent": summarize_spawns(data["spawns"]["parent"]),
             "all": summarize_spawns(data["spawns"]["all"]),
@@ -499,7 +647,8 @@ def summarize(since: str, until: str, data: dict[str, Any]) -> dict[str, Any]:
             "main": main_summary,
             "subagent": sub_summary,
         },
-    }
+    })
+    return out
 
 
 def dig(obj: Any, path: tuple[str, ...]) -> Any:
@@ -515,10 +664,21 @@ def main() -> None:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--compare", type=Path)
     ap.add_argument("--root", type=Path, default=ROOT)
+    ap.add_argument("--agy-root", type=Path, action="append")
+    ap.add_argument("--agy", action="store_true")
     args = ap.parse_args()
 
-    data = scan(args.root, args.since, args.until)
-    summary = summarize(args.since, args.until, data)
+    agy_roots = args.agy_root if args.agy_root else AGY_ROOTS
+    agy_summary = scan_agy(agy_roots, args.since, args.until)
+
+    if args.agy and not args.compare:
+        summary: dict[str, Any] = {
+            "window": {"since": args.since, "until": args.until},
+            "antigravity": agy_summary,
+        }
+    else:
+        data = scan(args.root, args.since, args.until)
+        summary = summarize(args.since, args.until, data, agy_summary)
 
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)

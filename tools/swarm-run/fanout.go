@@ -67,18 +67,20 @@ type fanoutOptions struct {
 }
 
 func cmdFanout(args []string) (bool, error) {
-	var concStr, retriesStr, resumePath, outDir string
+	var concStr, retriesStr, resumePath, outDir, specJSON string
 	pos, seen, err := parseArgs(args, map[string]*string{
 		"--concurrency": &concStr,
 		"--max-retries": &retriesStr,
 		"--resume":      &resumePath,
 		"--out-dir":     &outDir,
+		"--spec":        &specJSON,
 	})
 	if err != nil {
 		return false, err
 	}
-	if len(pos) != 1 {
-		return false, fmt.Errorf("fanout requires <manifest.json>")
+	raw, source, err := readSpecBytes(pos, specJSON, seen["--spec"], "fanout", "manifest.json")
+	if err != nil {
+		return false, err
 	}
 	opts := fanoutOptions{
 		ResumePath: resumePath,
@@ -99,7 +101,7 @@ func cmdFanout(args []string) (bool, error) {
 		opts.MaxRetriesSet = true
 	}
 
-	manifest, err := LoadFanoutManifest(pos[0])
+	manifest, err := parseFanoutManifestBytes(raw, source)
 	if err != nil {
 		return false, err
 	}
@@ -113,16 +115,20 @@ func cmdFanout(args []string) (bool, error) {
 	return !summary.CompletenessOK || summary.Failed != 0, nil
 }
 
+func parseFanoutManifestBytes(data []byte, source string) (FanoutManifest, error) {
+	var m FanoutManifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return FanoutManifest{}, fmt.Errorf("parse %s: %w", source, err)
+	}
+	return m, nil
+}
+
 func LoadFanoutManifest(path string) (FanoutManifest, error) {
-	data, err := os.ReadFile(path)
+	data, source, err := readPathOrStdin(path)
 	if err != nil {
 		return FanoutManifest{}, err
 	}
-	var m FanoutManifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return FanoutManifest{}, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return m, nil
+	return parseFanoutManifestBytes(data, source)
 }
 
 func deduplicateShardVerdicts(records []ShardResult) map[string]ShardResult {

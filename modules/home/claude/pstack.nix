@@ -462,6 +462,27 @@ let
     assert lib.assertMsg (rewritten != raw) "pstack worker.md PR body line drifted upstream";
     rewritten;
 
+  pstackAgyToolsText =
+    let
+      raw = builtins.readFile (pstackSkillsRoot + "/poteto-mode/references/agy-tools.md");
+      from = [
+        "Run `rg` to search file contents and `rg --files` or `fd` to find files via `run_command`"
+        "`search_web` or `curl` via `run_command`"
+        "or a manual `git worktree add` path named in `Prompt`"
+        "use `Workspace: \"share\"` or `git worktree add` for writing workers"
+      ];
+      to = [
+        "Run `bgrep -n PAT DIR` (or `mcp_fff_grep`) to search file contents and `fd` (or `mcp_fff_find_files`) to find files via `run_command`"
+        "`search_web` or `ax URL` via `run_command`"
+        "or `agent-checkout create-many` paths named in `Prompt` (JJ workspaces in `.jj` repos)"
+        "use `Workspace: \"share\"` or `agent-checkout create-many` for writing workers"
+      ];
+      rewritten = lib.replaceStrings from to raw;
+    in
+    assert lib.assertMsg (lib.all (s: lib.hasInfix s raw) from) "pstack agy-tools.md drifted upstream";
+    assert lib.assertMsg (rewritten != raw) "pstack agy-tools.md rewrite had no effect";
+    rewritten;
+
   pstackSkillDrv = id: pkgs.runCommand "pstack-skill-${id}"
     {
       preferLocalBuild = true;
@@ -476,6 +497,17 @@ let
       elif [ "${id}/$fname" = "poteto-mode/worker.md" ]; then
         cp ${pkgs.writeText "worker.md" pstackWorkerText} "$out/worker.md"
         chmod 0444 "$out/worker.md"
+      elif [ "${id}/$fname" = "poteto-mode/references" ]; then
+        mkdir -p "$out/references"
+        for rf in "$f"/*; do
+          rname="$(basename "$rf")"
+          if [ "$rname" = "agy-tools.md" ]; then
+            cp ${pkgs.writeText "agy-tools.md" pstackAgyToolsText} "$out/references/agy-tools.md"
+            chmod 0444 "$out/references/agy-tools.md"
+          else
+            ln -s "$rf" "$out/references/$rname"
+          fi
+        done
       elif [ "$fname" != "SKILL.md" ]; then
         ln -s "$f" "$out/$fname"
       fi
@@ -544,5 +576,5 @@ in
   inherit pstackSkillsRoot pstackPrinciples pstackSkills pstackSlashOnlyIds pstackDescriptions
     pstackAliases pstackTransform pstackPrinciplesSkill pstackModelRoles pstackModelsSheetText
     pstackModelsSheet pstackModelsSheetPi pstackModelsSheetTiers
-    pstackDrvs pstackCheckPlaybooks pstackAgentText pstackPotetoAppendix pstackPotetoScripts;
+    pstackDrvs pstackCheckPlaybooks pstackAgentText pstackPotetoAppendix pstackPotetoScripts pstackAgyToolsText;
 }

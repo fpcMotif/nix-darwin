@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -40,6 +41,12 @@ func run(args []string) int {
 		exitNonZero, err = cmdFanout(rest)
 	case "bench":
 		exitNonZero, err = cmdBench(rest)
+	case "cmd":
+		exitNonZero, err = cmdParallel(rest)
+	case "recon":
+		exitNonZero, err = cmdRecon(rest)
+	case "gate":
+		exitNonZero, err = cmdGate(rest)
 	default:
 		err = fmt.Errorf("unknown subcommand %q", sub)
 	}
@@ -55,9 +62,12 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "usage: swarm-run <dag|fanout|bench> [flags]")
-	fmt.Fprintln(os.Stderr, "  dag <spec.json> [--concurrency N] [--resume <state.json>] [--out-dir DIR]")
-	fmt.Fprintln(os.Stderr, "  fanout <manifest.json> [--concurrency N] [--max-retries K] [--resume <state.json>] [--out-dir DIR]")
+	fmt.Fprintln(os.Stderr, "usage: swarm-run <dag|fanout|cmd|recon|gate|bench> [flags]")
+	fmt.Fprintln(os.Stderr, "  dag (<spec.json> | - | --spec '<json>') [--concurrency N] [--resume <state.json>] [--out-dir DIR]")
+	fmt.Fprintln(os.Stderr, "  fanout (<manifest.json> | - | --spec '<json>') [--concurrency N] [--max-retries K] [--resume <state.json>] [--out-dir DIR]")
+	fmt.Fprintln(os.Stderr, "  cmd [--concurrency N] [--timeout-ms T] [--max-output-bytes B] [--out-dir DIR] [--named] <cmd1> [<cmd2> ...]")
+	fmt.Fprintln(os.Stderr, "  recon [DIR] [--files f1,f2,...] [--max-bytes B]")
+	fmt.Fprintln(os.Stderr, "  gate (<spec.json> | - | --spec '<json>') [--concurrency N] [--out-dir DIR]")
 	fmt.Fprintln(os.Stderr, "  bench [--tasks N] [--work-ms M] [--concurrency C]")
 }
 
@@ -69,11 +79,21 @@ func defaultConcurrency() int {
 	return n
 }
 
+var stdinOverride io.Reader
+
 func parseArgs(args []string, valueFlags map[string]*string) ([]string, map[string]bool, error) {
+	return parseArgsWithBools(args, valueFlags, nil)
+}
+
+func parseArgsWithBools(args []string, valueFlags map[string]*string, boolFlags map[string]*bool) ([]string, map[string]bool, error) {
 	positional := make([]string, 0, len(args))
-	seen := make(map[string]bool, len(valueFlags))
+	seen := make(map[string]bool, len(valueFlags)+len(boolFlags))
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		if arg == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
 		if !strings.HasPrefix(arg, "--") {
 			positional = append(positional, arg)
 			continue
@@ -85,6 +105,19 @@ func parseArgs(args []string, valueFlags map[string]*string) ([]string, map[stri
 			name = arg[:idx]
 			val = arg[idx+1:]
 			hasEq = true
+		}
+		if bptr, isBool := boolFlags[name]; isBool {
+			if hasEq {
+				b, err := strconv.ParseBool(val)
+				if err != nil {
+					return nil, nil, fmt.Errorf("invalid boolean for %s: %q", name, val)
+				}
+				*bptr = b
+			} else {
+				*bptr = true
+			}
+			seen[name] = true
+			continue
 		}
 		ptr, ok := valueFlags[name]
 		if !ok {
@@ -101,6 +134,38 @@ func parseArgs(args []string, valueFlags map[string]*string) ([]string, map[stri
 		seen[name] = true
 	}
 	return positional, seen, nil
+}
+
+func readPathOrStdin(path string) ([]byte, string, error) {
+	if path == "-" {
+		r := stdinOverride
+		if r == nil {
+			r = os.Stdin
+		}
+		data, err := io.ReadAll(r)
+		if err != nil {
+			return nil, "stdin", err
+		}
+		return data, "stdin", nil
+	}
+	data, err := os.ReadFile(path)
+	return data, path, err
+}
+
+func readSpecBytes(pos []string, specInline string, specSet bool, cmdName, argName string) ([]byte, string, error) {
+	if specSet {
+		if len(pos) > 0 {
+			return nil, "", fmt.Errorf("%s cannot combine positional %s with --spec", cmdName, argName)
+		}
+		if strings.TrimSpace(specInline) == "" {
+			return nil, "", fmt.Errorf("%s --spec is empty", cmdName)
+		}
+		return []byte(specInline), "--spec", nil
+	}
+	if len(pos) != 1 {
+		return nil, "", fmt.Errorf("%s requires <%s>, -, or --spec", cmdName, argName)
+	}
+	return readPathOrStdin(pos[0])
 }
 
 func parsePositiveInt(raw, flagName string) (int, error) {
@@ -256,6 +321,16 @@ func writeJSONAtomic(path string, v any) error {
 		return err
 	}
 	return nil
+}
+
+func encodeCompactJSON(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func emitCompactJSON(v any) error {

@@ -146,4 +146,17 @@ helpers.testSuite "pstack-drift" [
         && builtins.stringLength pstack.pstackDescriptions.${id} <= 95)
       pstack.pstackSkills)
     "every pstack skill description must stay <= 95 chars")
+
+  (helpers.assertTest "pstack-drift-agy-tools"
+    (
+      let agyTools = pstack.pstackAgyToolsText; in
+      has agyTools "bgrep -n PAT DIR"
+      && has agyTools "ax URL"
+      && has agyTools "agent-checkout create-many"
+      && !(has agyTools "`rg`")
+      && !(has agyTools "`rg --files`")
+      && !(has agyTools "`curl`")
+      && !(has agyTools "`git worktree add`")
+    )
+    "poteto-mode/references/agy-tools.md must rewrite rg, curl, and git worktree add to guard-safe equivalents")
 ]

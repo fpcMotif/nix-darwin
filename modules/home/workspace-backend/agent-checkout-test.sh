@@ -101,11 +101,46 @@ ok "refused remove-many keeps all directories" '[ -d "$TMP/cleanrepo.r1" ] && [ 
 bash "$AC" land r2 >/dev/null 2>&1
 ok "remove-many removes all clean workspaces" 'bash "$AC" remove-many "$TMP/cleanrepo.r1" "$TMP/cleanrepo.r3" && [ ! -e "$TMP/cleanrepo.r1" ] && [ ! -e "$TMP/cleanrepo.r3" ] && ! jj workspace list -T "name ++ \"\n\"" | grep -qx r1 && ! jj workspace list -T "name ++ \"\n\"" | grep -qx r3'
 
+M=$TMP/multirepo; jj git init --colocate "$M" >/dev/null 2>&1; cd "$M" || exit 1
+echo base >f; printf 'node_modules/\n.env\n' >.gitignore; mkdir node_modules; echo s >.env; printf '.env\n' >.worktreeinclude
+jj commit -m base >/dev/null 2>&1; echo wip >wip.txt; jj status >/dev/null 2>&1
+ok "status --json returns [] when no non-default workspaces exist" '[ "$(bash "$AC" status --json --cwd "$M" | jq -r "length")" -eq 0 ]'
+bash "$AC" create-many --cwd "$M" m1 m2 m3 m4 >/dev/null 2>&1
+(cd "$TMP/multirepo.m1" && echo 1a >m1a.txt && jj commit -m "m1 c1" >/dev/null 2>&1 && echo 1b >m1b.txt && jj commit -m "m1 c2" >/dev/null 2>&1 && echo d >m1_dirty.txt && jj status >/dev/null 2>&1)
+(cd "$TMP/multirepo.m2" && echo 2a >m2a.txt && jj commit -m "m2 c1" >/dev/null 2>&1 && echo 2b >m2b.txt && jj commit -m "m2 c2" >/dev/null 2>&1)
+(cd "$TMP/multirepo.m3" && echo 3a >m3a.txt && jj commit -m "m3 c1" >/dev/null 2>&1)
+STATUS_JSON=$(bash "$AC" status --json --cwd "$M")
+ok "status --json lists all 4 non-default JJ workspaces" '[ "$(printf "%s" "$STATUS_JSON" | jq -r "length")" -eq 4 ] && ! printf "%s" "$STATUS_JSON" | jq -e ".[] | select(.name == \"default\")"'
+ok "status --json reports multi-commit counts and dirty/clean state" 'printf "%s" "$STATUS_JSON" | jq -e "(.[] | select(.name == \"m1\") | (.exists == true and .commits == 3 and .changed_files == 1 and .dirty == true and .clean == false)) and (.[] | select(.name == \"m2\") | (.exists == true and .commits == 2 and .changed_files == 0 and .dirty == false and .clean == true)) and (.[] | select(.name == \"m3\") | (.exists == true and .commits == 1 and .clean == true)) and (.[] | select(.name == \"m4\") | (.exists == true and .commits == 0 and .changed_files == 0 and .dirty == false and .clean == true))"'
+STATUS_TSV=$(bash "$AC" status --cwd "$M")
+ok "status TSV lists workspace state lines" '[ "$(printf "%s\n" "$STATUS_TSV" | wc -l | tr -d " ")" -eq 4 ] && printf "%s\n" "$STATUS_TSV" | grep -q "^m1	.*	true	3	1	dirty$" && printf "%s\n" "$STATUS_TSV" | grep -q "^m4	.*	true	0	0	clean$"'
+LAND_OUT=$(bash "$AC" land m1 m2 m3 m4 2>/dev/null)
+ok "dirty @ multi-commit batch land with empty workspace preserves chains and wip" 'printf "%s\n" "$LAND_OUT" | grep -qx "agent-checkout: landed 3 commits from m1 under @" && printf "%s\n" "$LAND_OUT" | grep -qx "agent-checkout: landed 2 commits from m2 under @" && printf "%s\n" "$LAND_OUT" | grep -qx "agent-checkout: landed 1 commits from m3 under @" && printf "%s\n" "$LAND_OUT" | grep -qx "agent-checkout: landed 0 commits from m4 under @" && [ -f m1a.txt ] && [ -f m1b.txt ] && [ -f m1_dirty.txt ] && [ -f m2a.txt ] && [ -f m2b.txt ] && [ -f m3a.txt ] && [ "$(cat wip.txt)" = wip ] && [ "$(jj log --no-graph -r "@" -T "parents.len()")" -eq 1 ] && [ -n "$(jj log --no-graph -r "description(exact:\"m1 c1\\n\")::description(exact:\"m1 c2\\n\") & ::@" -T change_id)" ] && [ -n "$(jj log --no-graph -r "description(exact:\"m2 c1\\n\")::description(exact:\"m2 c2\\n\") & ::@" -T change_id)" ] && [ -z "$(jj log --no-graph -r "description(substring:\"agent-base\")" -T change_id)" ]'
+ok "multi-worker create-many and batch land leave zero jj op-store divergence" '! jj op log --no-graph -n 40 -T "description" | grep -qiE "concurrent|reconcile|divergent"'
+
+bash "$AC" create-many --cwd "$M" gone >/dev/null 2>&1
+rm -rf "$TMP/multirepo.gone"
+ok "status --json reports exists=false when workspace directory is missing" 'bash "$AC" status --json --cwd "$M" | jq -e ".[] | select(.name == \"gone\") | (.exists == false)"'
+
+K=$TMP/conflictrepo; jj git init --colocate "$K" >/dev/null 2>&1; cd "$K" || exit 1
+echo orig >shared.txt; jj commit -m init >/dev/null 2>&1
+bash "$AC" create-many --cwd "$K" c1 c2 c3 >/dev/null 2>&1
+(cd "$TMP/conflictrepo.c1" && echo "from c1" >shared.txt && jj commit -m "c1 work" >/dev/null 2>&1)
+(cd "$TMP/conflictrepo.c2" && echo "from c2" >shared.txt && jj commit -m "c2 work" >/dev/null 2>&1)
+(cd "$TMP/conflictrepo.c3" && echo "c3" >c3.txt && jj commit -m "c3 work" >/dev/null 2>&1)
+CONFLICT_OUT=$(bash "$AC" land c1 c2 c3 2>/dev/null)
+ok "batch land detects conflicts below @ while landing non-conflicting files" 'printf "%s\n" "$CONFLICT_OUT" | grep -qxF "agent-checkout: conflicts below @; inspect with: jj log -r \"conflicts() & ::@\"" && [ -n "$(jj log --no-graph -r "conflicts() & ::@" -T change_id)" ] && [ -f c3.txt ] && [ ! -e "$TMP/conflictrepo.c1" ] && [ ! -e "$TMP/conflictrepo.c2" ] && [ ! -e "$TMP/conflictrepo.c3" ]'
+
 # Git-only repository: wt when installed, plain git worktree otherwise. Both use the sibling path.
 G=$TMP/gitrepo; git init -q "$G"; git -C "$G" commit -q --allow-empty -m init
 P=$(hook '{name:$n,cwd:$d}' gsub "$G" create)
 ok "git create prints the sibling path" '[ "$P" = "$TMP/gitrepo.gsub" ] && [ -d "$P" ]'
 ok "git remove deletes the worktree and its merged branch" 'hook "{worktree_path:\$p}" "" "$P" remove && [ ! -e "$P" ] && ! git -C "$G" rev-parse -q --verify gsub'
+bash "$AC" create-many --cwd "$G" gclean gdirty >/dev/null 2>&1
+(cd "$TMP/gitrepo.gclean" && echo gc >gc.txt && git add gc.txt && git commit -qm "gclean work")
+echo gd >"$TMP/gitrepo.gdirty/gd.txt"
+GIT_STATUS=$(bash "$AC" status --json --cwd "$G")
+ok "status --json reports git worktrees with commits and dirty/clean state" 'printf "%s" "$GIT_STATUS" | jq -e "(.[] | select(.name == \"gclean\") | (.exists == true and .commits == 1 and .changed_files == 0 and .dirty == false and .clean == true)) and (.[] | select(.name == \"gdirty\") | (.exists == true and .commits == 0 and .changed_files == 1 and .dirty == true and .clean == false))"'
 ok "create rejects a name with a slash" '! hook "{name:\$n,cwd:\$d}" "../x" "$G" create'
 
 printf '%d/%d agent-checkout checks passed\n' "$((n - fail))" "$n"

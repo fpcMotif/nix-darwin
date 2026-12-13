@@ -2872,17 +2872,21 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
 
   if (strcmp(ev, "SessionStart") == 0) {
     if (cwd[0]) {
-      Buf gp, jp;
+      Buf gp, jp, sp;
       buf_init(&gp);
       buf_init(&jp);
+      buf_init(&sp);
       buf_printf(&gp, "%s/.git", cwd);
       buf_printf(&jp, "%s/.jj", cwd);
+      buf_printf(&sp, "%s/codedb.snapshot", cwd);
       struct stat st;
-      if ((lstat(gp.data, &st) == 0 || lstat(jp.data, &st) == 0) && has_codedb_status_not_indexed(cwd)) {
+      if ((lstat(gp.data, &st) == 0 || lstat(jp.data, &st) == 0) &&
+          lstat(sp.data, &st) != 0 && has_codedb_status_not_indexed(cwd)) {
         spawn_codedb_reindex(cwd);
       }
       buf_free(&gp);
       buf_free(&jp);
+      buf_free(&sp);
       agy_snapshot(cwd);
     } else {
       puts("{}");
@@ -2926,7 +2930,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
 
   Buf claude_payload;
   buf_init(&claude_payload);
-  buf_put(&claude_payload, "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":");
+  buf_put(&claude_payload, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":");
   jwrite_str(&claude_payload, cmd);
   buf_put(&claude_payload, "},\"cwd\":");
   jwrite_str(&claude_payload, cwd);
@@ -2943,7 +2947,23 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     if (strcmp(base, "search-guard") == 0 || strcmp(base, "search-guard.sh") == 0) {
       grc = run_search_guard_cmd(cmd, cwd[0] ? cwd : ".", &reason);
     } else if (strcmp(base, "shell-guard") == 0 || strcmp(base, "shell-guard.sh") == 0) {
-      grc = run_shell_guard_core(croot, cmd, true, false, &reason, NULL, NULL);
+      char *rewritten = NULL;
+      grc = run_shell_guard_core(croot, cmd, true, false, &reason, &rewritten, NULL);
+      if (grc == 2 && reason.len > 0) {
+        char *rw2 = NULL;
+        Buf dummy;
+        buf_init(&dummy);
+        int grc2 = run_shell_guard_core(croot, cmd, false, false, &dummy, &rw2, NULL);
+        buf_free(&dummy);
+        if (grc2 == 0 && rw2 && strstr(reason.data, rw2) == NULL) {
+          buf_printf(&reason, " Rerun: %s", rw2);
+        }
+        free(rw2);
+      } else if (grc == 0 && rewritten != NULL) {
+        buf_printf(&reason, "shell-guard: Rerun: %s", rewritten);
+        grc = 2;
+      }
+      free(rewritten);
     } else if (strcmp(base, "pr-body-guard") == 0 || strcmp(base, "pr-body-guard.sh") == 0) {
       grc = run_pr_body_guard_cmd(cmd, cwd[0] ? cwd : ".", &reason);
     } else if (access(g, F_OK) == 0) {

@@ -198,7 +198,7 @@ lib.fix (checks: {
     SIGNPOST_BIN=${lib.getExe pkgs.martin.signpost} bun test ./signpost.test.ts
     touch $out
   '';
-  unit-swarm-run = pkgs.runCommand "unit-swarm-run" { nativeBuildInputs = [ pkgs.martin.swarm-run pkgs.jq pkgs.coreutils pkgs.gnugrep ]; } ''
+  unit-swarm-run = pkgs.runCommand "unit-swarm-run" { nativeBuildInputs = [ pkgs.martin.swarm-run pkgs.jq pkgs.git pkgs.coreutils pkgs.gnugrep ]; } ''
     set -euo pipefail
     work="$TMPDIR/swarm-run-check"
     mkdir -p "$work/ws/out"
@@ -207,6 +207,43 @@ lib.fix (checks: {
       "$work" "$work" "$work" "$work" "$work" "$work" "$work" "$work" "$work" > "$work/dag-ok.json"
     dag_ok=$(swarm-run dag "$work/dag-ok.json" --concurrency 4 --out-dir "$work/logs-ok")
     printf '%s\n' "$dag_ok" | jq -e '.completeness_ok == true and .passed == 3 and .failed == 0' >/dev/null
+
+    dag_stdin=$(printf '{"tasks":[{"id":"st","cmd":"printf ok > %s/st.out","required_artifacts":["%s/st.out"]}]}' "$work" "$work" \
+      | swarm-run dag - --out-dir "$work/logs-stdin")
+    printf '%s\n' "$dag_stdin" | jq -e '.completeness_ok == true and .passed == 1 and .failed == 0' >/dev/null
+
+    cmd_ok=$(swarm-run cmd --named --concurrency 4 --out-dir "$work/logs-cmd" \
+      "one=printf hello-one" \
+      "two=printf hello-two")
+    printf '%s\n' "$cmd_ok" | jq -e '.completeness_ok == true and .passed == 2 and .failed == 0 and (.results | length) == 2' >/dev/null
+
+    printf 'package p\nfunc Foo() {}\n' > "$work/ws/a.go"
+    recon_ok=$(swarm-run recon "$work/ws" --files a.go)
+    printf '%s\n' "$recon_ok" | jq -e '(.files | length) == 1 and .files[0].exists == true' >/dev/null
+
+    mkdir -p "$work/slice-ok/sub" "$work/slice-overlap/sub"
+    git -C "$work/slice-ok" init -q
+    git -C "$work/slice-ok" config user.email t@t.local
+    git -C "$work/slice-ok" config user.name t
+    printf 'init\n' > "$work/slice-ok/README"
+    git -C "$work/slice-ok" add README && git -C "$work/slice-ok" commit -qm init
+    printf 'ok' > "$work/slice-ok/sub/done.txt"
+    gate_ok=$(printf '{"slices":[{"id":"s1","workspace":"%s/slice-ok","owned_globs":["sub/**"],"required_files":["sub/done.txt"],"verify_cmd":"grep -qx ok sub/done.txt"}]}' "$work" \
+      | swarm-run gate - --out-dir "$work/logs-gate")
+    printf '%s\n' "$gate_ok" | jq -e '.completeness_ok == true and .disjoint_ok == true and .passed == 1' >/dev/null
+
+    git -C "$work/slice-overlap" init -q
+    git -C "$work/slice-overlap" config user.email t@t.local
+    git -C "$work/slice-overlap" config user.name t
+    printf 'init\n' > "$work/slice-overlap/README"
+    git -C "$work/slice-overlap" add README && git -C "$work/slice-overlap" commit -qm init
+    printf 'dup' > "$work/slice-overlap/sub/done.txt"
+    if printf '{"slices":[{"id":"s1","workspace":"%s/slice-ok","owned_globs":["sub/**"]},{"id":"s2","workspace":"%s/slice-overlap","owned_globs":["sub/**"]}]}' "$work" "$work" \
+      | swarm-run gate - --out-dir "$work/logs-gate-ov" >"$work/gate-ov.json"; then
+      echo "expected overlapping gate to fail" >&2
+      exit 1
+    fi
+    jq -e '.disjoint_ok == false and (.overlaps | length) == 1' "$work/gate-ov.json" >/dev/null
 
     printf '{"tasks":[{"id":"miss","cmd":"true","required_artifacts":["%s/never.out"]}]}\n' "$work" > "$work/dag-miss.json"
     if swarm-run dag "$work/dag-miss.json" --out-dir "$work/logs-miss" >"$work/miss.json"; then
@@ -322,6 +359,7 @@ lib.fix (checks: {
       script = ./unit/pstack-commands-test.sh;
       inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.zoxide pkgs.coreutils ];
       args = [ "${pkgs.martin.claude-hooks}/bin/shell-guard" ]
+        ++ [ "${pstack.pstackDrvs.poteto-mode}/references/agy-tools.md" ]
         ++ map (drv: "${drv}/SKILL.md") (builtins.attrValues pstack.pstackDrvs);
     };
   unit-pstack-playbooks =

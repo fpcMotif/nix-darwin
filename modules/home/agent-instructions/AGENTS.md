@@ -13,4 +13,4 @@ Use FFF, CodeDB, Vesalius first. Pass `project=<workspace>` to CodeDB MCP. CLI f
 
 ## Shell
 
-- **Shell guard**: Blocks `cd`, `cp`, `sed` on files, `find`, `python`, `pip`, file redirects outside scratchpad. Use `z DIR && CMD`, `git -C DIR`, `fcp SRC DST`, `fd`, `uv run`, `CMD | sed s/A/B/`, `bat -pp --line-range A:B FILE`, edit tool.
+- **Shell guard**: Blocks `cd`, `cp`, `sed` on files, `find`, `python`, `pip`, `curl`, non-scratchpad redirects; use `z`, `fcp`, `fd`, `bgrep`, `bat`, `uv run`, `ax`, edit tool.

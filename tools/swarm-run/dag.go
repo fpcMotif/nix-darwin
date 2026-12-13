@@ -73,17 +73,19 @@ type dagOptions struct {
 }
 
 func cmdDAG(args []string) (bool, error) {
-	var concStr, resumePath, outDir string
+	var concStr, resumePath, outDir, specJSON string
 	pos, seen, err := parseArgs(args, map[string]*string{
 		"--concurrency": &concStr,
 		"--resume":      &resumePath,
 		"--out-dir":     &outDir,
+		"--spec":        &specJSON,
 	})
 	if err != nil {
 		return false, err
 	}
-	if len(pos) != 1 {
-		return false, fmt.Errorf("dag requires <spec.json>")
+	raw, source, err := readSpecBytes(pos, specJSON, seen["--spec"], "dag", "spec.json")
+	if err != nil {
+		return false, err
 	}
 	concurrency := defaultConcurrency()
 	if seen["--concurrency"] {
@@ -92,7 +94,7 @@ func cmdDAG(args []string) (bool, error) {
 			return false, err
 		}
 	}
-	spec, err := LoadDAGSpec(pos[0])
+	spec, err := parseDAGSpecBytes(raw, source)
 	if err != nil {
 		return false, err
 	}
@@ -188,16 +190,20 @@ func cmdBench(args []string) (bool, error) {
 	return !out.CompletenessOK, nil
 }
 
+func parseDAGSpecBytes(data []byte, source string) (DAGSpec, error) {
+	var spec DAGSpec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		return DAGSpec{}, fmt.Errorf("parse %s: %w", source, err)
+	}
+	return spec, nil
+}
+
 func LoadDAGSpec(path string) (DAGSpec, error) {
-	data, err := os.ReadFile(path)
+	data, source, err := readPathOrStdin(path)
 	if err != nil {
 		return DAGSpec{}, err
 	}
-	var spec DAGSpec
-	if err := json.Unmarshal(data, &spec); err != nil {
-		return DAGSpec{}, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return spec, nil
+	return parseDAGSpecBytes(data, source)
 }
 
 type validatedDAG struct {

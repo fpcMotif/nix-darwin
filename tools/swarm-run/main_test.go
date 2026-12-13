@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -475,5 +479,572 @@ func TestDAGTimeoutKillsSubprocess(t *testing.T) {
 	}
 	if summary.WallMS >= 1000 {
 		t.Fatalf("expected timeout to kill subprocess quickly, wall_ms=%d", summary.WallMS)
+	}
+}
+
+func captureStdoutRun(t *testing.T, args []string, stdinData string) (int, string) {
+	t.Helper()
+	origStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	if stdinData != "" {
+		origStdin := stdinOverride
+		stdinOverride = strings.NewReader(stdinData)
+		defer func() {
+			stdinOverride = origStdin
+		}()
+	}
+
+	var buf bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		_, copyErr := io.Copy(&buf, r)
+		done <- copyErr
+	}()
+
+	code := run(args)
+	_ = w.Close()
+	os.Stdout = origStdout
+	if copyErr := <-done; copyErr != nil {
+		t.Fatal(copyErr)
+	}
+	_ = r.Close()
+	return code, buf.String()
+}
+
+func runTestCmd(t *testing.T, dir, bin string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s %s in %s failed: %v\n%s", bin, strings.Join(args, " "), dir, err, string(out))
+	}
+	return string(out)
+}
+
+func TestDAGAndFanoutStdinAndInlineSpec(t *testing.T) {
+	dir := t.TempDir()
+
+	dagSpec1 := fmt.Sprintf(`{"tasks":[{"id":"t1","cmd":"printf spec_ok > '%s/spec.out'","output_file":"%s/spec.out"}]}`, dir, dir)
+	code, out := captureStdoutRun(t, []string{"dag", "--spec", dagSpec1, "--out-dir", filepath.Join(dir, "dag-spec-logs")}, "")
+	if code != 0 {
+		t.Fatalf("dag --spec failed code=%d out=%s", code, out)
+	}
+	var dagRes DAGSummary
+	if err := json.Unmarshal([]byte(out), &dagRes); err != nil {
+		t.Fatalf("parse dag --spec output: %v (%s)", err, out)
+	}
+	if !dagRes.CompletenessOK || dagRes.Passed != 1 {
+		t.Fatalf("unexpected dag --spec summary: %+v", dagRes)
+	}
+
+	dagSpec2 := fmt.Sprintf(`{"tasks":[{"id":"t2","cmd":"printf stdin_ok > '%s/stdin.out'","output_file":"%s/stdin.out"}]}`, dir, dir)
+	code, out = captureStdoutRun(t, []string{"dag", "-", "--out-dir", filepath.Join(dir, "dag-stdin-logs")}, dagSpec2)
+	if code != 0 {
+		t.Fatalf("dag - failed code=%d out=%s", code, out)
+	}
+	if err := json.Unmarshal([]byte(out), &dagRes); err != nil {
+		t.Fatalf("parse dag - output: %v", err)
+	}
+	if !dagRes.CompletenessOK || dagRes.Passed != 1 {
+		t.Fatalf("unexpected dag - summary: %+v", dagRes)
+	}
+
+	dummySpec := filepath.Join(dir, "dummy.json")
+	if err := os.WriteFile(dummySpec, []byte(dagSpec1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{"dag", dummySpec, "--spec", dagSpec1}); code == 0 {
+		t.Fatalf("expected error combining positional spec and --spec")
+	}
+
+	ws := filepath.Join(dir, "ws")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fanoutInline := fmt.Sprintf(`{"cmd_template":"printf '{\"id\":\"{shard_id}\"}' > {output_file}","workspace":"%s","required_fields":["id"],"shards":[{"shard_id":"s1","output_file":"out1.json"}]}`, ws)
+	code, out = captureStdoutRun(t, []string{"fanout", "--spec", fanoutInline, "--out-dir", filepath.Join(dir, "fan-spec-logs")}, "")
+	if code != 0 {
+		t.Fatalf("fanout --spec failed code=%d out=%s", code, out)
+	}
+	var fanRes FanoutSummary
+	if err := json.Unmarshal([]byte(out), &fanRes); err != nil {
+		t.Fatalf("parse fanout --spec output: %v", err)
+	}
+	if !fanRes.CompletenessOK || fanRes.Passed != 1 {
+		t.Fatalf("unexpected fanout --spec summary: %+v", fanRes)
+	}
+
+	fanoutStdin := fmt.Sprintf(`{"cmd_template":"printf '{\"id\":\"{shard_id}\"}' > {output_file}","workspace":"%s","required_fields":["id"],"shards":[{"shard_id":"s2","output_file":"out2.json"}]}`, ws)
+	code, out = captureStdoutRun(t, []string{"fanout", "-", "--out-dir", filepath.Join(dir, "fan-stdin-logs")}, fanoutStdin)
+	if code != 0 {
+		t.Fatalf("fanout - failed code=%d out=%s", code, out)
+	}
+	if err := json.Unmarshal([]byte(out), &fanRes); err != nil {
+		t.Fatalf("parse fanout - output: %v", err)
+	}
+	if !fanRes.CompletenessOK || fanRes.Passed != 1 {
+		t.Fatalf("unexpected fanout - summary: %+v", fanRes)
+	}
+}
+
+func TestCmdParallelNamedTruncationTimeoutAndExit(t *testing.T) {
+	dir := t.TempDir()
+
+	parallelItems := make([]CmdItem, 20)
+	for i := range parallelItems {
+		parallelItems[i] = CmdItem{
+			ID:      fmt.Sprintf("p%02d", i),
+			Command: "sleep 0.03 && printf ok",
+		}
+	}
+	pSum, err := RunCmdParallel(context.Background(), parallelItems, cmdParallelOptions{
+		Concurrency:    20,
+		MaxOutputBytes: 2048,
+		OutDir:         filepath.Join(dir, "parallel-logs"),
+	})
+	if err != nil {
+		t.Fatalf("RunCmdParallel error: %v", err)
+	}
+	if !pSum.CompletenessOK || pSum.Passed != 20 || pSum.Failed != 0 {
+		t.Fatalf("unexpected parallel summary: %+v", pSum)
+	}
+	if pSum.Speedup <= 4.0 {
+		t.Fatalf("expected speedup > 4.0, got %.2f (wall=%dms sum=%dms)", pSum.Speedup, pSum.WallMS, pSum.SumTaskMS)
+	}
+
+	code, out := captureStdoutRun(t, []string{
+		"cmd", "--named", "--out-dir", filepath.Join(dir, "named-logs"),
+		"alpha=printf hi",
+		"beta=X=42 sh -c 'printf %s $X'",
+	}, "")
+	if code != 0 {
+		t.Fatalf("named cmd failed code=%d out=%s", code, out)
+	}
+	var namedSum CmdSummary
+	if err := json.Unmarshal([]byte(out), &namedSum); err != nil {
+		t.Fatalf("parse named cmd output: %v", err)
+	}
+	if namedSum.Total != 2 || namedSum.Passed != 2 {
+		t.Fatalf("unexpected named summary: %+v", namedSum)
+	}
+	if namedSum.Results[0].ID != "alpha" || namedSum.Results[0].Preview != "hi" {
+		t.Fatalf("unexpected alpha result: %+v", namedSum.Results[0])
+	}
+	if namedSum.Results[1].ID != "beta" || namedSum.Results[1].Preview != "42" {
+		t.Fatalf("unexpected beta result: %+v", namedSum.Results[1])
+	}
+
+	if badCode := run([]string{"cmd", "--named", "=echo"}); badCode == 0 {
+		t.Fatalf("expected error for empty named id")
+	}
+	if badCode := run([]string{"cmd", "--named", "id="}); badCode == 0 {
+		t.Fatalf("expected error for empty named command")
+	}
+
+	code, out = captureStdoutRun(t, []string{
+		"cmd", "--max-output-bytes", "80", "--out-dir", filepath.Join(dir, "trunc-logs"),
+		"python3 -c 'print(\"A\"*250 + \"B\"*250)' 2>/dev/null || printf '%0500d' 0 | tr 0 A",
+		"printf small",
+	}, "")
+	if code != 0 {
+		t.Fatalf("trunc cmd failed code=%d out=%s", code, out)
+	}
+	var truncSum CmdSummary
+	if err := json.Unmarshal([]byte(out), &truncSum); err != nil {
+		t.Fatalf("parse trunc output: %v", err)
+	}
+	if !truncSum.Results[0].Truncated || !strings.Contains(truncSum.Results[0].Preview, "...[truncated ") {
+		t.Fatalf("expected truncated preview on c1, got %+v", truncSum.Results[0])
+	}
+	if truncSum.Results[0].ID != "c1" || truncSum.Results[1].ID != "c2" {
+		t.Fatalf("expected default ids c1/c2, got %s/%s", truncSum.Results[0].ID, truncSum.Results[1].ID)
+	}
+	if truncSum.Results[1].Truncated || truncSum.Results[1].Preview != "small" {
+		t.Fatalf("expected untruncated small preview on c2, got %+v", truncSum.Results[1])
+	}
+	fullLog, err := os.ReadFile(truncSum.Results[0].LogFile)
+	if err != nil || len(strings.TrimSpace(string(fullLog))) != 500 {
+		t.Fatalf("expected full 500-byte log file, got len=%d err=%v", len(strings.TrimSpace(string(fullLog))), err)
+	}
+
+	code, out = captureStdoutRun(t, []string{
+		"cmd", "--timeout-ms", "50", "--out-dir", filepath.Join(dir, "fail-logs"),
+		"exit 7",
+		"sleep 5",
+		"printf ok",
+	}, "")
+	if code == 0 {
+		t.Fatalf("expected non-zero exit when cmd fails")
+	}
+	var failSum CmdSummary
+	if err := json.Unmarshal([]byte(out), &failSum); err != nil {
+		t.Fatalf("parse fail cmd output: %v", err)
+	}
+	if failSum.CompletenessOK || failSum.Passed != 1 || failSum.Failed != 2 {
+		t.Fatalf("unexpected fail summary: %+v", failSum)
+	}
+	if failSum.Results[0].ExitCode != 7 || failSum.Results[0].Status != "FAIL" {
+		t.Fatalf("expected exit_code 7 on c1, got %+v", failSum.Results[0])
+	}
+	if !strings.Contains(failSum.Results[1].Error, "timed out") {
+		t.Fatalf("expected timeout error on c2, got %+v", failSum.Results[1])
+	}
+	if failSum.WallMS >= 1000 {
+		t.Fatalf("expected fast timeout kill, wall_ms=%d", failSum.WallMS)
+	}
+}
+
+func TestReconMarkersFilesOutlineAndMaxBytes(t *testing.T) {
+	dir := t.TempDir()
+	for _, marker := range []string{"go.mod", "AGENTS.md", "flake.nix"} {
+		if err := os.WriteFile(filepath.Join(dir, marker), []byte("marker\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	smallLines := make([]string, 10)
+	for i := range smallLines {
+		smallLines[i] = fmt.Sprintf("var x%d = %d", i, i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "small.go"), []byte(strings.Join(smallLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	bigGo := make([]string, 95)
+	bigGo[0] = "package demo"
+	bigGo[1] = "type Server struct {"
+	bigGo[2] = "}"
+	bigGo[3] = "func (s *Server) Start() {"
+	for i := 4; i < 94; i++ {
+		bigGo[i] = "\t_ = 1"
+	}
+	bigGo[94] = "}"
+	if err := os.WriteFile(filepath.Join(dir, "big.go"), []byte(strings.Join(bigGo, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	bigNix := make([]string, 90)
+	bigNix[0] = "{"
+	bigNix[1] = "  unit-swarm-run = true;"
+	for i := 2; i < 89; i++ {
+		bigNix[i] = "    nested = 1;"
+	}
+	bigNix[89] = "}"
+	if err := os.WriteFile(filepath.Join(dir, "module.nix"), []byte(strings.Join(bigNix, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	bigMD := make([]string, 90)
+	bigMD[0] = "## Architecture"
+	for i := 1; i < 90; i++ {
+		bigMD[i] = "text line"
+	}
+	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte(strings.Join(bigMD, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := captureStdoutRun(t, []string{
+		"recon", dir, "--files", "small.go,big.go,module.nix,notes.md,missing.ts",
+	}, "")
+	if code != 0 {
+		t.Fatalf("recon failed code=%d out=%s", code, out)
+	}
+	var report ReconReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("parse recon output: %v (%s)", err, out)
+	}
+	if report.VCS != "none" {
+		t.Fatalf("expected vcs=none, got %q", report.VCS)
+	}
+	for _, m := range []string{"flake.nix", "go.mod", "AGENTS.md"} {
+		if !slices.Contains(report.Markers, m) {
+			t.Fatalf("expected marker %q in %v", m, report.Markers)
+		}
+	}
+	if len(report.Files) != 5 {
+		t.Fatalf("expected 5 file entries, got %d", len(report.Files))
+	}
+	if !report.Files[0].Exists || report.Files[0].Lines != 10 || report.Files[0].Outline != "" || report.Files[0].Language != "go" {
+		t.Fatalf("unexpected small.go entry: %+v", report.Files[0])
+	}
+	if !report.Files[1].Exists || report.Files[1].Lines != 95 || !strings.Contains(report.Files[1].Outline, "L2: type Server struct") || !strings.Contains(report.Files[1].Outline, "L4: func (s *Server) Start()") {
+		t.Fatalf("unexpected big.go entry: %+v", report.Files[1])
+	}
+	if !report.Files[2].Exists || report.Files[2].Language != "nix" || !strings.Contains(report.Files[2].Outline, "L2: unit-swarm-run = true;") {
+		t.Fatalf("unexpected module.nix entry: %+v", report.Files[2])
+	}
+	if !report.Files[3].Exists || report.Files[3].Language != "markdown" || !strings.Contains(report.Files[3].Outline, "L1: ## Architecture") {
+		t.Fatalf("unexpected notes.md entry: %+v", report.Files[3])
+	}
+	if report.Files[4].Exists || report.Files[4].Language != "typescript" {
+		t.Fatalf("unexpected missing.ts entry: %+v", report.Files[4])
+	}
+
+	manyGo := make([]string, 220)
+	for i := 0; i < 220; i++ {
+		if i%2 == 0 {
+			manyGo[i] = fmt.Sprintf("func exportedHandlerNameNumber%04d() {}", i)
+		} else {
+			manyGo[i] = "}"
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "huge.go"), []byte(strings.Join(manyGo, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, boundedOut := captureStdoutRun(t, []string{
+		"recon", dir, "--files", "huge.go,big.go", "--max-bytes", "650",
+	}, "")
+	if code != 0 {
+		t.Fatalf("bounded recon failed code=%d", code)
+	}
+	if len(boundedOut) > 650 {
+		t.Fatalf("expected bounded recon <= 650 bytes, got %d: %s", len(boundedOut), boundedOut)
+	}
+	var boundedReport ReconReport
+	if err := json.Unmarshal([]byte(boundedOut), &boundedReport); err != nil {
+		t.Fatalf("bounded recon output invalid JSON: %v (%s)", err, boundedOut)
+	}
+
+	if missingCode := run([]string{"recon", filepath.Join(dir, "no-such-dir")}); missingCode == 0 {
+		t.Fatalf("expected non-zero exit for nonexistent recon dir")
+	}
+
+	if _, err := exec.LookPath("git"); err == nil {
+		gitDir := filepath.Join(dir, "gitrepo")
+		if err := os.MkdirAll(gitDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runTestCmd(t, gitDir, "git", "init")
+		if err := os.WriteFile(filepath.Join(gitDir, "hello.txt"), []byte("hi\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, gitOut := captureStdoutRun(t, []string{"recon", gitDir}, "")
+		if code != 0 {
+			t.Fatalf("git recon failed code=%d", code)
+		}
+		var gitReport ReconReport
+		if err := json.Unmarshal([]byte(gitOut), &gitReport); err != nil {
+			t.Fatal(err)
+		}
+		if gitReport.VCS != "git" || !strings.Contains(gitReport.Status, "hello.txt") {
+			t.Fatalf("unexpected git recon report: %+v", gitReport)
+		}
+	}
+}
+
+func TestGateGlobMatcherAndParsers(t *testing.T) {
+	cases := []struct {
+		pattern string
+		file    string
+		want    bool
+	}{
+		{"tools/swarm-run/**", "tools/swarm-run/main.go", true},
+		{"tools/swarm-run/**", "tools/swarm-run/sub/deep.go", true},
+		{"tools/swarm-run/**", "tools/swarm-run-extra/main.go", false},
+		{"**/*.go", "main.go", true},
+		{"**/*.go", "tools/swarm-run/main.go", true},
+		{"**/*.go", "tools/swarm-run/go.mod", false},
+		{"tools/*.go", "tools/a.go", true},
+		{"tools/*.go", "tools/sub/a.go", false},
+		{"exact.nix", "./exact.nix", true},
+	}
+	for _, tc := range cases {
+		if got := matchOwnedGlob(tc.pattern, tc.file); got != tc.want {
+			t.Fatalf("matchOwnedGlob(%q, %q) = %v, want %v", tc.pattern, tc.file, got, tc.want)
+		}
+	}
+
+	porcelain := " M modified.go\n?? sub/new.go\nA  staged.go\nR  old.go -> new.go\n?? \"quoted name.go\"\n"
+	parsed := sortedUniquePaths(parseGitStatusPaths(porcelain))
+	wantPaths := []string{"modified.go", "new.go", "old.go", "quoted name.go", "staged.go", "sub/new.go"}
+	if !slices.Equal(parsed, wantPaths) {
+		t.Fatalf("parseGitStatusPaths got %v, want %v", parsed, wantPaths)
+	}
+}
+
+func TestGateGitSlicesPassOverlapOutOfScopeAndMissing(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	dir := t.TempDir()
+	origin := filepath.Join(dir, "origin")
+	if err := os.MkdirAll(origin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runTestCmd(t, origin, "git", "init")
+	runTestCmd(t, origin, "git", "config", "user.email", "test@example.com")
+	runTestCmd(t, origin, "git", "config", "user.name", "Test")
+	if err := os.WriteFile(filepath.Join(origin, "README.md"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runTestCmd(t, origin, "git", "add", "README.md")
+	runTestCmd(t, origin, "git", "commit", "-m", "base")
+
+	ws1 := filepath.Join(dir, "ws1")
+	ws2 := filepath.Join(dir, "ws2")
+	runTestCmd(t, dir, "git", "clone", origin, ws1)
+	runTestCmd(t, dir, "git", "clone", origin, ws2)
+
+	if err := os.MkdirAll(filepath.Join(ws1, "pkg", "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws1, "pkg", "a", "a.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(ws2, "pkg", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws2, "pkg", "b", "b.go"), []byte("package b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cleanSpec := fmt.Sprintf(`{
+		"repo": "%s",
+		"base_rev": "HEAD",
+		"slices": [
+			{"id": "s1", "workspace": "%s", "owned_globs": ["pkg/a/**"], "required_files": ["pkg/a/a.go"], "verify_cmd": "test -s pkg/a/a.go"},
+			{"id": "s2", "workspace": "%s", "owned_globs": ["pkg/b/**"], "required_files": ["pkg/b/b.go"]}
+		]
+	}`, origin, ws1, ws2)
+
+	code, out := captureStdoutRun(t, []string{"gate", "--spec", cleanSpec, "--out-dir", filepath.Join(dir, "gate-clean")}, "")
+	if code != 0 {
+		t.Fatalf("expected clean gate pass, got code=%d out=%s", code, out)
+	}
+	var sum GateSummary
+	if err := json.Unmarshal([]byte(out), &sum); err != nil {
+		t.Fatal(err)
+	}
+	if !sum.CompletenessOK || !sum.DisjointOK || sum.Passed != 2 || sum.Failed != 0 || len(sum.Overlaps) != 0 {
+		t.Fatalf("unexpected clean gate summary: %+v", sum)
+	}
+
+	if err := os.WriteFile(filepath.Join(ws1, "shared.txt"), []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws2, "shared.txt"), []byte("2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	overlapSpec := fmt.Sprintf(`{
+		"repo": "%s",
+		"base_rev": "HEAD",
+		"slices": [
+			{"id": "s1", "workspace": "%s", "owned_globs": ["pkg/a/**", "shared.txt"], "required_files": ["pkg/a/a.go"]},
+			{"id": "s2", "workspace": "%s", "owned_globs": ["pkg/b/**", "shared.txt"], "required_files": ["pkg/b/b.go"]}
+		]
+	}`, origin, ws1, ws2)
+	code, out = captureStdoutRun(t, []string{"gate", "-", "--out-dir", filepath.Join(dir, "gate-overlap")}, overlapSpec)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit on overlap")
+	}
+	if err := json.Unmarshal([]byte(out), &sum); err != nil {
+		t.Fatal(err)
+	}
+	if sum.DisjointOK || !slices.Equal(sum.Overlaps, []string{"shared.txt"}) {
+		t.Fatalf("expected overlap on shared.txt, got %+v", sum)
+	}
+
+	if err := os.Remove(filepath.Join(ws2, "shared.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws1, "empty.txt"), []byte{}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	badSpec := fmt.Sprintf(`{
+		"repo": "%s",
+		"base_rev": "HEAD",
+		"slices": [
+			{"id": "s1", "workspace": "%s", "owned_globs": ["pkg/a/**"], "required_files": ["pkg/a/missing.go", "empty.txt"], "verify_cmd": "exit 1"},
+			{"id": "s2", "workspace": "%s", "owned_globs": ["pkg/b/**"], "required_files": ["pkg/b/b.go"]}
+		]
+	}`, origin, ws1, ws2)
+	code, out = captureStdoutRun(t, []string{"gate", "--spec", badSpec, "--out-dir", filepath.Join(dir, "gate-bad")}, "")
+	if code == 0 {
+		t.Fatalf("expected non-zero exit on out-of-scope + missing + verify fail")
+	}
+	if err := json.Unmarshal([]byte(out), &sum); err != nil {
+		t.Fatal(err)
+	}
+	if sum.CompletenessOK || sum.Failed != 1 || sum.Passed != 1 {
+		t.Fatalf("unexpected bad gate summary: %+v", sum)
+	}
+	s1 := sum.Slices[0]
+	if s1.VerifyOK || !slices.Contains(s1.OutOfScopeFiles, "shared.txt") || !slices.Contains(s1.MissingFiles, "pkg/a/missing.go") || !slices.Contains(s1.MissingFiles, "empty.txt") {
+		t.Fatalf("unexpected s1 failure details: %+v", s1)
+	}
+}
+
+func TestGateJJSlicesAndRecon(t *testing.T) {
+	if _, err := exec.LookPath("jj"); err != nil {
+		t.Skip("jj not on PATH")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	dir := t.TempDir()
+	base := filepath.Join(dir, "base")
+	runTestCmd(t, dir, "jj", "git", "init", base)
+	runTestCmd(t, base, "jj", "config", "set", "--repo", "user.name", "Test")
+	runTestCmd(t, base, "jj", "config", "set", "--repo", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(base, "root.txt"), []byte("root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runTestCmd(t, base, "jj", "commit", "-m", "init")
+
+	w1 := filepath.Join(dir, "w1")
+	w2 := filepath.Join(dir, "w2")
+	runTestCmd(t, base, "jj", "workspace", "add", "--name", "w1", w1)
+	runTestCmd(t, base, "jj", "workspace", "add", "--name", "w2", w2)
+
+	if err := os.MkdirAll(filepath.Join(w1, "dir1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w1, "dir1", "a.go"), []byte("package dir1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(w2, "dir2"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w2, "dir2", "b.go"), []byte("package dir2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, reconOut := captureStdoutRun(t, []string{"recon", w1}, "")
+	if code != 0 {
+		t.Fatalf("jj recon failed code=%d", code)
+	}
+	var reconRep ReconReport
+	if err := json.Unmarshal([]byte(reconOut), &reconRep); err != nil {
+		t.Fatal(err)
+	}
+	if reconRep.VCS != "jj" || !strings.Contains(reconRep.Status, "dir1/a.go") || !strings.Contains(reconRep.Workspaces, "w1") {
+		t.Fatalf("unexpected jj recon report: %+v", reconRep)
+	}
+
+	gateSpec := fmt.Sprintf(`{
+		"repo": "%s",
+		"base_rev": "@-",
+		"slices": [
+			{"id": "w1", "workspace": "%s", "owned_globs": ["dir1/**"], "required_files": ["dir1/a.go"]},
+			{"id": "w2", "workspace": "%s", "owned_globs": ["dir2/**"], "required_files": ["dir2/b.go"]}
+		]
+	}`, base, w1, w2)
+	code, gateOut := captureStdoutRun(t, []string{"gate", "--spec", gateSpec, "--out-dir", filepath.Join(dir, "jj-gate-logs")}, "")
+	if code != 0 {
+		t.Fatalf("expected jj gate pass, got code=%d out=%s", code, gateOut)
+	}
+	var sum GateSummary
+	if err := json.Unmarshal([]byte(gateOut), &sum); err != nil {
+		t.Fatal(err)
+	}
+	if !sum.CompletenessOK || !sum.DisjointOK || sum.Passed != 2 || !slices.Equal(sum.Slices[0].ChangedFiles, []string{"dir1/a.go"}) {
+		t.Fatalf("unexpected jj gate summary: %+v", sum)
 	}
 }
