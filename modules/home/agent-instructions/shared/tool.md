@@ -15,7 +15,7 @@ Use purpose-built tools when exposed, else fallback.
 | AST search | `sg -p 'PAT' --lang LANG` |
 
 Cap exploratory listings with `head -n 20` (never counts, absence checks, or `gh` output). Narrow lookups >10s. Read numbered spans (Read or `bat -pp -r A:B`) for `file:line`.
-Triage logs via `bgrep -n -m 30 'error|FAIL|✘|\*\*\*|exited with code' LOG` and `bgrep -o '\([a-zA-Z]+\)' LOG | sort | uniq -c`. Read passing output only for counts/timings. Use `ax` before `curl`.
+Triage logs via `bgrep -n -m 30 'error|FAIL|✘|\*\*\*|exited with code' LOG` and `bgrep -o '\([a-zA-Z]+\)' LOG | sort | uniq -c`. Read passing output only for counts/timings.
 
 ## Waiting and background work
 
@@ -57,7 +57,6 @@ Batch bulk work in `eval` (Bun/JS or Python) or compound scripts (`set -euo pipe
 
 ## Version control
 
-- **VCS intent**: `commit`, `push`, `land` run at most `hk check`, no tests unless asked.
 - **JJ**: Detect `.jj` first. Use `jj` in `.jj` repos (`jj git init --colocate` for new/Git repos, never in Git worktrees). Follow the `jj` skill and `pr` skill.
 - **Commits**: Read diff first, use `type(scope): message`. Run `jj diff --stat` before `jj squash PATH...`. List lost merged PRs and ask before taking one conflict side.
 - **History**: Search merges (`jj log -r '::@ & files(PATH)'`, `git log -m -S TEXT`). Use `gh` when no host tool applies.
