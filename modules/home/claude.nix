@@ -589,6 +589,8 @@ in
       pstackDrvs
     // { better-github-skill = { source = betterGithubDrv; audience = "pickers"; }; };
 
+  home.packages = [ pstack.pstackCheckPlaybooks ];
+
   martin.agentSurface.bundleSkills.includeClaude = !mattpocockPluginEnabled;
   martin.agentSurface.skillsOff.claude = claudeHiddenSkillIds;
 

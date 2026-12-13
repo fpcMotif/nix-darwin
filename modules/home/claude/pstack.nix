@@ -267,9 +267,9 @@ let
           "- Prose, your reply included → the Writing section of CLAUDE.md, and **Writing the reply** below. Docs, PR descriptions, commit messages → `~/.claude/guidance/documents.md` on top of that. Agent-facing prose → the **writing-for-agents** skill."
           "Write it through the Writing section of CLAUDE.md"
           "Run `find-transcript.mjs` inside `reflect/scripts/`"
-          "node ~/.claude/skills/reflect/scripts/"
-          "node \"$HOME/.claude/skills/reflect/scripts/"
-          "node ~/.claude/skills/poteto-mode/scripts/check-playbooks.mjs"
+          "bun ~/.claude/skills/reflect/scripts/"
+          "bun \"$HOME/.claude/skills/reflect/scripts/"
+          "check-playbooks"
           "These skills are Nix-managed symlinks under `~/.claude/skills/` and `~/.agents/skills/`, so route edits back to the source repository."
           "writing-for-agents"
           (pstackTddTrigger + "- Before commit → the **simplify** skill (`/simplify`). Before review → check comments. " + pstackCommentRule + "\n")
@@ -309,6 +309,7 @@ let
         ])
         split.body;
       platformLeft = builtins.filter (c: lib.hasInfix c.from body) pstackPlatformCuts;
+      nodeLeft = builtins.filter builtins.isList (builtins.split "(node [^ `\"]*\\.m?js)" body);
       # A skill that still routes per runtime must carry the Codex line the
       # pointer replaces, or the whole preamble would be cut with nothing left
       # in its place.
@@ -318,6 +319,7 @@ let
     assert lib.assertMsg (drifted == [ ]) "pstack/${id}: rewrite target drifted upstream: ${builtins.toJSON drifted}";
     assert lib.assertMsg platformAnchored "pstack/${id}: platform preamble lost its Codex anchor line";
     assert lib.assertMsg (platformLeft == [ ]) "pstack/${id}: platform boilerplate survived the cut";
+    assert lib.assertMsg (nodeLeft == [ ]) "pstack/${id}: upstream added a node script call; rewrite it to bun: ${builtins.toJSON nodeLeft}";
     split.fm + "\n---\n" + body + lib.optionalString (id == "poteto-mode") pstackPotetoAppendix;
 
   # The 23 principle leaves as one module, one section per upstream id, so
@@ -492,6 +494,25 @@ let
     pstack-principles = pstackPrinciplesDrv;
   };
 
+  pstackCheckPlaybooks = pkgs.writeShellApplication {
+    name = "check-playbooks";
+    runtimeInputs = [ pkgs.bun pkgs.bat pkgs.coreutils ];
+    text = ''
+      show=
+      if [ "''${1:-}" = --show ]; then show=1; shift; fi
+      status=0
+      bun ${pstackDrvs.poteto-mode}/scripts/check-playbooks.mjs "$@" || status=$?
+      if [ -n "$show" ]; then
+        shopt -s nullglob
+        files=("$HOME"/.agents/playbooks/*.md)
+        root=$(realpath "''${1:-.}")
+        if [ "$root" != "$(realpath "$HOME")" ]; then files+=("$root"/.agents/playbooks/*.md); fi
+        if [ ''${#files[@]} -gt 0 ]; then bat -pp "''${files[@]}"; fi
+      fi
+      exit "$status"
+    '';
+  };
+
   # The agent description is a context pointer the lead reads on every turn,
   # so it states what the agent is and when to pick it, and leaves the
   # "read SKILL.md first" instruction to the body, which already carries it.
@@ -523,5 +544,5 @@ in
   inherit pstackSkillsRoot pstackPrinciples pstackSkills pstackSlashOnlyIds pstackDescriptions
     pstackAliases pstackTransform pstackPrinciplesSkill pstackModelRoles pstackModelsSheetText
     pstackModelsSheet pstackModelsSheetPi pstackModelsSheetTiers
-    pstackDrvs pstackAgentText pstackPotetoAppendix pstackPotetoScripts;
+    pstackDrvs pstackCheckPlaybooks pstackAgentText pstackPotetoAppendix pstackPotetoScripts;
 }
