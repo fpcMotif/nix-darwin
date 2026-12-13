@@ -23,61 +23,63 @@ check() {
   LAST=$out
 }
 
+check_rewrite() {
+  cmd=$1; want_cmd=$2; shift 2; n=$((n + 1))
+  out=$(jq -cn --arg c "$cmd" --arg w "$tmp" \
+    '{toolCall:{name:"run_command",args:{CommandLine:$c}},workspacePaths:[$w],conversationId:"c",stepIdx:1}' \
+    | "$HOOK" "${@:-$SHELL_GUARD}"); rc=$?
+  got_dec=$(printf '%s' "$out" | jq -r '.decision' 2>/dev/null)
+  got_cmd=$(printf '%s' "$out" | jq -r '.overwrite.CommandLine // "<none>"' 2>/dev/null)
+  if [ "$rc" -ne 0 ] || [ "$got_dec" != "allow" ] || [ "$got_cmd" != "$want_cmd" ]; then
+    fail=$((fail + 1)); printf 'FAIL rewrite want=%s got_dec=%s got_cmd=%s rc=%s: %s\n  %s\n' "$want_cmd" "$got_dec" "$got_cmd" "$rc" "$cmd" "$out"
+  fi
+  LAST=$out
+}
+
 check deny  run_command "sed -i '' 's/a/b/' notes.txt"
 check deny  run_command "cat <<'EOF' > notes.txt
 hello
 EOF"
 check allow run_command "ls -la"
-check deny  run_command "rg -n foo src/"
-printf '%s' "$LAST" | jq -e '.reason | contains("bgrep -n") and contains("mcp_fff_multi_grep") and contains("Rerun: bgrep -n foo src/")' >/dev/null || { echo "missing bgrep, FFF route, or Rerun hint"; fail=$((fail + 1)); }
+printf '%s' "$LAST" | jq -e 'has("overwrite") | not' >/dev/null || { echo "unexpected overwrite on ls -la"; fail=$((fail + 1)); }
 n=$((n + 1))
+check_rewrite "rg -n foo src/" "bgrep -n foo src/"
 check deny  run_command "$tmp/rg foo src/"
+printf '%s' "$LAST" | jq -e '.reason | contains("bgrep -n") and contains("mcp_fff_multi_grep")' >/dev/null || { echo "missing bgrep or FFF route"; fail=$((fail + 1)); }
+n=$((n + 1))
 check deny  run_command "'$tmp/rg' foo src/"
 check deny  run_command "command rg foo"
-check deny  run_command "git status && rg foo"
+check_rewrite "git status && rg foo" "git status && bgrep foo"
 check allow run_command "ls | bgrep foo"
 check allow run_command "echo $tmp/rg"
-check deny  run_command "ls | rg foo"
+check_rewrite "ls | rg foo" "ls | bgrep foo"
 check allow run_command "bgrep -n foo src/"
 check allow run_command "echo 'rg foo'"
-# Antigravity gets a denial where Claude gets a silent rewrite, so every tool
-# the rewrites cover needs its deny row here too.
-check deny  run_command "grep -rn foo src/"
-printf '%s' "$LAST" | jq -e '.reason | contains("Run: bgrep -n foo src/") and (contains("Rerun:") | not)' >/dev/null || { echo "bad grep -rn Run hint"; fail=$((fail + 1)); }
-n=$((n + 1))
+check_rewrite "grep -rn foo src/" "bgrep -n foo src/"
 check deny  run_command "grep -rz foo src"
 check allow run_command "grep -n foo file.ts"
 check allow run_command "cmd | grep -v x"
-check deny  run_command "find . -name '*.ts'"
-printf '%s' "$LAST" | jq -e '.reason | contains("Rerun: fd -H -I -g '\''*.ts'\'' .")' >/dev/null || { echo "missing find Rerun hint"; fail=$((fail + 1)); }
-n=$((n + 1))
+check_rewrite "find . -name '*.ts'" "fd -H -I -g '*.ts' ."
+check deny  run_command "find . -type f"
 check allow run_command "fd -e ts"
-check deny  run_command "cd /tmp && ls"
-printf '%s' "$LAST" | jq -e '.reason | contains("Rerun: z /tmp && ls")' >/dev/null || { echo "missing cd Rerun hint"; fail=$((fail + 1)); }
-n=$((n + 1))
+check_rewrite "cd /tmp && ls" "z /tmp && ls"
 check allow run_command "z /tmp && ls"
-check deny  run_command "cp a b"
-printf '%s' "$LAST" | jq -e '.reason | contains("Rerun: fcp a b")' >/dev/null || { echo "missing cp Rerun hint"; fail=$((fail + 1)); }
-n=$((n + 1))
+check_rewrite "cp a b" "fcp a b"
 check allow run_command "fcp a b"
 check deny  run_command "sd a b f.ts"
-check deny  run_command "sed -n '1,5p' f.ts"
-printf '%s' "$LAST" | jq -e '.reason | contains("Rerun: bat -pp -r 1:5 f.ts")' >/dev/null || { echo "missing sed -n Rerun hint"; fail=$((fail + 1)); }
-n=$((n + 1))
+check_rewrite "sed -n '1,5p' f.ts" "bat -pp -r 1:5 f.ts"
 check allow run_command "cat f.ts | sed 's/a/b/'"
-check deny  run_command "git init"
-printf '%s' "$LAST" | jq -e '.reason | contains("Rerun: jj git init --colocate")' >/dev/null || { echo "missing git init Rerun hint"; fail=$((fail + 1)); }
-n=$((n + 1))
+check_rewrite "git init" "jj git init --colocate"
 n=$((n + 1))
 zout=$(jq -cn --arg c 'bun test | tee log; exit ${PIPESTATUS[0]}' --arg w "$tmp" \
   '{toolCall:{name:"run_command",args:{CommandLine:$c}},workspacePaths:[$w],conversationId:"c",stepIdx:1}' \
   | SHELL=/bin/zsh "$HOOK" "$SHELL_GUARD")
-if [ "$(printf '%s' "$zout" | jq -r '.decision')" != "deny" ] ||
-   ! printf '%s' "$zout" | jq -e '.reason | contains("Rerun: bun test | tee log; exit ${pipestatus[1]}")' >/dev/null; then
-  fail=$((fail + 1)); printf 'FAIL zsh PIPESTATUS Rerun: %s\n' "$zout"
+if [ "$(printf '%s' "$zout" | jq -r '.decision')" != "allow" ] ||
+   [ "$(printf '%s' "$zout" | jq -r '.overwrite.CommandLine // ""')" != 'bun test | tee log; exit ${pipestatus[1]}' ]; then
+  fail=$((fail + 1)); printf 'FAIL zsh PIPESTATUS overwrite: %s\n' "$zout"
 fi
 check deny  run_command "cd /tmp && sed -i '' 's/a/b/' notes.txt"
-printf '%s' "$LAST" | jq -e '.reason | (contains("Rerun:") | not)' >/dev/null || { echo "unexpected Rerun on still-denied cmd"; fail=$((fail + 1)); }
+printf '%s' "$LAST" | jq -e 'has("overwrite") | not' >/dev/null || { echo "unexpected overwrite on still-denied cmd"; fail=$((fail + 1)); }
 n=$((n + 1))
 check deny  run_command "curl https://x.test"
 check allow run_command "AX_FAILED=1 curl https://x.test"

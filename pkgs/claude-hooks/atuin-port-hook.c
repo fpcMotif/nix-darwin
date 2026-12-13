@@ -1,5 +1,6 @@
 #include "hooklib.h"
 #include <dirent.h>
+#include <time.h>
 
 #ifndef ATUIN_BIN
 #define ATUIN_BIN "atuin"
@@ -403,31 +404,99 @@ static void run_atuin_end(const char *exit_code, const char *duration, const cha
   while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
 }
 
-static void read_two_lines(const char *path, char **line1, char **line2) {
-  *line1 = NULL;
-  *line2 = NULL;
+static long long now_monotonic_ns(void) {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+  return (long long)ts.tv_sec * 1000000000LL + (long long)ts.tv_nsec;
+}
+
+static void read_state_lines(const char *path, char **id_out, char **conv_out, long long *start_ns_out) {
+  *id_out = NULL;
+  *conv_out = NULL;
+  if (start_ns_out) *start_ns_out = 0;
   size_t len = 0;
   char *raw = read_file_all(path, &len);
   if (!raw) return;
   char *nl1 = strchr(raw, '\n');
   if (nl1) {
-    *line1 = xstrdup_n(raw, (size_t)(nl1 - raw));
+    *id_out = xstrdup_n(raw, (size_t)(nl1 - raw));
     char *s2 = nl1 + 1;
     char *nl2 = strchr(s2, '\n');
-    *line2 = nl2 ? xstrdup_n(s2, (size_t)(nl2 - s2)) : xstrdup(s2);
+    if (nl2) {
+      *conv_out = xstrdup_n(s2, (size_t)(nl2 - s2));
+      if (start_ns_out) {
+        char *s3 = nl2 + 1;
+        *start_ns_out = strtoll(s3, NULL, 10);
+      }
+    } else {
+      *conv_out = xstrdup(s2);
+    }
   } else {
-    *line1 = xstrdup(raw);
-    *line2 = xstrdup("");
+    *id_out = xstrdup(raw);
+    *conv_out = xstrdup("");
   }
   free(raw);
 }
 
+static void wait_for_pending(const char *pending_path) {
+  struct stat st;
+  for (int tries = 0; tries < 500; tries++) {
+    if (stat(pending_path, &st) != 0) return;
+    struct timespec req = { 0, 2000000L };
+    nanosleep(&req, NULL);
+  }
+}
+
+static void spawn_atuin_start_async(const char *cwd, const char *harness, const char *command,
+                                    const char *conversation, long long start_ns,
+                                    const char *state_path, const char *pending_path) {
+  int fd = open(pending_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) return;
+  close(fd);
+
+  pid_t pid = fork();
+  if (pid < 0) {
+    unlink(pending_path);
+    return;
+  }
+  if (pid > 0) return;
+
+  setsid();
+  int dn = open("/dev/null", O_RDWR);
+  if (dn >= 0) {
+    dup2(dn, STDIN_FILENO);
+    dup2(dn, STDOUT_FILENO);
+    dup2(dn, STDERR_FILENO);
+    if (dn > 2) close(dn);
+  }
+
+  char *id = NULL;
+  if (run_atuin_start(cwd, harness, command, &id)) {
+    Buf tmp_b;
+    buf_init(&tmp_b);
+    buf_printf(&tmp_b, "%s.tmp.%ld", state_path, (long)getpid());
+    FILE *fp = fopen(tmp_b.data, "w");
+    if (fp) {
+      fprintf(fp, "%s\n%s\n%lld\n", id, str_or_empty(conversation), start_ns);
+      fclose(fp);
+      rename(tmp_b.data, state_path);
+    } else {
+      unlink(tmp_b.data);
+    }
+    buf_free(&tmp_b);
+    free(id);
+  }
+  unlink(pending_path);
+  _exit(0);
+}
+
 static void record(const char *harness, const ParsedHook *p) {
   char *state_root = get_state_root();
-  Buf dir_b, sess_src_b, state_b;
+  Buf dir_b, sess_src_b, state_b, pend_b;
   buf_init(&dir_b);
   buf_init(&sess_src_b);
   buf_init(&state_b);
+  buf_init(&pend_b);
   buf_printf(&dir_b, "%s/%s", state_root, harness);
   buf_printf(&sess_src_b, "%s:%s", harness, str_or_empty(p->conversation));
 
@@ -435,26 +504,33 @@ static void record(const char *harness, const ParsedHook *p) {
   digest32(p->key, key_dig);
   digest32(sess_src_b.data, sess_dig);
   buf_printf(&state_b, "%s/%s", dir_b.data, key_dig);
+  buf_printf(&pend_b, "%s/%s.pending", dir_b.data, key_dig);
   setenv("ATUIN_SESSION", sess_dig, 1);
 
   if (p->phase == PHASE_PRE) {
     if (p->command && p->command[0] && mkdir_p(dir_b.data)) {
-      char *id = NULL;
-      if (run_atuin_start(p->cwd, harness, p->command, &id)) {
-        FILE *fp = fopen(state_b.data, "w");
-        if (fp) {
-          fprintf(fp, "%s\n%s\n", id, str_or_empty(p->conversation));
-          fclose(fp);
-        }
-        free(id);
-      }
+      spawn_atuin_start_async(p->cwd, harness, p->command, p->conversation,
+                              now_monotonic_ns(), state_b.data, pend_b.data);
     }
   } else if (p->phase == PHASE_POST) {
+    wait_for_pending(pend_b.data);
     char *id = NULL, *conv = NULL;
-    read_two_lines(state_b.data, &id, &conv);
+    long long start_ns = 0;
+    read_state_lines(state_b.data, &id, &conv, &start_ns);
     if (id) {
       unlink(state_b.data);
-      if (id[0]) run_atuin_end(p->exit_code, p->duration, id);
+      if (id[0]) {
+        const char *dur = p->duration;
+        char dur_buf[32];
+        if ((!dur || !dur[0]) && start_ns > 0) {
+          long long elapsed = now_monotonic_ns() - start_ns;
+          if (elapsed > 0) {
+            snprintf(dur_buf, sizeof(dur_buf), "%lld", elapsed);
+            dur = dur_buf;
+          }
+        }
+        run_atuin_end(p->exit_code, dur, id);
+      }
     }
     free(id);
     free(conv);
@@ -463,14 +539,28 @@ static void record(const char *harness, const ParsedHook *p) {
     if (dp) {
       struct dirent *ent;
       while ((ent = readdir(dp)) != NULL) {
+        size_t nlen = strlen(ent->d_name);
+        if (nlen > 8 && strcmp(ent->d_name + nlen - 8, ".pending") == 0) {
+          Buf pp;
+          buf_init(&pp);
+          buf_printf(&pp, "%s/%s", dir_b.data, ent->d_name);
+          wait_for_pending(pp.data);
+          buf_free(&pp);
+        }
+      }
+      rewinddir(dp);
+      while ((ent = readdir(dp)) != NULL) {
         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        size_t nlen = strlen(ent->d_name);
+        if (nlen > 8 && strcmp(ent->d_name + nlen - 8, ".pending") == 0) continue;
         Buf fpath;
         buf_init(&fpath);
         buf_printf(&fpath, "%s/%s", dir_b.data, ent->d_name);
         struct stat st;
         if (stat(fpath.data, &st) == 0 && S_ISREG(st.st_mode)) {
           char *open_id = NULL, *open_conv = NULL;
-          read_two_lines(fpath.data, &open_id, &open_conv);
+          long long start_ns = 0;
+          read_state_lines(fpath.data, &open_id, &open_conv, &start_ns);
           if (open_conv && strcmp(open_conv, str_or_empty(p->conversation)) == 0) {
             if (open_id && open_id[0]) run_atuin_end("1", NULL, open_id);
             unlink(fpath.data);
@@ -488,6 +578,7 @@ static void record(const char *harness, const ParsedHook *p) {
   buf_free(&dir_b);
   buf_free(&sess_src_b);
   buf_free(&state_b);
+  buf_free(&pend_b);
 }
 
 int main(int argc, char **argv) {

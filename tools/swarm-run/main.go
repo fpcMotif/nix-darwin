@@ -47,6 +47,10 @@ func run(args []string) int {
 		exitNonZero, err = cmdRecon(rest)
 	case "gate":
 		exitNonZero, err = cmdGate(rest)
+	case "spans":
+		exitNonZero, err = cmdSpans(rest)
+	case "verify":
+		exitNonZero, err = cmdVerify(rest)
 	default:
 		err = fmt.Errorf("unknown subcommand %q", sub)
 	}
@@ -62,11 +66,13 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "usage: swarm-run <dag|fanout|cmd|recon|gate|bench> [flags]")
+	fmt.Fprintln(os.Stderr, "usage: swarm-run <dag|fanout|cmd|recon|spans|verify|gate|bench> [flags]")
 	fmt.Fprintln(os.Stderr, "  dag (<spec.json> | - | --spec '<json>') [--concurrency N] [--resume <state.json>] [--out-dir DIR]")
 	fmt.Fprintln(os.Stderr, "  fanout (<manifest.json> | - | --spec '<json>') [--concurrency N] [--max-retries K] [--resume <state.json>] [--out-dir DIR]")
 	fmt.Fprintln(os.Stderr, "  cmd [--concurrency N] [--timeout-ms T] [--max-output-bytes B] [--out-dir DIR] [--named] <cmd1> [<cmd2> ...]")
 	fmt.Fprintln(os.Stderr, "  recon [DIR] [--files f1,f2,...] [--max-bytes B]")
+	fmt.Fprintln(os.Stderr, "  spans [--dir DIR] [--grep PAT] [--context N] [--max-lines-full L] [--max-bytes B] [<file[:start[:end]]> ...]")
+	fmt.Fprintln(os.Stderr, "  verify [DIR] [--plan] [--with-tests] [--changed] [--only id1,id2] [--concurrency N] [--timeout-ms T] [--out-dir DIR]")
 	fmt.Fprintln(os.Stderr, "  gate (<spec.json> | - | --spec '<json>') [--concurrency N] [--out-dir DIR]")
 	fmt.Fprintln(os.Stderr, "  bench [--tasks N] [--work-ms M] [--concurrency C]")
 }

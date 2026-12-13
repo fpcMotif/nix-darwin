@@ -1048,3 +1048,121 @@ func TestGateJJSlicesAndRecon(t *testing.T) {
 		t.Fatalf("unexpected jj gate summary: %+v", sum)
 	}
 }
+
+func TestSpansMultiRangeOutlineAndGrep(t *testing.T) {
+	dir := t.TempDir()
+	shortPath := filepath.Join(dir, "short.go")
+	shortContent := "package demo\n\nfunc Alpha() int {\n\treturn 1\n}\n\nfunc Beta() int {\n\treturn 2\n}\n"
+	if err := os.WriteFile(shortPath, []byte(shortContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var longBuilder strings.Builder
+	longBuilder.WriteString("package big\n")
+	for i := 1; i <= 350; i++ {
+		if i == 50 || i == 250 {
+			longBuilder.WriteString(fmt.Sprintf("func TargetFunc%d() {}\n", i))
+		} else {
+			longBuilder.WriteString(fmt.Sprintf("var v%d = %d\n", i, i))
+		}
+	}
+	longPath := filepath.Join(dir, "long.go")
+	if err := os.WriteFile(longPath, []byte(longBuilder.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := captureStdoutRun(t, []string{
+		"spans", "--dir", dir,
+		"short.go:3:5", "short.go:4:8",
+		"long.go",
+	}, "")
+	if code != 0 {
+		t.Fatalf("spans failed code=%d out=%s", code, out)
+	}
+	var rep SpansReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.TotalFiles != 2 {
+		t.Fatalf("expected 2 files, got %+v", rep)
+	}
+	if rep.Items[0].Mode != "spans" || len(rep.Items[0].Blocks) != 1 || rep.Items[0].Blocks[0].StartLine != 3 || rep.Items[0].Blocks[0].EndLine != 8 {
+		t.Fatalf("expected merged span 3..8, got %+v", rep.Items[0])
+	}
+	if rep.Items[1].Mode != "outline" || !strings.Contains(rep.Items[1].Outline, "TargetFunc50") {
+		t.Fatalf("expected auto-outline on >300 line file, got %+v", rep.Items[1])
+	}
+
+	codeG, outG := captureStdoutRun(t, []string{
+		"spans", "--dir", dir, "--grep", "TargetFunc[0-9]+", "--context", "1",
+	}, "")
+	if codeG != 0 {
+		t.Fatalf("spans grep failed code=%d out=%s", codeG, outG)
+	}
+	var grepRep SpansReport
+	if err := json.Unmarshal([]byte(outG), &grepRep); err != nil {
+		t.Fatal(err)
+	}
+	if grepRep.TotalMatches != 2 || len(grepRep.Items) != 1 || len(grepRep.Items[0].Blocks) != 2 {
+		t.Fatalf("expected 2 grep blocks, got %+v", grepRep)
+	}
+}
+
+func TestVerifyPlanAndParallelExecution(t *testing.T) {
+	dir := t.TempDir()
+	pkgJSON := `{
+		"name": "demo-proj",
+		"scripts": {
+			"typecheck": "echo typecheck-ok",
+			"lint": "echo src/bad.ts:14:3: error TS2322: bad assign && exit 1",
+			"lint:boundaries": "echo boundaries-ok",
+			"format:check": "echo fmt-ok"
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pkgJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	codePlan, planOut := captureStdoutRun(t, []string{"verify", dir, "--plan"}, "")
+	if codePlan != 0 {
+		t.Fatalf("verify --plan failed code=%d out=%s", codePlan, planOut)
+	}
+	var planRep VerifyReport
+	if err := json.Unmarshal([]byte(planOut), &planRep); err != nil {
+		t.Fatal(err)
+	}
+	if !planRep.PlannedOnly || planRep.Total != 4 {
+		t.Fatalf("expected 4 planned checks, got %+v", planRep)
+	}
+
+	fakeBin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(fakeBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeBun := "#!/bin/sh\nif [ \"$2\" = \"lint\" ]; then\n  echo 'src/bad.ts:14:3: error TS2322: bad assign'\n  exit 1\nfi\necho ok\n"
+	if err := os.WriteFile(filepath.Join(fakeBin, "bun"), []byte(fakeBun), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	codeRun, runOut := captureStdoutRun(t, []string{"verify", dir, "--out-dir", filepath.Join(dir, "vlogs")}, "")
+	if codeRun == 0 {
+		t.Fatalf("expected failing verify exit code, got 0: %s", runOut)
+	}
+	var runRep VerifyReport
+	if err := json.Unmarshal([]byte(runOut), &runRep); err != nil {
+		t.Fatal(err)
+	}
+	if runRep.Passed != 3 || runRep.Failed != 1 {
+		t.Fatalf("expected 3 passed and 1 failed, got %+v", runRep)
+	}
+	foundErr := false
+	for _, chk := range runRep.Checks {
+		if chk.ID == "lint" && len(chk.FirstErrors) > 0 && strings.Contains(chk.FirstErrors[0], "src/bad.ts:14:3") {
+			foundErr = true
+		}
+	}
+	if !foundErr {
+		t.Fatalf("expected first_errors extraction for lint, got %+v", runRep.Checks)
+	}
+}

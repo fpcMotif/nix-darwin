@@ -9,10 +9,21 @@ Route each multi-step job to the lowest-overhead parallel runner that matches it
 
 | Branch | Command | Completion criterion |
 | --- | --- | --- |
+| Auto-detected repo gates | `swarm-run verify [DIR]` | `completeness_ok && failed == 0` |
+| Multi-span or >300-line context pack | `swarm-run spans --dir DIR ...` | `!truncated` or `omitted_hits` accounted for |
 | 2-10 independent checks | `swarm-run cmd --named` | `completeness_ok && failed == 0` |
 | Dependent build or transform graph | `swarm-run dag -` | `completeness_ok && required_artifacts` |
 | Same command across N shards | `swarm-run fanout -` | `completeness_ok && required_fields` |
 | Parallel subagent edits | `recon`, `create-many`, wave, `gate`, `land` | `completeness_ok && disjoint_ok` |
+
+## Repo verification and context spans (`swarm-run verify` / `spans`)
+
+Run auto-detected typecheck, lint, boundary, format, or affected Nix checks concurrently with `first_errors` extraction, and pack multiple numbered line ranges or grep windows in one call.
+
+```bash
+swarm-run verify . --changed
+swarm-run spans --dir . src/a.ts:10:60 src/b.ts --grep "TargetSym"
+```
 
 ## Parallel checks (`swarm-run cmd`)
 
@@ -55,7 +66,7 @@ JSON
 2. Partition edits into disjoint file globs and create JJ workspaces in one call with `agent-checkout create-many`.
 3. Dispatch every ready wave in one turn with background subagents; pre-pack goal, exact `file:line` spans, shared types, owned globs, checkout path, `verify_cmd`, and compact verdict shape in each brief.
 4. Pipe slice ownership to `swarm-run gate -` until `completeness_ok` and `disjoint_ok` pass; inspect active workspaces with `agent-checkout status --json` if a slice fails.
-5. Land passing workspaces in one call with `agent-checkout land`, then verify the integrated diff.
+5. Land passing workspaces in one call with `agent-checkout land`, then run `swarm-run verify . --changed --with-tests` on the integrated diff.
 
 ```bash
 swarm-run recon . --files src/a.ts,src/b.ts

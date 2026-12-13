@@ -223,9 +223,20 @@ lib.fix (checks: {
       "two=printf hello-two")
     printf '%s\n' "$cmd_ok" | jq -e '.completeness_ok == true and .passed == 2 and .failed == 0 and (.results | length) == 2' >/dev/null
 
-    printf 'package p\nfunc Foo() {}\n' > "$work/ws/a.go"
+    printf 'package p\nfunc Foo() {}\nfunc Bar() {}\n' > "$work/ws/a.go"
     recon_ok=$(swarm-run recon "$work/ws" --files a.go)
     printf '%s\n' "$recon_ok" | jq -e '(.files | length) == 1 and .files[0].exists == true' >/dev/null
+
+    spans_ok=$(swarm-run spans --dir "$work/ws" a.go:1:2 a.go:2:3)
+    printf '%s\n' "$spans_ok" | jq -e '.total_files == 1 and .items[0].mode == "spans" and (.items[0].blocks | length) == 1 and .items[0].blocks[0].start_line == 1 and .items[0].blocks[0].end_line == 3' >/dev/null
+
+    spans_grep=$(swarm-run spans --dir "$work/ws" --grep "func (Foo|Bar)")
+    printf '%s\n' "$spans_grep" | jq -e '.total_matches == 2 and .total_files == 1' >/dev/null
+
+    mkdir -p "$work/vproj"
+    printf '{"name":"v","scripts":{"typecheck":"true","lint":"true"}}' > "$work/vproj/package.json"
+    vplan_ok=$(swarm-run verify "$work/vproj" --plan)
+    printf '%s\n' "$vplan_ok" | jq -e '.planned_only == true and .total == 2 and (.checks | map(.id)) == ["typecheck","lint"]' >/dev/null
 
     mkdir -p "$work/slice-ok/sub" "$work/slice-overlap/sub"
     git -C "$work/slice-ok" init -q
