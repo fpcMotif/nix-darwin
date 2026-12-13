@@ -98,12 +98,27 @@ lib.mkMerge [
     # a native app's changes, including a symlink replaced since the last switch.
     home.activation.backupAgentInstructions = lib.hm.dag.entryBefore [ "cleanupLegacyDotfiles" "checkLinkTargets" ] ''
       agent_backup=""
+      present=()
+      links=()
       for relative in ${lib.escapeShellArgs managedPaths}; do
         target="${config.home.homeDirectory}/$relative"
-        if [ ! -e "$target" ] && [ ! -L "$target" ]; then continue; fi
         if [ -L "$target" ]; then
-          resolved="$(${pkgs.coreutils}/bin/readlink -f "$target" || true)"
-          case "$resolved" in /nix/store/*) continue ;; esac
+          links+=("$target")
+          present+=("$relative")
+        elif [ -e "$target" ]; then
+          present+=("$relative")
+        fi
+      done
+      declare -A resolvedLinks=()
+      if [ "''${#links[@]}" -gt 0 ]; then
+        mapfile -d "" -t resolved < <(${pkgs.coreutils}/bin/realpath -z -m -- "''${links[@]}")
+        for i in "''${!links[@]}"; do resolvedLinks["''${links[$i]}"]="''${resolved[$i]:-}"; done
+      fi
+      for relative in "''${present[@]}"; do
+        target="${config.home.homeDirectory}/$relative"
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then continue; fi
+        if [ -e "$target" ]; then
+          case "''${resolvedLinks[$target]:-}" in /nix/store/*) continue ;; esac
         fi
         if [ -n "''${DRY_RUN:-}" ]; then
           echo "agent-instructions: would archive $target before linking"

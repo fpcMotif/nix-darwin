@@ -3,6 +3,7 @@
 {
   imports = [
     ./cleanup.nix
+    ./fast-switch
     ./packages.nix
     ./session.nix
     ./shell/zsh.nix
