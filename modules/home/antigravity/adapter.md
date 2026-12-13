@@ -4,26 +4,19 @@ User: f.
 
 ## Search
 
-Pick the first matching route per question. Use the exposed name, never a bare MCP method.
-Only query another tool for a specific missing fact. For deferred tools use `call_mcp_tool` with the server and method.
+Pick the first matching route per question using exposed names, and query another tool only for a missing fact. Call deferred tools via `call_mcp_tool`.
 
 - **Known location**: Read the needed span directly with `read_file`.
-- **TS/Swift callers or rename**: Start with `mcp_vesalius_usages` alone. Pass `target` and, for a rename, `change=rename`. Trust complete coverage for the signature and callers.
-- **TS/Swift file impact**: `vesalius impact FILE --repo DIR`.
-- **Feature**: `mcp_codedb_codedb_context` with `semantic=local`. **Definition and callers**: `mcp_codedb_codedb_explain`. **A to B**: `mcp_codedb_codedb_callpath`.
-- **Filename**: `mcp_fff_find_files`. **Exact text**: `mcp_fff_grep`. Combine related identifiers in one `mcp_fff_multi_grep`.
-- **Shell search**: Use `bgrep -n PAT DIR` or `CMD | bgrep PAT`. The guard blocks `rg`. Use scoped `bgrep` for exhaustive matches.
-- **Large source file**: Outline before reading over 300 lines. Use `vesalius outline FILE` for TS/Swift or `codedb DIR outline FILE` otherwise.
-- **Scope**: Set CodeDB `project` to the absolute checkout root, never its parent. Use workspace MCP only for that checkout.
-- **Fallback**: For other checkouts use `codedb DIR explain SYM` or `vesalius usages SYM --repo DIR`. For unindexed files or unavailable tools, name the gap and use scoped `bgrep` or `fd`.
+- **TS/Swift**: `mcp_vesalius_usages` (`target`; `change=rename` for renames), `vesalius impact FILE --repo DIR`, `vesalius outline FILE` (>300 lines).
+- **CodeDB**: `mcp_codedb_codedb_context` (`semantic=local`), `mcp_codedb_codedb_explain`, `mcp_codedb_codedb_callpath`, `codedb DIR outline FILE` (>300 lines). Pass `project` as the checkout root.
+- **FFF & shell**: `mcp_fff_find_files`, `mcp_fff_grep`, `mcp_fff_multi_grep` (batch IDs); `bgrep -n PAT DIR` / `CMD | bgrep PAT` (blocks `rg`).
+- **Fallback**: Other checkouts use `codedb DIR explain SYM` or `vesalius usages SYM --repo DIR`. Unindexed/unavailable paths use `bgrep` or `fd`, naming the gap.
 
 ## Batch work
 
-Issue independent lookups together. Stop when the evidence answers the question.
-For disjoint changes in one file, use one `edit_file` with `Path` and an `Edits` array.
-Use unique `Target` and `Replacement` pairs against the original text. Merge overlapping changes.
-Group independent file edits in one turn. Check the affected behavior and report only relevant diagnostics.
+Issue independent lookups and edits in one turn; stop once answered. Pass an `Edits` array of unique `Target`/`Replacement` pairs to `edit_file` for disjoint changes in one file (merge overlaps).
+- **Orchestrate**: Run `swarm-run recon` before briefs, `swarm-run cmd` or `swarm-run dag -` / `fanout -` via stdin (no temp files) for bulk work, `swarm-run gate -` for coverage, and `agent-checkout create-many` / `land` for parallel JJ workspaces.
 
 ## Shell
 
-- **Shell guard**: Blocks `cd`, `cp`, `sed` on files, `find`, `python`, `pip`, file redirects outside scratchpad. Use `z DIR && CMD`, `git -C DIR`, `fcp SRC DST`, `fd`, `uv run`, `CMD | sed s/A/B/`, `bat -pp --line-range A:B FILE`, edit tool.
+- **Shell guard**: Blocks `cd`, `cp`, `sed` on files, `find`, `python`, `pip`, `curl`, non-scratchpad redirects; use `z`, `fcp`, `fd`, `bgrep`, `bat`, `uv run`, `ax`, `edit_file`/`write_file`.

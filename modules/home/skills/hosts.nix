@@ -119,10 +119,8 @@
   outside-claude = [
     "ast-grep-boundary-checker"
     "bun-native-boundary-checker"
-    "chronicle"
     "loop-me"
     "obsidian-vault"
-    "omp-completion-and-advisor"
     "qmd"
     "skill-creator"
     "spec-gap-analysis"
@@ -130,9 +128,11 @@
   ];
 
   hosts = {
+    chronicle = [ "codex" ];
     clean = [ "agents" "claude" "codex" "gemini" ];
     drafts-ledger = [ "agents" "codex" "gemini" "omp-skills" "skillshub" ];
     manage-taskboard = [ "agents" "gemini" ];
+    omp-completion-and-advisor = [ "omp" ];
     seeded-landing-direction = [ "agents" "codex" "gemini" "skillshub" ];
     simplify = [ "agents" "codex" "gemini" "omp-skills" ];
     surge = [ "agents" "claude" "codex" "gemini" ];

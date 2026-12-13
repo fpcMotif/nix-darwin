@@ -14,11 +14,11 @@
 
 ## Delegation
 
-- **Zero-LLM first**: Run deterministic bulk work via `swarm-run dag`, `sg -U`, or one compound script before spawning subagents.
+- **Zero-LLM first**: Run deterministic bulk work via `swarm-run cmd` (parallel checks), `swarm-run dag -` / `fanout -` (stdin, no temp files), or `sg -U` before spawning subagents.
 - **Parallel waves**: Decompose into a DAG and dispatch each disjoint wave in one turn (`run_in_background`). Never serialize independent workers.
 - **Scope**: Work here unless disjoint files, context sweeps, or fresh checks. Match concurrency to disjoint slices (default <=12).
-- **Pre-packed brief**: Pass goal, constraints, exact `file:line`, shared types, owned paths, checkout path, verify command, and compact return shape.
-- **Batch and verify**: Workers batch independent tool calls per turn, write large details to disk, and return concise verdicts. Parent verifies 100% slice coverage, retries failed shards only, and verifies the integrated diff.
+- **Pre-packed brief**: Run `swarm-run recon DIR --files ...` once; pass goal, constraints, exact `file:line`, shared types, owned paths, checkout path, verify command, and compact return shape.
+- **Batch and verify**: Workers batch independent tool calls per turn, write large details to disk, and return concise verdicts. Parent gates 100% slice coverage/disjointness via `swarm-run gate -`, retries failed shards only, and verifies the integrated diff.
 
 ## Completion
 
