@@ -6,8 +6,8 @@ let
   eager = tools: lib.genAttrs tools (_: { eager = true; });
   mcpSeed = {
     fff = {
-      command = "${pkgs.martin.fff-mcp}/bin/fff-mcp";
-      args = [ "--no-update-check" ];
+      command = "${pkgs.martin.claude-hooks}/bin/fff-mcp-agy";
+      args = [ "${pkgs.martin.fff-mcp}/bin/fff-mcp" "--no-update-check" ];
       tools = eager [ "find_files" "grep" "multi_grep" ];
     };
     vesalius = {
@@ -75,6 +75,31 @@ in
         fi
       fi
     done
+  '';
+
+  home.activation.antigravityPruneDuplicatePlugins = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    agentSkills="${homeDir}/.gemini/config/plugins/agent-skills"
+    if [ -e "$agentSkills" ] || [ -L "$agentSkills" ]; then
+      if [ -n "''${DRY_RUN:-}" ]; then
+        echo "antigravity-prune-plugins: would remove $agentSkills" >&2
+      else
+        rm -rf -- "$agentSkills"
+        echo "antigravity-prune-plugins: removed $agentSkills" >&2
+      fi
+    fi
+
+    cfArtifacts="${homeDir}/.gemini/config/plugins/cloudflare/skills/artifacts"
+    cfDisabled="${homeDir}/.gemini/config/plugins/cloudflare/skills-disabled"
+    if [ -e "$cfArtifacts" ] || [ -L "$cfArtifacts" ]; then
+      if [ -n "''${DRY_RUN:-}" ]; then
+        echo "antigravity-prune-plugins: would move $cfArtifacts to $cfDisabled/artifacts" >&2
+      else
+        mkdir -p "$cfDisabled"
+        rm -rf -- "$cfDisabled/artifacts"
+        mv -- "$cfArtifacts" "$cfDisabled/artifacts"
+        echo "antigravity-prune-plugins: moved $cfArtifacts to $cfDisabled/artifacts" >&2
+      fi
+    fi
   '';
 
   home.activation.antigravityWorkflows = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
