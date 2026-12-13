@@ -238,6 +238,15 @@ lib.fix (checks: {
     vplan_ok=$(swarm-run verify "$work/vproj" --plan)
     printf '%s\n' "$vplan_ok" | jq -e '.planned_only == true and .total == 2 and (.checks | map(.id)) == ["typecheck","lint"]' >/dev/null
 
+    query_ok=$(printf '{"cwd":"%s/ws","queries":[{"id":"o","kind":"outline","paths":["a.go"]},{"id":"f","kind":"files","target":"a.go"}]}' "$work" | swarm-run query -)
+    printf '%s\n' "$query_ok" | jq -e '.total == 2 and (.results[0].output | contains("func Foo"))' >/dev/null
+
+    edit_ok=$(jq -cn --arg cwd "$work/ws" '{cwd:$cwd,edits:[{path:"a.go",hunks:[{target:"func Foo() {}",replacement:"func Foo() int { return 7 }"}]}],verify:"grep -q \"return 7\" a.go"}' | swarm-run edit -)
+    printf '%s\n' "$edit_ok" | jq -e '.complete == true and .applied == 1 and .verify.status == "PASS"' >/dev/null
+
+    mcp_ok=$(printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://%s/ws"}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' "$work" | swarm-run mcp)
+    printf '%s\n' "$mcp_ok" | jq -se 'length == 2 and (.[1].result.tools | length) == 3' >/dev/null
+
     mkdir -p "$work/slice-ok/sub" "$work/slice-overlap/sub"
     git -C "$work/slice-ok" init -q
     git -C "$work/slice-ok" config user.email t@t.local

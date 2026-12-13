@@ -236,6 +236,19 @@ static int run_context_handoff(const JVal *root, const char *mode) {
   return 0;
 }
 
+static bool has_agy_read_ext(const char *path) {
+  static const char *const exts[] = {
+    ".zig", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
+    ".py", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".java", ".kt", ".sh"
+  };
+  size_t plen = strlen(path);
+  for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); i++) {
+    size_t elen = strlen(exts[i]);
+    if (plen >= elen && strcmp(path + plen - elen, exts[i]) == 0) return true;
+  }
+  return false;
+}
+
 static bool has_subpath_arg(const char *s) {
   return re_match_line(s, "(^|[[:space:]])[^-[:space:]][^[:space:]]*/", 0);
 }
@@ -355,10 +368,22 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out)
               }
               long lines = count_file_lines(path.data);
               if (lines > max_lines) {
-                buf_printf(deny_out,
-                           "search-guard: %s has %ld lines. Outline with codedb, then "
-                           "'bat -pp -r A:B %s' or Read offset/limit.",
-                           f, lines, f);
+                if (re_match_line(path.data, "[.](ts|tsx|swift)$", 0)) {
+                  buf_printf(deny_out,
+                             "search-guard: %s has %ld lines. Outline with 'vesalius outline %s', then "
+                             "'bat -pp -r A:B %s' or Read offset/limit.",
+                             f, lines, f, f);
+                } else if (has_agy_read_ext(path.data)) {
+                  buf_printf(deny_out,
+                             "search-guard: %s has %ld lines. Outline with codedb or 'swarm-run recon --files %s', then "
+                             "'bat -pp -r A:B %s' or Read offset/limit.",
+                             f, lines, f, f);
+                } else {
+                  buf_printf(deny_out,
+                             "search-guard: %s has %ld lines. Find span with 'bgrep -n PAT %s', then "
+                             "'bat -pp -r A:B %s' or Read offset/limit.",
+                             f, lines, f, f);
+                }
                 buf_free(&path);
                 free(f);
                 free(seg);
@@ -2694,6 +2719,52 @@ static void agy_allow_overwrite(const char *rewritten) {
   buf_free(&out);
 }
 
+static int run_agent_guard(const JVal *root) {
+  if (!root) return 0;
+  const JVal *ti = jobj_get(root, "tool_input");
+  if (!ti || ti->type != J_OBJ) return 0;
+  const char *model = jobj_str(ti, "model");
+  if (model && model[0]) return 0;
+  const char *stype = jobj_str(ti, "subagent_type");
+  const char *tier = "sonnet";
+  if (stype && (strcmp(stype, "statusline-setup") == 0 || strcmp(stype, "claude-code-guide") == 0)) {
+    tier = "haiku";
+  }
+  Buf out;
+  buf_init(&out);
+  buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"updatedInput\":{");
+  bool first = true;
+  bool wrote_model = false;
+  for (size_t i = 0; i < ti->u.obj.len; i++) {
+    const char *k = ti->u.obj.entries[i].key;
+    if (!first) buf_putc(&out, ',');
+    first = false;
+    jwrite_str(&out, k);
+    buf_putc(&out, ':');
+    if (strcmp(k, "model") == 0) {
+      jwrite_str(&out, tier);
+      wrote_model = true;
+    } else {
+      jwrite_val(&out, ti->u.obj.entries[i].val);
+    }
+  }
+  if (!wrote_model) {
+    if (!first) buf_putc(&out, ',');
+    buf_put(&out, "\"model\":");
+    jwrite_str(&out, tier);
+  }
+  buf_put(&out, "},\"additionalContext\":");
+  Buf ctx;
+  buf_init(&ctx);
+  buf_printf(&ctx, "agent-guard defaulted subagent model to %s (set explicit model to override).", tier);
+  jwrite_str(&out, ctx.data);
+  buf_free(&ctx);
+  buf_put(&out, "}}\n");
+  fwrite(out.data, 1, out.len, stdout);
+  buf_free(&out);
+  return 0;
+}
+
 static int agy_allow(void) {
   printf("{\"decision\":\"allow\"}\n");
   return 0;
@@ -2722,19 +2793,6 @@ static bool arg_is_present(const JVal *args, const char *key) {
   if (!v || v->type == J_NULL) return false;
   if (v->type == J_STR) return v->u.s[0] != '\0';
   return true;
-}
-
-static bool has_agy_read_ext(const char *path) {
-  static const char *const exts[] = {
-    ".zig", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
-    ".py", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".java", ".kt", ".sh"
-  };
-  size_t plen = strlen(path);
-  for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); i++) {
-    size_t elen = strlen(exts[i]);
-    if (plen >= elen && strcmp(path + plen - elen, exts[i]) == 0) return true;
-  }
-  return false;
 }
 
 static int run_external_guard(const char *script_path, const char *payload, Buf *reason_out) {
@@ -2845,22 +2903,70 @@ static void spawn_codedb_reindex(const char *cwd) {
 
 static void agy_snapshot(const char *cwd) {
   static const char *const markers[] = {
-    ".jj", ".git", "AGENTS.md", "flake.nix", "package.json", "tsconfig.json",
-    "Package.swift", "Cargo.toml", "go.mod", "pyproject.toml", "build.zig", "src", "tests"
+    ".jj", ".git", "AGENTS.md", "CLAUDE.md", "GLOSSARY.md", "flake.nix", "justfile",
+    "hk.pkl", "package.json", "tsconfig.json", "Package.swift", "Cargo.toml",
+    "go.mod", "pyproject.toml", "build.zig", "codedb.snapshot", "src", "lib",
+    "pkgs", "modules", "tools", "cmd", "internal", "apps", "packages", "scripts",
+    "docs", "tests"
   };
-  Buf found;
-  buf_init(&found);
+  Buf msg;
+  buf_init(&msg);
+  bool any_marker = false;
+  bool has_jj = false;
+  bool has_git = false;
+  bool has_snap = false;
   for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) {
     char path[PATH_MAX];
     int n = snprintf(path, sizeof(path), "%s/%s", cwd, markers[i]);
-    if (n > 0 && (size_t)n < sizeof(path) && access(path, F_OK) == 0)
-      buf_printf(&found, " %s", markers[i]);
+    if (n > 0 && (size_t)n < sizeof(path) && access(path, F_OK) == 0) {
+      if (!any_marker) {
+        buf_put(&msg, "Workspace markers:");
+        any_marker = true;
+      }
+      struct stat mst;
+      bool is_dir = (markers[i][0] != '.' && stat(path, &mst) == 0 && S_ISDIR(mst.st_mode));
+      buf_printf(&msg, " %s%s", markers[i], is_dir ? "/" : "");
+      if (strcmp(markers[i], ".jj") == 0) has_jj = true;
+      if (strcmp(markers[i], ".git") == 0) has_git = true;
+      if (strcmp(markers[i], "codedb.snapshot") == 0) has_snap = true;
+    }
   }
-  if (found.len)
-    printf("{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":\"Workspace markers:%s\"}}]}\n", found.data);
-  else
+  if (!any_marker) {
     puts("{}");
-  buf_free(&found);
+    buf_free(&msg);
+    return;
+  }
+  if (has_git) {
+    char hpath[PATH_MAX];
+    int hn = snprintf(hpath, sizeof(hpath), "%s/.git/HEAD", cwd);
+    if (hn > 0 && (size_t)hn < sizeof(hpath)) {
+      FILE *hf = fopen(hpath, "r");
+      if (hf) {
+        char hbuf[128];
+        if (fgets(hbuf, sizeof(hbuf), hf)) {
+          size_t hl = strlen(hbuf);
+          while (hl > 0 && (hbuf[hl - 1] == '\n' || hbuf[hl - 1] == '\r')) hbuf[--hl] = '\0';
+          if (hl > 0) buf_printf(&msg, "\nVCS: %s (%s)", has_jj ? "jj+git" : "git", hbuf);
+        }
+        fclose(hf);
+      }
+    }
+  } else if (has_jj) {
+    buf_put(&msg, "\nVCS: jj");
+  }
+  if (has_snap) {
+    buf_put(&msg, " | Index: codedb.snapshot ready");
+  } else if (has_jj || has_git) {
+    buf_put(&msg, " | Index: codedb warming");
+  }
+  Buf out;
+  buf_init(&out);
+  buf_put(&out, "{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":");
+  jwrite_str(&out, msg.data);
+  buf_put(&out, "}}]}\n");
+  fwrite(out.data, 1, out.len, stdout);
+  buf_free(&out);
+  buf_free(&msg);
 }
 
 static int run_agy_guard(const JVal *root, int argc, char **argv) {
@@ -3023,14 +3129,15 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     buf_free(&reason);
   }
 
+  free(active_cmd);
   jval_free(croot);
   buf_free(&claude_payload);
-  free(active_cmd);
-  if (rewritten_cmd) {
+  if (rewritten_cmd && strcmp(rewritten_cmd, cmd) != 0) {
     agy_allow_overwrite(rewritten_cmd);
     free(rewritten_cmd);
     return 0;
   }
+  free(rewritten_cmd);
   return agy_allow();
 }
 
@@ -3074,6 +3181,8 @@ int main(int argc, char **argv) {
     rc = run_browser_file_guard(root);
   } else if (strcmp(cmd, "context-handoff") == 0) {
     rc = run_context_handoff(root, (arg_idx < argc) ? argv[arg_idx] : NULL);
+  } else if (strcmp(cmd, "agent-guard") == 0) {
+    rc = run_agent_guard(root);
   } else if (strcmp(cmd, "agy-guard") == 0) {
     rc = run_agy_guard(root, argc - arg_idx, argv + arg_idx);
   } else {

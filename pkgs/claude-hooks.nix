@@ -18,7 +18,7 @@ stdenv.mkDerivation {
     runHook preInstall
     install -Dm0755 claude-hooks $out/bin/claude-hooks
     install -Dm0755 fff-mcp-agy $out/bin/fff-mcp-agy
-    for name in pre-bash shell-guard search-guard pr-body-guard browser-file-guard context-handoff shell-routing agy-guard; do
+    for name in pre-bash shell-guard search-guard pr-body-guard browser-file-guard context-handoff shell-routing agent-guard agy-guard; do
       ln -s claude-hooks "$out/bin/$name"
     done
     runHook postInstall
