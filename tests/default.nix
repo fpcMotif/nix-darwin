@@ -167,6 +167,12 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.git pkgs.jujutsu pkgs.coreutils pkgs.gawk pkgs.gnugrep ];
     args = [ (lib.getExe pkgs.martin.agent-checkout) ];
   };
+  unit-worktrunk-marker = onlyOn "darwin" "unit-worktrunk-marker"
+    (shellTest "unit-worktrunk-marker" {
+      script = ./unit/worktrunk-marker-test.sh;
+      inputs = [ pkgs.git pkgs.coreutils ];
+      args = [ self.darwinConfigurations."f".config.home-manager.users.martinfan.home.file.".claude/hooks/worktrunk-marker.sh".source ];
+    });
   unit-doc-lock = shellTest "unit-doc-lock" {
     script = ../modules/home/doc-lock/doc-lock-test.sh;
     inputs = [ pkgs.jq pkgs.git pkgs.jujutsu pkgs.coreutils pkgs.python3 ];

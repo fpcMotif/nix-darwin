@@ -37,20 +37,21 @@ let
     { event = "WorktreeCreate"; matcher = ""; command = "$HOME/.claude/hooks/agent-checkout create"; }
     { event = "WorktreeRemove"; matcher = ""; command = "$HOME/.claude/hooks/agent-checkout remove"; }
   ];
-  markerScript = pkgs.writeShellApplication {
+  markerScript = pkgs.stdenv.mkDerivation {
     name = "worktrunk-marker";
-    runtimeInputs = [ worktrunk.package ];
-    # UserPromptSubmit feeds plain stdout into Claude's context, so all output
-    # is dropped. Outside a git branch wt fails, and the marker is skipped.
-    text = ''
-      case "''${1:-}" in
-        working) args=(set 🤖) ;;
-        waiting) args=(set 💬) ;;
-        clear) args=(clear) ;;
-        *) exit 0 ;;
-      esac
-      wt config state marker "''${args[@]}" </dev/null >/dev/null 2>&1 || true
+    src = ../../../pkgs/claude-hooks;
+    dontConfigure = true;
+    buildPhase = ''
+      runHook preBuild
+      $CC -O2 -Wall -Wextra -Werror -std=c11 -DWT_BIN="\"${lib.getExe worktrunk.package}\"" -o worktrunk-marker worktrunk-marker.c
+      runHook postBuild
     '';
+    installPhase = ''
+      runHook preInstall
+      install -Dm0755 worktrunk-marker $out/bin/worktrunk-marker
+      runHook postInstall
+    '';
+    meta.mainProgram = "worktrunk-marker";
   };
 in
 {

@@ -1,15 +1,29 @@
-{ writeShellApplication
-, coreutils
-, gawk
+{ stdenv
 , git
-, gnugrep
-, jq
 , jujutsu
 }:
 
-# wt stays off runtimeInputs: the script uses it only when the workspace backend installs it.
-writeShellApplication {
-  name = "agent-checkout";
-  runtimeInputs = [ coreutils gawk git gnugrep jq jujutsu ];
-  text = builtins.readFile ../modules/home/workspace-backend/agent-checkout.sh;
+stdenv.mkDerivation {
+  pname = "agent-checkout";
+  version = "0.2.0";
+  src = ./claude-hooks;
+
+  dontConfigure = true;
+
+  buildPhase = ''
+    runHook preBuild
+    $CC -O2 -Wall -Wextra -Werror -std=c11 \
+      -DGIT_BIN_DIR="\"${git}/bin\"" \
+      -DJJ_BIN_DIR="\"${jujutsu}/bin\"" \
+      -o agent-checkout agent-checkout.c -lpthread
+    runHook postBuild
+  '';
+
+  installPhase = ''
+    runHook preInstall
+    install -Dm0755 agent-checkout $out/bin/agent-checkout
+    runHook postInstall
+  '';
+
+  meta.mainProgram = "agent-checkout";
 }

@@ -47,6 +47,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-shell-routing`                | The shell-routing hook adds the shell routes as session-start context, and CLAUDE.md does not repeat them. |
 | `unit-recall`                       | `recall` reads earlier agent sessions for the current folder. |
 | `unit-agent-checkout`               | `agent-checkout` makes a fresh JJ workspace or Git worktree for a host agent, lands its commits under `@`, and removes it. |
+| `unit-worktrunk-marker`             | `worktrunk-marker` sets Worktrunk markers only on active Git branches and skips `wt` in `.jj` repos and non-git folders with empty stdout. |
 | `unit-fast-home-files`              | The C `home-files-builder` produces the same `home-manager-files` tree as Home Manager's own bash builder: same paths, types, modes, link targets, and file contents. |
 | `unit-doc-lock`                     | `doc-lock` blocks an agent's new comments at commit for Claude Code, Codex, pi, and omp, and passes a human commit or a granted session. |
 | `unit-doc-lock-extension`           | The pi doc-lock extension blocks a comment edit, a hashline comment, and a Markdown write, names the comment in its reason, and blocks when the checker cannot start. |
