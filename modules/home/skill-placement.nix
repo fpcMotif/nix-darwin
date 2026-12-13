@@ -97,8 +97,7 @@ let
       claudeSlashOnly = true;
     };
     fast-orchestration = {
-      description = "Speed up sub-agent waves with parallel DAGs, pre-packed briefs, and coverage gates.";
-      claudeSlashOnly = true;
+      description = "Batch checks, sharded DAGs, and subagent waves via swarm-run and agent-checkout.";
     };
     installer = {
       description = "Audit and run remote shell installers through ax and bashka without curl.";

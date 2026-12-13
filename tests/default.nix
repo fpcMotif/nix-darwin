@@ -294,6 +294,20 @@ lib.fix (checks: {
 
     bench=$(swarm-run bench --tasks 40 --work-ms 30 --concurrency 40)
     printf '%s\n' "$bench" | jq -e '.completeness_ok == true and .speedup > 5' >/dev/null
+
+    skill_doc=${../modules/home/skills/user/fast-orchestration/SKILL.md}
+    grep -qF -- '--files src/a.ts,src/b.ts' "$skill_doc"
+    grep -qF '"owned_globs"' "$skill_doc"
+    grep -qF '"shard_id"' "$skill_doc"
+    grep -qF '"cmd_template"' "$skill_doc"
+    if grep -qE -- '--files [^,[:space:]]+ [^-[:space:]]' "$skill_doc"; then
+      echo "fast-orchestration SKILL.md uses space-separated --files" >&2
+      exit 1
+    fi
+    if grep -qF '"expected":' "$skill_doc"; then
+      echo "fast-orchestration SKILL.md uses stale gate schema" >&2
+      exit 1
+    fi
     touch "$out"
   '';
   unit-claude-settings-ownership = callTest ./unit/claude-settings-ownership-test.nix { };

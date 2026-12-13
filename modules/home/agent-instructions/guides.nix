@@ -21,7 +21,7 @@ let
     builtins.toFile "${name}-guides.md" (''
       ## Guides
 
-      - **Develop**: Read `~/${toolingTarget}` for shell, env, VCS, hooks, worktrees, JJ workspaces.
+      - **Develop**: Read `~/${toolingTarget}` for shell, env, VCS, hooks, subagent waves, JJ workspaces.
       - **Languages**: Read `${languagesDir}/typescript.md`, python.md, go.md, rust.md, zig.md (TypeScript, Python, Go, Rust, Zig).
     '' + lib.optionalString (documentsTarget != null) ''
       - **Documents**: Read `~/${documentsTarget}` for issues, specs, PRDs, ADRs, `GLOSSARY.md`.

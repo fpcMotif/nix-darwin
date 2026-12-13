@@ -15,7 +15,6 @@ Pick the first matching route per question using exposed names, and query anothe
 ## Batch work
 
 Issue independent lookups and edits in one turn; stop once answered. Pass an `Edits` array of unique `Target`/`Replacement` pairs to `edit_file` for disjoint changes in one file (merge overlaps).
-- **Orchestrate**: Run `swarm-run recon` before briefs, `swarm-run cmd` or `swarm-run dag -` / `fanout -` via stdin (no temp files) for bulk work, `swarm-run gate -` for coverage, and `agent-checkout create-many` / `land` for parallel JJ workspaces.
 
 ## Shell
 

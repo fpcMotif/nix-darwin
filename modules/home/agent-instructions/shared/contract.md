@@ -14,11 +14,11 @@
 
 ## Delegation
 
-- **Zero-LLM first**: Run deterministic bulk work via `swarm-run cmd` (parallel checks), `swarm-run dag -` / `fanout -` (stdin, no temp files), or `sg -U` before spawning subagents.
-- **Parallel waves**: Decompose into a DAG and dispatch each disjoint wave in one turn (`run_in_background`). Never serialize independent workers.
-- **Scope**: Work here unless disjoint files, context sweeps, or fresh checks. Match concurrency to disjoint slices (default <=12).
-- **Pre-packed brief**: Run `swarm-run recon DIR --files ...` once; pass goal, constraints, exact `file:line`, shared types, owned paths, checkout path, verify command, and compact return shape.
-- **Batch and verify**: Workers batch independent tool calls per turn, write large details to disk, and return concise verdicts. Parent gates 100% slice coverage/disjointness via `swarm-run gate -`, retries failed shards only, and verifies the integrated diff.
+- **Zero-LLM first**: Batch parallel checks with `swarm-run cmd`, AST edits with `sg -U`, and dependent or sharded shell runs by piping JSON to `swarm-run dag -` or `swarm-run fanout -`.
+- **Parallel waves**: Partition edits into disjoint file slices and dispatch each ready wave in one turn (`run_in_background`).
+- **Scope**: Work inline unless tasks split across disjoint files, context sweeps, or fresh checks (cap concurrency at 12).
+- **Pre-packed brief**: Run `swarm-run recon DIR --files a,b` once; pass goal, constraints, exact `file:line`, shared types, owned globs, checkout path, verify command, and compact return shape.
+- **Gate and land**: Workers batch tool calls per turn, write large details to disk, and return concise verdicts. Before `agent-checkout land`, pipe the slice spec to `swarm-run gate -` until `completeness_ok` and `disjoint_ok` pass, retry failed shards only, and verify the integrated diff.
 
 ## Completion
 
