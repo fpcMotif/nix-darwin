@@ -16,7 +16,7 @@ Scope paths/globs explicitly. `-c` counts lines, not matches. `-uu` adds hidden/
 
 - `codedb` enclosing-function labels err in loops/lambdas. Confirm the span.
 - `codedb` skips `node_modules` and >2 MiB files (`bgrep` covers them).
-- Never pass `bgrep -r` (means `--replace`).
+- Never pass `bgrep -r` (means `--replace`) or `-E` (means `--encoding`).
 - `vesalius` and `codedb` are CLIs with no MCP server. `mcp__codedb__*` does not exist.
 - `ls` is `eza`, so `ls -t` demands `--time` (use `command ls -t`, or `fd -x stat`).
 - Check comments near client limits for server constants, then `bgrep -w` them.
