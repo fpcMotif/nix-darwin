@@ -93,6 +93,7 @@ let
     martin.drafts-mcp-server
     martin.traits
     martin.vesalius-bin
+    martin.zerolang-bin
   ];
 in
 {
