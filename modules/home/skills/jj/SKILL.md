@@ -35,6 +35,8 @@ jj pr <name> -m "type(scope): msg" -F /path/to/body.md --land -- path/a path/b
 nix run .#martin.jj-pr -- <name> -m "type(scope): msg" -t "PR title" -F /path/to/body.md --land
 ```
 
+- **Start on trunk**: begin your own change with `jj new 'trunk()'` when `trunk()..@` already holds unpushed work, so the PR carries only your commits. `trunk()` is the branch PRs merge into; if recent PRs target another branch, set it with `jj config set --repo 'revset-aliases."trunk()"' 'dev@origin'`.
+- **hk gate**: `jj pr` runs `hk check` on the base..head files before pushing when the repo root has `hk.pkl`. A failure pushes nothing.
 - **Flag check**: an older installed `jj pr` lacks `-m`, `--land`, or paths. If `jj pr` rejects one of them, run `jj commit -m MSG [PATHS]`, then `jj pr <name> -F FILE`, then `gh pr merge`.
 
 - **Gate on CI**: `--land` merges at once. Use `--land --wait` to merge only after the PR's checks pass. A failed check leaves the PR open.

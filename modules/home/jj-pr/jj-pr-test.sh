@@ -110,6 +110,12 @@ chmod +x "$work/bin/gh"
     '[ ! -f "$GH_STATE/doc-lock-refuse" ] || { echo "doc-lock: a.txt gains new or reworded comments:" >&2; exit 1; }'
 } >"$work/bin/doc-lock"
 chmod +x "$work/bin/doc-lock"
+{
+  printf '#!%s\n' "$BASH"
+  printf '%s\n' 'printf "%s\n" "$*" >>"$GH_STATE/hk.log"' \
+    '[ ! -f "$GH_STATE/hk-refuse" ] || { echo "hk: lint failed on a.txt" >&2; exit 1; }'
+} >"$work/bin/hk"
+chmod +x "$work/bin/hk"
 export PATH=$work/bin:$PATH
 
 fail() {
@@ -177,7 +183,19 @@ expect_output "$work/out" "nothing was pushed" "the doc-lock refusal does not sa
 [ -z "$(remote_at feat/a)" ] || fail "pushed past a doc-lock refusal"
 pass "a doc-lock refusal stops the push"
 
+touch "$GH_STATE/hk-refuse" hk.pkl
+expect_failure "$work/out" "$jj_pr" feat/a -F "$body"
+rm "$GH_STATE/hk-refuse" hk.pkl
+expect_output "$work/out" "lint failed on a.txt" "the hk failure is not shown"
+expect_output "$work/out" "nothing was pushed" "the hk failure does not say the push stopped"
+expect_output "$GH_STATE/hk.log" "check --cd $repo --stash none --from-ref $(commit_id main) --to-ref $(commit_id @-)" \
+  "hk did not check main..feat/a"
+[ -z "$(remote_at feat/a)" ] || fail "pushed past an hk failure"
+pass "an hk check failure stops the push"
+
+rm "$GH_STATE/hk.log"
 "$jj_pr" feat/a -F "$body" >"$work/out" 2>&1
+[ ! -f "$GH_STATE/hk.log" ] || fail "ran hk in a repo without hk.pkl"
 expect_output "$GH_STATE/doc-lock.log" "range $(commit_id main) $(commit_id feat/a)" "doc-lock did not check main..feat/a"
 [ "$(remote_at feat/a)" = "$(commit_id feat/a)" ] || fail "feat/a not pushed"
 expect_output "$GH_LOG" "pr create -R acme/widget --head feat/a --base main --title feat(a): add a --body-file $body" \
