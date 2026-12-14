@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, inputs, lib, pkgs, ... }:
 
 let
   inherit (config.martin.agentSurface) skillTargetDirs;
@@ -62,13 +62,15 @@ let
     map (host: lib.throwIfNot (hostDirs ? ${host}) "skill ${id}: unknown host '${host}'" host) names;
 
   skillRoots = [ ./skills/user ./skills/project ];
+  pinned = import ./skill-bundle/pinned.nix { inherit inputs lib; };
   skillSource = id:
     let
-      matches = lib.filter (root: builtins.pathExists (root + "/${id}")) skillRoots;
+      candidates = map (root: root + "/${id}") skillRoots ++ lib.optional (pinned ? ${id}) pinned.${id};
+      matches = lib.filter builtins.pathExists candidates;
     in
     lib.throwIf (builtins.length matches != 1)
-      "skill '${id}' must exist in exactly one of skills/user or skills/project (found ${toString (builtins.length matches)})"
-      ((builtins.head matches) + "/${id}");
+      "skill '${id}' needs exactly one local or pinned source (found ${toString (builtins.length matches)})"
+      (builtins.head matches);
   skillHosts = import ./skills/hosts.nix;
   placedAudienceIds = removeAttrs skillHosts [ "hosts" ];
   placedIds = lib.concatLists (lib.attrValues placedAudienceIds) ++ lib.attrNames skillHosts.hosts;
@@ -316,8 +318,33 @@ let
       sed -i '/^[[:space:]]*disable-model-invocation:[[:space:]]*true[[:space:]]*$/d' "$out/SKILL.md"
     fi
   '';
+  pinnedOverrides = {
+    antithesis-agent-browser = ''
+      install -m 0444 ${./skill-bundle/antithesis/download-logs-from-url.sh} "$out/assets/download-logs-from-url.sh"
+    '';
+    antithesis-debug = ''
+      install -m 0444 ${./skill-bundle/antithesis/download-mvd-log.sh} "$out/assets/download-mvd-log.sh"
+    '';
+    antithesis-query-logs = ''
+      chmod -x "$out/assets/build-url.py"
+    '';
+    antithesis-setup = ''
+      install -m 0444 ${./skill-bundle/antithesis/setup-complete.sh} "$out/assets/antithesis/setup-complete.sh"
+    '';
+    antithesis-setup-k8s = ''
+      for ref in directory-init validate-local validate-snouty; do
+        test -s "$out/references/$ref.md"
+        echo >> "$out/references/$ref.md"
+      done
+    '';
+    skill-creator = ''
+      substituteInPlace "$out/references/schemas.md" --replace-fail claude-sonnet-4-20250514 claude-sonnet-5-5
+      echo >> "$out/scripts/__init__.py"
+      echo >> "$out/scripts/quick_validate.py"
+    '';
+  };
   resolveSkillSources = id: source:
-    if builtins.isPath source && dietSpecs ? ${id} then
+    if (builtins.isPath source || pinned ? ${id}) && dietSpecs ? ${id} then
       let
         spec = dietSpecs.${id};
         claudeSlashOnly = spec.claudeSlashOnly or false;
@@ -344,6 +371,7 @@ let
             mkdir -p "$out"
             cp -R "${source}/." "$out/"
             find "$out" ! -type l -exec chmod u+w {} +
+            ${pinnedOverrides.${id} or ""}
             ${lib.optionalString (useClaude && overlay) ''
               cp -R "${source}/claude/." "$out/"
               find "$out" ! -type l -exec chmod u+w {} +

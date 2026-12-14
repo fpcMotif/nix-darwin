@@ -40,6 +40,16 @@
       flake = false;
     };
 
+    antithesis-skills = {
+      url = "github:antithesishq/antithesis-skills/75bba77a1412e4eec65519a6d681b46bd532b3c7";
+      flake = false;
+    };
+
+    anthropic-skills = {
+      url = "github:anthropics/skills/c82f95bc9d46711013adb11f692bcd915f559ce0";
+      flake = false;
+    };
+
     mattpocock-skills = {
       url = "github:mattpocock/skills/main";
       flake = false;
