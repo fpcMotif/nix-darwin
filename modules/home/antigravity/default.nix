@@ -10,11 +10,6 @@ let
       args = [ "${pkgs.martin.fff-mcp}/bin/fff-mcp" "--no-update-check" ];
       tools = eager [ "find_files" "grep" "multi_grep" ];
     };
-    vesalius = {
-      command = "${pkgs.martin.vesalius-bin}/bin/vesalius";
-      args = [ "mcp" ];
-      tools = eager [ "usages" ];
-    };
     codedb = {
       command = "${homeDir}/bin/codedb";
       args = [ "mcp" ];
@@ -24,6 +19,12 @@ let
       command = "${pkgs.martin.swarm-run}/bin/swarm-run";
       args = [ "mcp" ];
       tools = eager [ "code_query" "code_edit" "code_check" ];
+    };
+  } // lib.optionalAttrs (lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.martin.vesalius-bin) {
+    vesalius = {
+      command = "${pkgs.martin.vesalius-bin}/bin/vesalius";
+      args = [ "mcp" ];
+      tools = eager [ "usages" ];
     };
   };
   mcpSeedJson = builtins.toJSON mcpSeed;

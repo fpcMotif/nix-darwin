@@ -33,6 +33,7 @@ let
   hostChecks = prefix: includeActivation: configuration:
     let
       home = configuration.config.home-manager.users.${user};
+      seed = home.home.activation.antigravityMcp.data;
 
       surfaces = {
         session-variables = lib.concatStringsSep "\n"
@@ -48,7 +49,12 @@ let
           (lib.mapAttrsToList (_: v: v.data) home.home.activation);
       };
     in
-    lib.mapAttrsToList
+    [
+      (helpers.assertTest "${prefix}-antigravity-linux-servers"
+        (!(lib.hasInfix "vesalius" seed)
+        && lib.all (tool: lib.hasInfix tool seed) [ "fff-mcp" "codedb_context" "code_query" ])
+        "${prefix} must seed FFF, CodeDB and swarm-run without Darwin-only Vesalius")
+    ] ++ lib.mapAttrsToList
       (surface: text:
         let offenders = offendersIn text;
         in helpers.assertTest "${prefix}-no-darwin-leak-${surface}"
