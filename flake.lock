@@ -37,6 +37,40 @@
         "type": "github"
       }
     },
+    "anthropic-skills": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796405336,
+        "narHash": "sha256-nRGOpLtU+chTbXIm5j9nKTLWFhGz4I16NF3f0GAZibU=",
+        "owner": "anthropics",
+        "repo": "skills",
+        "rev": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "anthropics",
+        "repo": "skills",
+        "rev": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+        "type": "github"
+      }
+    },
+    "antithesis-skills": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1788846980,
+        "narHash": "sha256-EW7bET7zCaBcU4Oe7A7onH8iXmgpyKOhplGYZhGL/UM=",
+        "owner": "antithesishq",
+        "repo": "antithesis-skills",
+        "rev": "75bba77a1412e4eec65519a6d681b46bd532b3c7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "antithesishq",
+        "repo": "antithesis-skills",
+        "rev": "75bba77a1412e4eec65519a6d681b46bd532b3c7",
+        "type": "github"
+      }
+    },
     "auto-optimize": {
       "flake": false,
       "locked": {
@@ -365,6 +399,8 @@
       "inputs": {
         "addy-agent-skills": "addy-agent-skills",
         "agent-skills": "agent-skills",
+        "anthropic-skills": "anthropic-skills",
+        "antithesis-skills": "antithesis-skills",
         "auto-optimize": "auto-optimize",
         "better-github-skill": "better-github-skill",
         "charm-nur": "charm-nur",

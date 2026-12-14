@@ -25,6 +25,7 @@ let
   userRoot = self + "/modules/home/skills/user";
   projectRoot = self + "/modules/home/skills/project";
   skillHosts = import (self + "/modules/home/skills/hosts.nix");
+  pinned = import (self + "/modules/home/skill-bundle/pinned.nix") { inherit inputs lib; };
   placedIds = lib.concatLists (builtins.attrValues (removeAttrs skillHosts [ "hosts" ]))
     ++ builtins.attrNames skillHosts.hosts;
   dirNames = root: builtins.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir root));
@@ -32,7 +33,7 @@ let
   projectDirs = dirNames projectRoot;
   overlapDirs = lib.intersectLists userDirs projectDirs;
   allClassifiedDirs = userDirs ++ projectDirs;
-  dirPathOf = id: if builtins.elem id userDirs then userRoot + "/${id}" else projectRoot + "/${id}";
+  dirPathOf = id: pinned.${id} or (if builtins.elem id userDirs then userRoot + "/${id}" else projectRoot + "/${id}");
 in
 helpers.testSuite "skill-drift" (
   (map
@@ -60,10 +61,15 @@ helpers.testSuite "skill-drift" (
     vendored)
 
   ++ [
+    (helpers.assertTest "skill-drift-pinned-sources"
+      (lib.all (id: !(builtins.elem id allClassifiedDirs))
+        (skillHosts.pack-antithesis ++ [ "skill-creator" ]))
+      "pinned skills must not have shadow copies in either local skill root")
+
     (helpers.assertTest "skill-drift-personal-source-complete"
       (placedIds != [ ]
       && overlapDirs == [ ]
-      && sorted allClassifiedDirs == sorted (lib.unique placedIds)
+      && sorted (allClassifiedDirs ++ builtins.attrNames pinned) == sorted (lib.unique placedIds)
       && lib.all
         (id:
           let dir = dirPathOf id; in
@@ -103,8 +109,7 @@ helpers.testSuite "skill-drift" (
             || { echo "$id: missing non-empty description" >&2; exit 1; }
         }
         ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (self + "/modules/home/skills/${id}")} ${lib.escapeShellArg id}'') vendored}
-        ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (userRoot + "/${id}")} ${lib.escapeShellArg id}'') userDirs}
-        ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (projectRoot + "/${id}")} ${lib.escapeShellArg id}'') projectDirs}
+        ${lib.concatMapStringsSep "\n" (id: ''check_skill ${lib.escapeShellArg (dirPathOf id)} ${lib.escapeShellArg id}'') placedIds}
         touch "$out"
       '')
 
