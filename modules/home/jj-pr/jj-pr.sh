@@ -254,6 +254,11 @@ fi
 if command -v doc-lock >/dev/null; then
   doc-lock range "$base_id" "$head_id" || die "doc-lock refused the changes above; nothing was pushed"
 fi
+root=$(j workspace root)
+if [ -f "$root/hk.pkl" ] && [ "${HK:-1}" != 0 ] && command -v hk >/dev/null; then
+  hk check --cd "$root" --stash none --from-ref "$base_id" --to-ref "$head_id" ||
+    die "hk check failed on $base..$rev; nothing was pushed"
+fi
 
 if [ "$action" = move ]; then
   j bookmark move "exact:$name" --to "$head_id"

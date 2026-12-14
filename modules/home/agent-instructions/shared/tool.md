@@ -68,4 +68,4 @@ Review diff or `hunk skill path`. Cite lines, attach screenshots/output, sync vi
 
 ## Git hooks
 
-`hk install` is global. Opt in via `hk init` (`hk.pkl`, `mise use hk`). Run `hk check` (`--all`) or `hk fix`. Run `hk check` before `jj commit`. `HK=0` only when asked.
+`hk install` is global. Opt in via `hk init` (`hk.pkl`, `mise use hk`). Run `hk check` (`--all`) or `hk fix`. `jj pr` runs `hk check` on base..head before pushing. `HK=0` only when asked.

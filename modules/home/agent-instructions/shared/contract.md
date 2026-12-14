@@ -23,5 +23,5 @@
 ## Completion
 
 - **Finish**: Verify outcome (including startup/visual checks). List blockers under What I need from you.
-- **Verify**: Check changed behavior. VCS (`commit`, `push`, `land`) runs at most `hk check`, no test suites. Inspect boundary output.
+- **Verify**: Check changed behavior. VCS (`commit`, `push`, `land`) runs no test suites; `jj pr` runs `hk check` itself. Inspect boundary output.
 - **Diagnose**: Cite measurement first. Test shared assumption after 2 failed fixes.
