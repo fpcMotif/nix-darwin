@@ -2470,7 +2470,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           buf_printf(deny_out,
                      "shell-guard: '%s' is a jj workspace; 'git %s' desyncs it. "
                      "Use jj: commit -m, new/edit, new @-, restore, rebase, new A B, git fetch "
-                     "(jj tracks files). Read-only git stays allowed; see jj skill.",
+                     "(jj tracks files). For mv/rm use plain mv/rm; jj records renames and deletes. "
+                     "Read-only git stays allowed; see jj skill.",
                      git_dir, sub);
           free(git_dir);
           strlist_free(&words);
