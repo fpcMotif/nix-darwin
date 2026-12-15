@@ -147,18 +147,18 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
       ? "apply_patch for file edits (scratchpad writes allowed); uv run for Python; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for reads (avoid bare cat on files). "
         "Bash starts in the session directory: write each command bare, with relative paths. "
-        "shell-guard denies du->dust and bare cat->bat -pp, naming the command to rerun; it "
-        "rewrites cd->z, grep -r->bgrep, curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, "
+        "shell-guard denies du (except du -sh, rewritten to bdu -sh; else use bdu -d 1 DIR) and bare cat->bat -pp, naming the command to rerun; it "
+        "rewrites cd->z, grep -r->bgrep, curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, fd->bfd, find DIR -name PAT->bfd, "
         "zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra flags are denied: "
         "run jj git init --colocate or jj workspace add). It denies sed -i (use apply_patch)."
       : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
         "Bash starts in the session directory: write each command bare, with relative paths. "
         "shell-guard rewrites and runs cd->z, grep -r->bgrep (skips ignored files), "
-        "curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, "
-        "find DIR -name PAT->fd, zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra "
+        "curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, fd->bfd, du -sh->bdu -sh, "
+        "find DIR -name PAT->bfd, zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra "
         "flags are denied: run jj git init --colocate or jj workspace add). "
-        "It denies sed -i (use Edit) and du (use dust -d 1 DIR).";
+        "It denies sed -i (use Edit) and other du forms (use bdu -d 1 DIR).";
   Buf msg, out;
   buf_init(&msg);
   buf_init(&out);
@@ -262,7 +262,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_lon
   if (env_nonempty("SEARCH_GUARD_OFF") || !cmd || !cmd[0]) return 0;
 
   if (re_match_line(cmd, "(^|[;&|[:space:]])codedb([[:space:]]+[^[:space:]]+)?[[:space:]]+word[[:space:]]", 0) &&
-      !re_match_line(cmd, "\\|[[:space:]]*(head|wc|tail|sort|uniq|awk|sed|rg|bgrep|grep|cut)", 0)) {
+      !re_match_line(cmd, "\\|[[:space:]]*(head|wc|tail|sort|uniq|awk|bawk|sed|rg|bgrep|grep|cut)", 0)) {
     buf_put(deny_out,
             "'codedb word' is uncapped. Use 'codedb REPO explain SYM' or add '| head -40'.");
     return 2;
@@ -334,7 +334,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_lon
       !re_match_line(cmd, "--line-range|(^|[[:space:]])-r([[:space:]]|[0-9:])", 0)) {
     regex_t seg_re, tail_re, lead_re;
     regcomp(&seg_re, "(^|[[:space:]])(cat|bat)[[:space:]]+[^|;&]*(\\|[[:space:]]*[A-Za-z]+)?", REG_EXTENDED);
-    regcomp(&tail_re, "\\|[[:space:]]*(head|tail|rg|bgrep|grep|wc|jq|cut|awk|sort|uniq)$", REG_EXTENDED | REG_NOSUB);
+    regcomp(&tail_re, "\\|[[:space:]]*(head|tail|rg|bgrep|grep|wc|jq|bjq|cut|awk|bawk|sort|uniq)$", REG_EXTENDED | REG_NOSUB);
     regcomp(&lead_re, "^[[:space:]]*(cat|bat)[[:space:]]+", REG_EXTENDED);
     long max_lines = parse_max_lines();
     int rc = 0;
@@ -2103,6 +2103,33 @@ static bool runs_remote_script(const char *cmd) {
   return false;
 }
 
+static bool bfd_takes(const char *cmd, size_t start) {
+  char *seg = xstrdup_n(cmd + start, segment_end(cmd, start) - start);
+  bool unsupported = re_match_line(
+      seg,
+      "[[:space:]](-o|--(no-require-git|no-ignore-parent|no-global-ignore-file|exact|regex|format|owner|"
+      "ignore-file|ignore-vcs|ignore|path-separator|relative-path|hyperlink|no-hidden|changed-after|newer|"
+      "maxdepth))([=[:space:]]|$)",
+      0);
+  free(seg);
+  return !unsupported;
+}
+
+static char *rewrite_du_at(const char *cmd, size_t start, size_t *end) {
+  char *seg = xstrdup_n(cmd + start, *end - start);
+  bool summary = re_match_line(
+      seg, "^du[[:space:]]+-([csx]*s[csx]*[hkm][csx]*|[csx]*[hkm][csx]*s[csx]*)([[:space:]]+[^-[:space:]][^[:space:]]*)*$", 0);
+  char *repl = NULL;
+  if (summary) {
+    Buf out;
+    buf_init(&out);
+    buf_printf(&out, "b%s", seg);
+    repl = buf_take(&out);
+  }
+  free(seg);
+  return repl;
+}
+
 static char *rewrite_segments(char *cmd, SegRewriter rewriter, const char *label, StrList *rewrites) {
   for (;;) {
     bool changed = false;
@@ -2245,6 +2272,33 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
       regfree(&rg_re);
 
+      cmd = rewrite_segments(cmd, rewrite_du_at, "du -s -> bdu -s", &rewrites);
+
+      regex_t fd_re;
+      regcomp(&fd_re, "(^|[;&|][[:space:]]*)fd([[:space:]]|$)", REG_EXTENDED);
+      size_t fdoff = 0;
+      while (fdoff < strlen(cmd) && regexec(&fd_re, cmd + fdoff, 3, m, fdoff ? REG_NOTBOL : 0) == 0) {
+        size_t so = fdoff + (size_t)m[0].rm_so;
+        size_t eo = fdoff + (size_t)m[0].rm_eo;
+        size_t fd_so = fdoff + (size_t)m[1].rm_eo;
+        if (offset_in_quotes(cmd, fd_so) || !bfd_takes(cmd, fd_so)) {
+          fdoff = eo;
+          continue;
+        }
+        Buf r;
+        buf_init(&r);
+        buf_put_n(&r, cmd + fdoff + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
+        buf_put(&r, "bfd");
+        buf_put_n(&r, cmd + fdoff + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
+        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, r.data);
+        fdoff = so + r.len;
+        buf_free(&r);
+        free(cmd);
+        cmd = next;
+        strlist_push_unique(&rewrites, "fd -> bfd");
+      }
+      regfree(&fd_re);
+
       /* find DIR -name PAT -> fd -H -I -g PAT DIR. Only the single -name form:
          anything with a second predicate (-o, -size, -exec, -type) still hits
          the deny below, because translating those silently changes results. */
@@ -2266,7 +2320,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         Buf r;
         buf_init(&r);
         buf_put_n(&r, cmd + foff + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-        buf_put(&r, "fd -H -I -g ");
+        buf_put(&r, "bfd -H -I -g ");
         buf_put_n(&r, cmd + foff + m[3].rm_so, (size_t)(m[3].rm_eo - m[3].rm_so));
         buf_putc(&r, ' ');
         buf_put_n(&r, cmd + foff + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
@@ -2276,7 +2330,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         buf_free(&r);
         free(cmd);
         cmd = next;
-        strlist_push_unique(&rewrites, "find DIR -name PAT -> fd -H -I -g PAT DIR");
+        strlist_push_unique(&rewrites, "find DIR -name PAT -> bfd -H -I -g PAT DIR");
       }
       regfree(&find_re);
     }
@@ -2525,7 +2579,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         else if (!rewritable)
           buf_put(deny_out,
                   "curl denied; this form has no automatic ax rewrite. 'ax URL' reports status, "
-                  "ms, headers and body as JSON (status: '| jq .status'); 'ax --body URL' prints the body. It takes "
+                  "ms, headers and body as JSON (status: '| bjq .status'); 'ax --body URL' prints the body. It takes "
                   "-X/-H/-d/-u/-I/-o/-k/-m/-f. If ax fails, use 'AX_FAILED=1 curl ...' and explain why.");
         free(as_ax);
         if (!rewritable) {
@@ -2554,7 +2608,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (strcmp(fw, "find") == 0) {
           buf_put(deny_out,
-                  "find denied. Use 'fd PATTERN DIR' (hidden and ignored: -H -I; A or B: 'A|B'; size: -S +8M).");
+                  "find denied. Use 'bfd PATTERN DIR' (hidden and ignored: -H -I; A or B: 'A|B'; size: -S +8M).");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -2688,7 +2742,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
       if (strcmp(fw, "du") == 0) {
         buf_put(deny_out,
-                "du denied. Use 'dust -d 1 DIR' (no -s/-h).");
+                "du denied. Use 'bdu -d 1 DIR', or 'bdu -sh PATH' for totals.");
         free(fw);
         free(work_dir);
         rc = 2;

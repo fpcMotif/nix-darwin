@@ -377,22 +377,7 @@ in
 
         grep() { rg "$@" }
 
-        du() {
-          local -a args
-          local a
-          for a in "$@"; do
-            if [[ "$a" == -[a-zA-Z]* ]]; then
-              a="''${a//h/}"
-              if [[ "$a" == *s* ]]; then
-                a="''${a//s/}"
-                args+=(-d 0)
-              fi
-              [[ "$a" == "-" ]] && continue
-            fi
-            args+=("$a")
-          done
-          command dust "''${args[@]}"
-        }
+        du() { command bdu --no-tui "$@" }
 
         fif() {
           if (( $# )); then

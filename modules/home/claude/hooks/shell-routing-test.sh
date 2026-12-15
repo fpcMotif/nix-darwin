@@ -9,7 +9,7 @@ expect "event name" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.hookEventN
 expect "context carries surviving routes" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Edit/Write") and contains("uv run") and contains("jj/jj pr") and contains("PIPESTATUS")')" true
 expect "context names the command rewrites" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("cd->z") and contains("cp->fcp") and contains("sed -n->bat") and contains("grep -r->bgrep")')" true
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("cd->z") and contains("cp->fcp") and contains("sed -n->bat") and contains("grep -r->bgrep") and contains("fd->bfd")')" true
 expect "context says cd and grep -r are rewritten, not denied" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("rewrites and runs cd->z, grep -r->bgrep")')" true
 expect "context says Bash starts in the session directory" \
@@ -17,7 +17,7 @@ expect "context says Bash starts in the session directory" \
 expect "context drops retired rewrites" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("tsc --noEmit")')" false
 expect "context names the denied commands and their replacements" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("denies sed -i (use Edit) and du (use dust -d 1 DIR)")')" true
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("denies sed -i (use Edit) and other du forms (use bdu -d 1 DIR)") and (contains("dust") | not)')" true
 expect "context says quoted git init is denied" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("plain git init and git worktree add (quoted paths or extra flags are denied")')" true
 resumed=$(printf '{"source":"resume"}' | "$HOOK")
@@ -33,7 +33,7 @@ expect "web-fetch subagent has no shell, so no routes" \
 expect "the adapter does not repeat the routes" "$(grep -c -F -- '**Shell guard**' "$ADAPTER")" 0
 codex_out=$(printf '{}' | "$HOOK" --codex)
 expect "codex session context uses apply_patch and bat -pp" \
-  "$(printf '%s' "$codex_out" | jq -r '.hookSpecificOutput.additionalContext | contains("apply_patch") and contains("bat -pp") and contains("du->dust") and (contains("Edit/Write") | not)')" true
+  "$(printf '%s' "$codex_out" | jq -r '.hookSpecificOutput.additionalContext | contains("apply_patch") and contains("bat -pp") and contains("bdu -d 1 DIR") and (contains("dust") | not) and (contains("Edit/Write") | not)')" true
 expect "codex session context names the sed -i denial" \
   "$(printf '%s' "$codex_out" | jq -r '.hookSpecificOutput.additionalContext | contains("denies sed -i (use apply_patch)")')" true
 codex_sub=$(printf '{"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"default"}' | "$HOOK" --codex)
