@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +18,7 @@ const vesaliusCallTimeout = 60 * time.Second
 
 type vesaliusServer struct {
 	bin     string
-	home    string
+	roots   repoResolver
 	timeout time.Duration
 	mu      sync.Mutex
 	repos   map[string]*vesaliusRepo
@@ -51,8 +50,7 @@ func cmdVesaliusMCP(args []string) (bool, error) {
 	if len(pos) > 0 {
 		return false, fmt.Errorf("vesalius-mcp takes no positional arguments")
 	}
-	home, _ := os.UserHomeDir()
-	v := &vesaliusServer{bin: bin, home: home, timeout: vesaliusCallTimeout}
+	v := &vesaliusServer{bin: bin, roots: newRepoResolver(), timeout: vesaliusCallTimeout}
 	r := stdinOverride
 	if r == nil {
 		r = os.Stdin
@@ -83,7 +81,7 @@ func (v *vesaliusServer) call(ctx context.Context, p mcpCallParams) mcpToolResul
 	if err != nil {
 		return mcpErrResult(err)
 	}
-	repo, err := v.resolveRepo(a)
+	repo, err := v.roots.resolve(a.Repo, a.Target, a.Focus, a.Path)
 	if err != nil {
 		return mcpErrResult(err)
 	}
@@ -199,42 +197,8 @@ func vesaliusArgv(tool string, a vesaliusArgs) ([]string, error) {
 	}
 }
 
-func (v *vesaliusServer) resolveRepo(a vesaliusArgs) (string, error) {
-	start := strings.TrimSpace(a.Repo)
-	explicit := start != ""
-	if !explicit {
-		for _, candidate := range []string{a.Target, a.Focus, a.Path} {
-			if filepath.IsAbs(candidate) {
-				start = candidate
-				break
-			}
-		}
-	}
-	if !filepath.IsAbs(start) {
-		return "", fmt.Errorf("pass repo as the absolute checkout root, for example repo=%s", filepath.Join(v.home, "devv", "PROJECT"))
-	}
-	start = filepath.Clean(start)
-	if explicit {
-		if info, err := os.Stat(start); err != nil || !info.IsDir() {
-			return "", fmt.Errorf("repo %q is not a directory", start)
-		}
-	}
-	for dir := start; !v.tooBroad(dir); dir = filepath.Dir(dir) {
-		if pathExists(filepath.Join(dir, ".git")) || pathExists(filepath.Join(dir, ".jj")) {
-			return dir, nil
-		}
-	}
-	if explicit && !v.tooBroad(start) {
-		return start, nil
-	}
-	return "", fmt.Errorf("%q is not inside a repository; pass repo as the absolute checkout root", start)
-}
-
-func (v *vesaliusServer) tooBroad(dir string) bool {
-	if dir == string(filepath.Separator) {
-		return true
-	}
-	return v.home != "" && (dir == v.home || strings.HasPrefix(v.home, dir+string(filepath.Separator)))
+func repoProperty() map[string]any {
+	return map[string]any{"type": "string", "description": "Absolute path of the checkout root. This server is shared by every workspace, so always pass it."}
 }
 
 func vesaliusToolCatalog() []mcpToolDef {
@@ -242,7 +206,7 @@ func vesaliusToolCatalog() []mcpToolDef {
 		return map[string]any{"type": "string", "description": description}
 	}
 	tool := func(name, description string, required []string, properties map[string]any) mcpToolDef {
-		properties["repo"] = str("Absolute path of the checkout root. This server is shared by every workspace, so always pass it.")
+		properties["repo"] = repoProperty()
 		return mcpToolDef{
 			Name:        name,
 			Description: description,

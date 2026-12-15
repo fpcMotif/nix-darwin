@@ -7,8 +7,8 @@ let
   hasVesalius = lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.martin.vesalius-bin;
   mcpSeed = {
     fff = {
-      command = "${pkgs.martin.claude-hooks}/bin/fff-mcp-agy";
-      args = [ "${pkgs.martin.fff-mcp}/bin/fff-mcp" "--no-update-check" ];
+      command = "${pkgs.martin.swarm-run}/bin/swarm-run";
+      args = [ "fff-mcp" "--bin" "${pkgs.martin.fff-mcp}/bin/fff-mcp" ];
       tools = eager [ "find_files" "grep" "multi_grep" ];
     };
     codedb = {

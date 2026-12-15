@@ -2,7 +2,6 @@
 # The nix check runs the hooks from the store, so it passes their paths in.
 HOOK=${1:-$(dirname "$0")/../../../../result/bin/agy-guard}
 SHELL_GUARD=${2:-$(dirname "$0")/../../../../result/bin/shell-guard}
-FFF_PROXY=${3:-$(dirname "$HOOK")/fff-mcp-agy}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 printf '#!%s\nexit 1\n' "$BASH" >"$tmp/broken.sh"
@@ -176,69 +175,6 @@ n=$((n + 1))
 if [ -e "$tmp/codedb.calls" ] ||
    ! printf '%s' "$ss_hit" | jq -e '.injectSteps[0].systemMessage.systemMessage | contains(".jj")' >/dev/null; then
   fail=$((fail + 1)); printf 'FAIL SessionStart with codedb.snapshot invoked codedb: %s\n' "$ss_hit"
-fi
-
-if [ -x "$FFF_PROXY" ]; then
-  mkdir -p "$tmp/fakehome" "$tmp/ws" "$tmp/ws space" "$tmp/ffflog"
-  printf '#!%s\nprintf '\''%%s\\n'\'' "$(pwd -P)" > "%s/cwd"\nprintf '\''%%s\\n'\'' "$*" > "%s/args"\n: > "%s/stdin"\nwhile IFS= read -r line; do\n  printf '\''%%s\\n'\'' "$line" >> "%s/stdin"\n  if printf '\''%%s'\'' "$line" | jq -e '\''.method == "initialize"'\'' >/dev/null 2>&1; then\n    id=$(printf '\''%%s'\'' "$line" | jq -c '\''.id'\'')\n    printf '\''{"jsonrpc":"2.0","id":%%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"fff","version":"0.11.0"}}}\\n'\'' "$id"\n  elif printf '\''%%s'\'' "$line" | jq -e '\''.id != null'\'' >/dev/null 2>&1; then\n    id=$(printf '\''%%s'\'' "$line" | jq -c '\''.id'\'')\n    printf '\''{"jsonrpc":"2.0","id":%%s,"result":{"cwd":%%s}}\\n'\'' "$id" "$(jq -Rn --arg d "$(pwd -P)" '\''$d'\'')"\n  fi\ndone\n' "$BASH" "$tmp/ffflog" "$tmp/ffflog" "$tmp/ffflog" "$tmp/ffflog" >"$tmp/fake-fff-mcp"
-  chmod +x "$tmp/fake-fff-mcp"
-
-  ws_real=$(cd "$tmp/ws" && pwd -P)
-  ws_space_real=$(cd "$tmp/ws space" && pwd -P)
-  home_real=$(cd "$tmp/fakehome" && pwd -P)
-
-  n=$((n + 1))
-  out_fast=$(cd "$tmp/ws" && printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | HOME="$tmp/fakehome" "$FFF_PROXY" "$tmp/fake-fff-mcp" --no-update-check)
-  if [ "$(cat "$tmp/ffflog/cwd")" != "$ws_real" ] ||
-     [ "$(cat "$tmp/ffflog/args")" != "--no-update-check" ] ||
-     ! printf '%s' "$out_fast" | jq -e '.id == 1 and .result.serverInfo.version == "0.11.0"' >/dev/null; then
-    fail=$((fail + 1)); printf 'FAIL fff-mcp-agy fast path: %s\n' "$out_fast"
-  fi
-
-  n=$((n + 1))
-  out_uri=$(cd / && printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","rootUri":"file://%s/ws%%20space","capabilities":{}}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' "$tmp" | HOME="$tmp/fakehome" "$FFF_PROXY" "$tmp/fake-fff-mcp" --no-update-check)
-  if [ "$(cat "$tmp/ffflog/cwd")" != "$ws_space_real" ] ||
-     ! printf '%s' "$out_uri" | jq -se 'length == 2 and .[0].id == 1 and .[1].id == 2 and .[1].result.cwd == "'"$ws_space_real"'"' >/dev/null; then
-    fail=$((fail + 1)); printf 'FAIL fff-mcp-agy rootUri from /: %s\n' "$out_uri"
-  fi
-
-  n=$((n + 1))
-  out_home=$(cd "$tmp/fakehome" && printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://%s"}}\n' "$ws_real" | HOME="$tmp/fakehome" "$FFF_PROXY" "$tmp/fake-fff-mcp" --no-update-check)
-  if [ "$(cat "$tmp/ffflog/cwd")" != "$ws_real" ]; then
-    fail=$((fail + 1)); printf 'FAIL fff-mcp-agy from HOME: %s\n' "$out_home"
-  fi
-
-  n=$((n + 1))
-  mkfifo "$tmp/c2s" "$tmp/s2c"
-  (cd / && HOME="$tmp/fakehome" "$FFF_PROXY" "$tmp/fake-fff-mcp" --no-update-check <"$tmp/c2s" >"$tmp/s2c") &
-  srv_pid=$!
-  exec 3>"$tmp/c2s" 4<"$tmp/s2c"
-  printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true}}}}\n' >&3
-  IFS= read -r hs_l1 <&4
-  printf '{"jsonrpc":"2.0","method":"notifications/initialized"}\n' >&3
-  IFS= read -r hs_l2 <&4
-  printf '{"jsonrpc":"2.0","id":"fff-agy-roots","result":{"roots":[{"uri":"file://%s"}]}}\n' "$ws_real" >&3
-  printf '{"jsonrpc":"2.0","id":7,"method":"tools/list"}\n' >&3
-  exec 3>&-
-  hs_rest=$(cat <&4)
-  exec 4<&-
-  wait "$srv_pid"; hs_rc=$?
-  if [ "$hs_rc" -ne 0 ] ||
-     [ "$(cat "$tmp/ffflog/cwd")" != "$ws_real" ] ||
-     ! printf '%s' "$hs_l1" | jq -e '.id == 1 and .result.serverInfo.version == "0.11.1"' >/dev/null ||
-     ! printf '%s' "$hs_l2" | jq -e '.id == "fff-agy-roots" and .method == "roots/list"' >/dev/null ||
-     ! printf '%s' "$hs_rest" | jq -se 'length == 1 and .[0].id == 7 and .[0].result.cwd == "'"$ws_real"'"' >/dev/null; then
-    fail=$((fail + 1)); printf 'FAIL fff-mcp-agy roots handshake rc=%s l1=%s l2=%s rest=%s\n' "$hs_rc" "$hs_l1" "$hs_l2" "$hs_rest"
-  fi
-
-  n=$((n + 1))
-  out_empty=$(cd / && printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' | HOME="$tmp/fakehome" "$FFF_PROXY" "$tmp/fake-fff-mcp" --no-update-check)
-  empty_cwd=$(cat "$tmp/ffflog/cwd")
-  case $empty_cwd in
-    /|"$home_real") fail=$((fail + 1)); printf 'FAIL fff-mcp-agy empty fallback stayed at %s\n' "$empty_cwd" ;;
-    *fff-agy-empty-*) ;;
-    *) fail=$((fail + 1)); printf 'FAIL fff-mcp-agy empty fallback unexpected cwd: %s (%s)\n' "$empty_cwd" "$out_empty" ;;
-  esac
 fi
 
 printf '%d checks, %d failed\n' "$n" "$fail"

@@ -29,7 +29,7 @@ func newVesaliusFixture(t *testing.T, script string) (*vesaliusServer, string) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return &vesaliusServer{bin: bin, home: home, timeout: 5 * time.Second}, repo
+	return &vesaliusServer{bin: bin, roots: repoResolver{home: home}, timeout: 5 * time.Second}, repo
 }
 
 func callVesalius(t *testing.T, v *vesaliusServer, tool string, args map[string]any) (string, bool) {
@@ -65,8 +65,9 @@ func TestVesaliusRepoResolution(t *testing.T) {
 	for name, args := range map[string]map[string]any{
 		"relative target without repo": {"target": "src/a.ts"},
 		"filesystem root":              {"repo": "/", "target": "src/a.ts"},
-		"home":                         {"repo": v.home, "target": "src/a.ts"},
-		"above home":                   {"repo": filepath.Dir(v.home), "target": "src/a.ts"},
+		"home":                         {"repo": v.roots.home, "target": "src/a.ts"},
+		"above home":                   {"repo": filepath.Dir(v.roots.home), "target": "src/a.ts"},
+		"folder of checkouts":          {"repo": filepath.Dir(repo), "target": "src/a.ts"},
 		"missing folder":               {"repo": repo + "/nope", "target": "src/a.ts"},
 		"missing target":               {"repo": repo},
 		"flag as target":               {"repo": repo, "target": "--full"},

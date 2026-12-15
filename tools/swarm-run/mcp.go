@@ -315,8 +315,9 @@ func (s *mcpServer) dispatchTool(ctx context.Context, p mcpCallParams) mcpToolRe
 		if err := json.Unmarshal(p.Arguments, &spec); err != nil {
 			return mcpErrResult(fmt.Errorf("parse code_query arguments: %w", err))
 		}
-		if strings.TrimSpace(spec.Cwd) == "" {
-			spec.Cwd = s.defaultCwd
+		var err error
+		if spec.Cwd, err = s.cwdFor(spec.Cwd); err != nil {
+			return mcpErrResult(err)
 		}
 		rep, err := RunCodeQuery(ctx, spec)
 		if err != nil {
@@ -333,8 +334,9 @@ func (s *mcpServer) dispatchTool(ctx context.Context, p mcpCallParams) mcpToolRe
 		if err := json.Unmarshal(p.Arguments, &spec); err != nil {
 			return mcpErrResult(fmt.Errorf("parse code_edit arguments: %w", err))
 		}
-		if strings.TrimSpace(spec.Cwd) == "" {
-			spec.Cwd = s.defaultCwd
+		var err error
+		if spec.Cwd, err = s.cwdFor(spec.Cwd); err != nil {
+			return mcpErrResult(err)
 		}
 		rep, err := RunCodeEdit(ctx, spec)
 		if err != nil {
@@ -357,9 +359,9 @@ func (s *mcpServer) dispatchTool(ctx context.Context, p mcpCallParams) mcpToolRe
 		if len(args.Commands) == 0 || len(args.Commands) > 12 {
 			return mcpErrResult(fmt.Errorf("code_check requires 1..12 commands"))
 		}
-		cwd := strings.TrimSpace(args.Cwd)
-		if cwd == "" {
-			cwd = s.defaultCwd
+		cwd, err := s.cwdFor(args.Cwd)
+		if err != nil {
+			return mcpErrResult(err)
 		}
 		items := make([]CmdItem, len(args.Commands))
 		for i, c := range args.Commands {
@@ -398,6 +400,17 @@ func (s *mcpServer) dispatchTool(ctx context.Context, p mcpCallParams) mcpToolRe
 	default:
 		return mcpErrResult(fmt.Errorf("unknown tool %q", p.Name))
 	}
+}
+
+func (s *mcpServer) cwdFor(requested string) (string, error) {
+	if cwd := strings.TrimSpace(requested); cwd != "" {
+		return cwd, nil
+	}
+	home, _ := os.UserHomeDir()
+	if isBroadDir(home, filepath.Clean(s.defaultCwd)) {
+		return "", fmt.Errorf("pass cwd as the absolute workspace root")
+	}
+	return s.defaultCwd, nil
 }
 
 func mcpErrResult(err error) mcpToolResult {
