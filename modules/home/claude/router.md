@@ -16,6 +16,9 @@ Scope paths/globs explicitly. `-c` counts lines, not matches. `-uu` adds hidden/
 
 - `codedb` enclosing-function labels err in loops/lambdas. Confirm the span.
 - `codedb` skips `node_modules` and >2 MiB files (`bgrep` covers them).
+- `codedb search` stops at 200 match lines (even with `--max-results`) and folds case for ASCII only. Use `codedb word` for complete identifier hits, or `bgrep -l` for complete file lists.
+- `fff` answers during its first-second scan with partial results and no warning (fff#1044). Treat an early `0 matches` or short list as unproven, and confirm with `bgrep`.
+- `fff` `definitions_only` misses `export const x = ({` when the destructured params span lines (fff#1043). On "No matching definitions", run `codedb symbol`.
 - Never pass `bgrep -r` (means `--replace`) or `-E` (means `--encoding`).
 - `vesalius` and `codedb` are CLIs with no MCP server. `mcp__codedb__*` does not exist.
 - `ls` is `eza`, so `ls -t` demands `--time` (use `command ls -t`, or `fd -x stat`).
