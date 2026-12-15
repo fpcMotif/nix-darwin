@@ -57,6 +57,8 @@ func run(args []string) int {
 		exitNonZero, err = cmdCodeEdit(rest)
 	case "mcp":
 		exitNonZero, err = cmdMCP(rest)
+	case "fff-mcp":
+		exitNonZero, err = cmdFFFMCP(rest)
 	case "vesalius-mcp":
 		exitNonZero, err = cmdVesaliusMCP(rest)
 	default:
@@ -74,7 +76,7 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "usage: swarm-run <dag|fanout|cmd|recon|spans|verify|gate|query|edit|mcp|vesalius-mcp|bench> [flags]")
+	fmt.Fprintln(os.Stderr, "usage: swarm-run <dag|fanout|cmd|recon|spans|verify|gate|query|edit|mcp|fff-mcp|vesalius-mcp|bench> [flags]")
 	fmt.Fprintln(os.Stderr, "  dag (<spec.json> | - | --spec '<json>') [--concurrency N] [--resume <state.json>] [--out-dir DIR]")
 	fmt.Fprintln(os.Stderr, "  fanout (<manifest.json> | - | --spec '<json>') [--concurrency N] [--max-retries K] [--resume <state.json>] [--out-dir DIR]")
 	fmt.Fprintln(os.Stderr, "  cmd [--concurrency N] [--timeout-ms T] [--max-output-bytes B] [--out-dir DIR] [--cwd DIR] [--named] [--compact] <cmd1> [<cmd2> ...]")
@@ -85,6 +87,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "  query (<spec.json> | - | --spec '<json>') [--max-bytes B]")
 	fmt.Fprintln(os.Stderr, "  edit (<spec.json> | - | --spec '<json>')")
 	fmt.Fprintln(os.Stderr, "  mcp [--cwd DIR]")
+	fmt.Fprintln(os.Stderr, "  fff-mcp [--bin PATH]")
 	fmt.Fprintln(os.Stderr, "  vesalius-mcp [--bin PATH]")
 	fmt.Fprintln(os.Stderr, "  bench [--tasks N] [--work-ms M] [--concurrency C]")
 }
