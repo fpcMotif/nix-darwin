@@ -404,26 +404,34 @@ check deny  $'cat > out.py <<\'EOF\'\nopen("x","w").write("y")\nEOF'
 
 if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   PRE_BASH=$(dirname "$HOOK")/pre-bash
+  pb_denied() { [ "$1" -eq 0 ] && printf '%s' "$2" | jq -e '.hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | length > 0)' >/dev/null; }
+  n=$((n + 1))
+  pb_out=$(jq -cn --arg c "cat $PLAIN/small.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1); rc=$?
+  pb_reason=$(printf '%s' "$pb_out" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+  if ! pb_denied "$rc" "$pb_out" || [ "$pb_reason" != "cat on a file denied. Use Read, 'bat -pp -r A:B FILE', or 'cat FILE | CMD'." ]; then
+    fail=$((fail + 1)); printf 'FAIL pre-bash cat reason rc=%s: %s\n' "$rc" "$pb_out"
+  fi
   code_mode() {
     want=$1; id=$2; cmd=$3; n=$((n + 1))
-    jq -cn --arg c "$cmd" --arg d "$PLAIN" --arg i "$id" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:$i,tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" >/dev/null 2>&1; rc=$?
-    [ "$rc" -eq "$want" ] || { fail=$((fail + 1)); printf 'FAIL code mode want=%s rc=%s id=%s: %s\n' "$want" "$rc" "$id" "$cmd"; }
+    cm_out=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" --arg i "$id" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:$i,tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1); rc=$?
+    got=allow; pb_denied "$rc" "$cm_out" && got=deny
+    [ "$rc" -eq 0 ] && [ "$got" = "$want" ] || { fail=$((fail + 1)); printf 'FAIL code mode want=%s got=%s rc=%s id=%s: %s\n' "$want" "$got" "$rc" "$id" "$cmd"; }
   }
-  code_mode 0 repl_x "cat small.md"
-  code_mode 0 repl_x "cat $PLAIN/big.txt"
-  code_mode 2 toolu_x "cat small.md"
-  code_mode 2 toolu_x "cat $PLAIN/big.txt"
-  code_mode 2 repl_x "codedb word Config"
-  code_mode 2 repl_x "python3 app.py"
+  code_mode allow repl_x "cat small.md"
+  code_mode allow repl_x "cat $PLAIN/big.txt"
+  code_mode deny toolu_x "cat small.md"
+  code_mode deny toolu_x "cat $PLAIN/big.txt"
+  code_mode deny repl_x "codedb word Config"
+  code_mode deny repl_x "python3 app.py"
   n=$((n + 1))
-  pb_out=$(jq -cn --arg c "git init && jj pr feat -F /nonexistent.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
-  [ "$rc" -eq 2 ] || { fail=$((fail + 1)); printf 'FAIL pre-bash pr-body after rewrite rc=%s: %s\n' "$rc" "$pb_out"; }
+  pb_out=$(jq -cn --arg c "git init && jj pr feat -F /nonexistent.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1); rc=$?
+  pb_denied "$rc" "$pb_out" || { fail=$((fail + 1)); printf 'FAIL pre-bash pr-body after rewrite rc=%s: %s\n' "$rc" "$pb_out"; }
   n=$((n + 1))
-  pb_out=$(jq -cn --arg c "codedb word Config" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
-  [ "$rc" -eq 2 ] || { fail=$((fail + 1)); printf 'FAIL pre-bash search-guard rc=%s: %s\n' "$rc" "$pb_out"; }
+  pb_out=$(jq -cn --arg c "codedb word Config" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1); rc=$?
+  pb_denied "$rc" "$pb_out" || { fail=$((fail + 1)); printf 'FAIL pre-bash search-guard rc=%s: %s\n' "$rc" "$pb_out"; }
   n=$((n + 1))
-  pb_out=$(jq -cn --arg c "cat $PLAIN/big.txt" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
-  [ "$rc" -eq 2 ] || { fail=$((fail + 1)); printf 'FAIL pre-bash search-guard long-cat rc=%s: %s\n' "$rc" "$pb_out"; }
+  pb_out=$(jq -cn --arg c "cat $PLAIN/big.txt" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1); rc=$?
+  pb_denied "$rc" "$pb_out" || { fail=$((fail + 1)); printf 'FAIL pre-bash search-guard long-cat rc=%s: %s\n' "$rc" "$pb_out"; }
   n=$((n + 1))
   pb_got=$(jq -cn --arg c "git init" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
   [ "$pb_got" = "jj git init --colocate" ] || { fail=$((fail + 1)); printf 'FAIL pre-bash rewrite got=%s\n' "$pb_got"; }
