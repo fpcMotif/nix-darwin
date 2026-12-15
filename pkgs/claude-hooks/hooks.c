@@ -2299,7 +2299,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
       regfree(&fd_re);
 
-      /* find DIR -name PAT -> fd -H -I -g PAT DIR. Only the single -name form:
+      /* find DIR -name PAT -> bfd -H -I -g PAT DIR. Only the single -name form:
          anything with a second predicate (-o, -size, -exec, -type) still hits
          the deny below, because translating those silently changes results. */
       regex_t find_re;

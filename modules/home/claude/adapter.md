@@ -13,4 +13,4 @@
 
 ## Search
 
-`bgrep PAT DIR` and `fd` are the default. Use `mcp__fff__grep` (full name; `mcp__fff` alone is the server, not a callable tool) for a declaration by name (`definitions_only`), and `mcp__fff__find_files` for a fuzzy filename, in the indexed checkout. Scoped `bgrep` (state scope) is the only proof of a count or an absence. Read `~/.claude/router.md` for call graphs and outlines (`codedb`, `vesalius`), traps, and `bgrep` flags.
+`bgrep PAT DIR` and `bfd` are the default. Use `mcp__fff__grep` (full name; `mcp__fff` alone is the server, not a callable tool) for a declaration by name (`definitions_only`), and `mcp__fff__find_files` for a fuzzy filename, in the indexed checkout. Scoped `bgrep` (state scope) is the only proof of a count or an absence. Read `~/.claude/router.md` for call graphs and outlines (`codedb`, `vesalius`), traps, and `bgrep` flags.
