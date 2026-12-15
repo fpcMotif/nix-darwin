@@ -148,14 +148,14 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for reads (avoid bare cat on files). "
         "Bash starts in the session directory: write each command bare, with relative paths. "
         "shell-guard denies du->dust and bare cat->bat -pp, naming the command to rerun; it "
-        "rewrites cd->z, grep -r->bgrep, cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, "
+        "rewrites cd->z, grep -r->bgrep, curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, "
         "git init, git worktree add, and zsh PIPESTATUS."
       : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
         "Bash starts in the session directory: write each command bare, with relative paths. "
         "shell-guard rewrites and runs cd->z, grep -r->bgrep (skips ignored files), "
-        "cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, git init, git worktree add, "
-        "and zsh PIPESTATUS.";
+        "curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, "
+        "find DIR -name PAT->fd, git init, git worktree add, and zsh PIPESTATUS.";
   Buf msg, out;
   buf_init(&msg);
   buf_init(&out);
@@ -1806,7 +1806,301 @@ done:
   return out;
 }
 
-static char *rewrite_grep_segments(char *cmd, StrList *rewrites) {
+typedef char *(*SegRewriter)(const char *cmd, size_t start, size_t *end);
+
+static char *rewrite_grep_at(const char *cmd, size_t start, size_t *end) {
+  return grep_seg_to_bgrep(cmd + start, *end - start, NULL);
+}
+
+static size_t segment_end(const char *cmd, size_t start) {
+  size_t j = start;
+  bool in_sq = false;
+  bool in_dq = false;
+  for (; cmd[j]; j++) {
+    char d = cmd[j];
+    if (in_sq) {
+      if (d == '\'') in_sq = false;
+    } else if (d == '\\' && cmd[j + 1]) {
+      j++;
+    } else if (in_dq) {
+      if (d == '"') in_dq = false;
+    } else if (d == '\'') {
+      in_sq = true;
+    } else if (d == '"') {
+      in_dq = true;
+    } else if (strchr(";|&)\n", d) != NULL) {
+      break;
+    }
+  }
+  while (j > start && isspace((unsigned char)cmd[j - 1])) j--;
+  return j;
+}
+
+static bool str_in(const char *s, const char *const *set) {
+  for (; *set; set++) {
+    if (strcmp(s, *set) == 0) return true;
+  }
+  return false;
+}
+
+static const char *curl_short_name(char c) {
+  switch (c) {
+    case 's': return "silent";
+    case 'S': return "show-error";
+    case 'L': return "location";
+    case 'N': return "no-buffer";
+    case '#': return "progress-bar";
+    case 'f': return "fail";
+    case 'k': return "insecure";
+    case 'I': return "head";
+    case 'i': return "include";
+    case 'v': return "verbose";
+    case 'X': return "request";
+    case 'H': return "header";
+    case 'd': return "data";
+    case 'u': return "user";
+    case 'o': return "output";
+    case 'm': return "max-time";
+    case 'A': return "user-agent";
+    default: return NULL;
+  }
+}
+
+static char *curl_seg_to_ax(const char *seg, size_t len) {
+  static const char *const dropped[] = { "silent", "show-error", "location", "no-buffer", "progress-bar",
+                                         "compressed", "no-progress-meter", "tlsv1.2", "tlsv1.3", NULL };
+  static const char *const dropped_with_value[] = { "connect-timeout", "proto", NULL };
+  static const char *const report[] = { "head", "include", "verbose", NULL };
+  static const char *const valued[] = { "request", "header", "data", "data-raw", "data-binary", "user",
+                                        "output", "max-time", "user-agent", NULL };
+  StrList raws, vals, flags, tail;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  strlist_init(&flags);
+  strlist_init(&tail);
+  char *out = NULL;
+  char *url = NULL;
+  bool body = true;
+  bool saved = false;
+  bool timed = false;
+  bool has_data = false;
+
+  if (has_substitution(seg, len) || !split_tokens_q(seg, len, &raws, &vals)) goto done;
+  size_t n = raws.len;
+  size_t prog = 0;
+  while (prog < n && match_exact_re(vals.items[prog], "^[A-Za-z_][A-Za-z0-9_]*=.*")) prog++;
+  if (prog >= n || !match_exact_re(vals.items[prog], "^(.*/)?curl$")) goto done;
+
+  for (size_t i = prog + 1; i < n; i++) {
+    const char *v = vals.items[i];
+    const char *raw = raws.items[i];
+    if (tok_is_redirect(raw)) {
+      strlist_push(&tail, xstrdup(raw));
+      if (tok_is_bare_redirect(raw) && i + 1 < n) strlist_push(&tail, xstrdup(raws.items[++i]));
+      continue;
+    }
+    if (v[0] != '-' || !v[1]) {
+      if (url || !v[0] || strchr(v, '[') || (strchr(v, '{') && !strstr(v, "${"))) goto done;
+      if (strstr(v, "://") || strchr(v, '$')) {
+        url = xstrdup(raw);
+      } else {
+        Buf u;
+        buf_init(&u);
+        buf_printf(&u, "http://%s", v);
+        url = sh_quote(u.data);
+        buf_free(&u);
+      }
+      continue;
+    }
+    bool is_long = v[1] == '-';
+    for (size_t k = is_long ? 2 : 1; v[k]; k++) {
+      const char *name = is_long ? v + 2 : curl_short_name(v[k]);
+      if (!name) goto done;
+      bool takes_value = str_in(name, valued) || str_in(name, dropped_with_value);
+      if (!takes_value) {
+        if (strcmp(name, "fail") == 0) strlist_push(&flags, xstrdup("-f"));
+        else if (strcmp(name, "insecure") == 0) strlist_push(&flags, xstrdup("-k"));
+        else if (str_in(name, report)) {
+          body = false;
+          if (strcmp(name, "head") == 0) strlist_push(&flags, xstrdup("-I"));
+        } else if (!str_in(name, dropped)) goto done;
+        if (is_long) break;
+        continue;
+      }
+      const char *val;
+      char *arg;
+      if (!is_long && v[k + 1]) {
+        if (strchr(raw, '$')) goto done;
+        val = v + k + 1;
+        arg = sh_quote(val);
+      } else {
+        if (++i >= n) goto done;
+        val = vals.items[i];
+        arg = xstrdup(raws.items[i]);
+      }
+      if (str_in(name, dropped_with_value)) {
+        free(arg);
+        break;
+      }
+      const char *flag = NULL;
+      bool usable = true;
+      if (strcmp(name, "request") == 0) flag = "-X";
+      else if (strcmp(name, "header") == 0) {
+        flag = "-H";
+        usable = val[0] != '@';
+      } else if (strcmp(name, "user") == 0) flag = "-u";
+      else if (strcmp(name, "max-time") == 0) {
+        flag = "-m";
+        timed = true;
+      } else if (strcmp(name, "output") == 0) {
+        if (strcmp(val, "-") == 0) {
+          free(arg);
+          break;
+        }
+        flag = "-o";
+        saved = true;
+      } else if (strcmp(name, "user-agent") == 0) {
+        usable = strchr(val, '$') == NULL;
+        Buf h;
+        buf_init(&h);
+        buf_printf(&h, "user-agent: %s", val);
+        free(arg);
+        arg = sh_quote(h.data);
+        buf_free(&h);
+        flag = "-H";
+      } else {
+        usable = !has_data;
+        has_data = true;
+        flag = strcmp(name, "data") == 0 ? "-d" : strcmp(name, "data-raw") == 0 ? "--data-raw" : "--data-binary";
+      }
+      if (!usable) {
+        free(arg);
+        goto done;
+      }
+      strlist_push(&flags, xstrdup(flag));
+      strlist_push(&flags, arg);
+      break;
+    }
+  }
+  if (!url) goto done;
+
+  Buf o;
+  buf_init(&o);
+  for (size_t k = 0; k < prog; k++) buf_printf(&o, "%s ", raws.items[k]);
+  buf_put(&o, "ax");
+  if (body && !saved) buf_put(&o, " --body");
+  if (saved) buf_put(&o, timed ? " --max-bytes 1000000000" : " --max-bytes 1000000000 -m 600");
+  for (size_t k = 0; k < flags.len; k++) buf_printf(&o, " %s", flags.items[k]);
+  buf_printf(&o, " %s", url);
+  for (size_t k = 0; k < tail.len; k++) buf_printf(&o, " %s", tail.items[k]);
+  out = buf_take(&o);
+
+done:
+  free(url);
+  strlist_free(&raws);
+  strlist_free(&vals);
+  strlist_free(&flags);
+  strlist_free(&tail);
+  return out;
+}
+
+static char *shell_seg_to_bashka(const char *seg, size_t len) {
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  char *out = NULL;
+  if (has_substitution(seg, len) || !split_tokens_q(seg, len, &raws, &vals)) goto done;
+  size_t n = raws.len;
+  size_t i = 0;
+  while (i < n && match_exact_re(vals.items[i], "^[A-Za-z_][A-Za-z0-9_]*=.*")) i++;
+  size_t prog = i;
+  if (i >= n || !match_exact_re(vals.items[i++], "^(.*/)?(ba|z|da)?sh$")) goto done;
+  if (i < n && strcmp(vals.items[i], "-") == 0 && i + 1 == n) {
+    i++;
+  } else if (i < n) {
+    if (strcmp(vals.items[i++], "-s") != 0) goto done;
+    if (i < n && strcmp(vals.items[i], "--") == 0) i++;
+  }
+  for (size_t k = i; k < n; k++) {
+    if (tok_is_redirect(raws.items[k])) goto done;
+  }
+  Buf o;
+  buf_init(&o);
+  for (size_t k = 0; k < prog; k++) buf_printf(&o, "%s ", raws.items[k]);
+  buf_put(&o, "bashka --non-interactive");
+  if (i < n) buf_put(&o, " --");
+  for (; i < n; i++) buf_printf(&o, " %s", raws.items[i]);
+  out = buf_take(&o);
+
+done:
+  strlist_free(&raws);
+  strlist_free(&vals);
+  return out;
+}
+
+static char *rewrite_fetch_at(const char *cmd, size_t start, size_t *end) {
+  char *fetch = curl_seg_to_ax(cmd + start, *end - start);
+  bool was_curl = fetch != NULL;
+  if (!fetch) {
+    fetch = xstrdup_n(cmd + start, *end - start);
+    if (!re_match_line(fetch, "^ax[[:space:]](.*[[:space:]])?--body([[:space:]]|$)", 0)) {
+      free(fetch);
+      return NULL;
+    }
+  }
+  size_t p = *end;
+  while (cmd[p] == ' ' || cmd[p] == '\t') p++;
+  if (cmd[p] == '|' && cmd[p + 1] != '|' && cmd[p + 1] != '&') {
+    p++;
+    while (isspace((unsigned char)cmd[p])) p++;
+    size_t shell_end = segment_end(cmd, p);
+    char *runner = shell_seg_to_bashka(cmd + p, shell_end - p);
+    if (runner) {
+      Buf o;
+      buf_init(&o);
+      buf_printf(&o, "%s | %s", fetch, runner);
+      free(runner);
+      free(fetch);
+      *end = shell_end;
+      return buf_take(&o);
+    }
+  }
+  if (was_curl) return fetch;
+  free(fetch);
+  return NULL;
+}
+
+static bool invokes_curl(const char *seg) {
+  return re_match_line(seg,
+                       "^((sudo|nohup|time|env|xargs|exec)([[:space:]]+(-[^[:space:]]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*))*[[:space:]]+"
+                       "|command[[:space:]]+|timeout[[:space:]]+[0-9.]+[smh]?[[:space:]]+)?([^[:space:]]*/)?curl([[:space:]]|$)",
+                       0);
+}
+
+static bool runs_remote_script(const char *cmd) {
+  static const char *const patterns[] = {
+    "(^|[;&|([:space:]])(curl|ax)[[:space:]][^|;]*[|][[:space:]]*((sudo|env)[[:space:]]+)?"
+    "([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]|;&]*/)?(ba|z|da)?sh([[:space:];&|)]|$)",
+    "(^|[;&|([:space:]/])((ba|z|da)?sh|eval|source|[.])[[:space:]]+(-[a-z]+[[:space:]]+)?\"?[$<][(][[:space:]]*(curl|ax)[[:space:]]",
+  };
+  for (size_t i = 0; i < sizeof patterns / sizeof patterns[0]; i++) {
+    regex_t re;
+    regmatch_t m[3];
+    regcomp(&re, patterns[i], REG_EXTENDED);
+    size_t off = 0;
+    bool hit = false;
+    while (!hit && cmd[off] && regexec(&re, cmd + off, 3, m, off ? REG_NOTBOL : 0) == 0) {
+      size_t at = off + (size_t)m[2].rm_so;
+      hit = !offset_in_quotes(cmd, at);
+      off = at + 1;
+    }
+    regfree(&re);
+    if (hit) return true;
+  }
+  return false;
+}
+
+static char *rewrite_segments(char *cmd, SegRewriter rewriter, const char *label, StrList *rewrites) {
   for (;;) {
     bool changed = false;
     bool at_start = true;
@@ -1852,49 +2146,14 @@ static char *rewrite_grep_segments(char *cmd, StrList *rewrites) {
         continue;
       }
 
-      size_t j = i;
-      bool q1 = false;
-      bool q2 = false;
-      while (cmd[j]) {
-        char d = cmd[j];
-        if (q1) {
-          if (d == '\'') q1 = false;
-          j++;
-          continue;
-        }
-        if (q2) {
-          if (d == '\\' && cmd[j + 1]) j++;
-          else if (d == '"') q2 = false;
-          j++;
-          continue;
-        }
-        if (d == '\\' && cmd[j + 1]) {
-          j += 2;
-          continue;
-        }
-        if (d == '\'') {
-          q1 = true;
-          j++;
-          continue;
-        }
-        if (d == '"') {
-          q2 = true;
-          j++;
-          continue;
-        }
-        if (strchr(";|&)\n", d) != NULL) break;
-        j++;
-      }
-      size_t seg_end = j;
-      while (seg_end > i && isspace((unsigned char)cmd[seg_end - 1])) seg_end--;
-
-      char *repl = grep_seg_to_bgrep(cmd + i, seg_end - i, NULL);
+      size_t seg_end = segment_end(cmd, i);
+      char *repl = rewriter(cmd, i, &seg_end);
       if (repl) {
         char *next = replace_span(cmd, (regoff_t)i, (regoff_t)seg_end, repl);
         free(repl);
         free(cmd);
         cmd = next;
-        strlist_push_unique(rewrites, "grep -r -> bgrep");
+        strlist_push_unique(rewrites, label);
         changed = true;
         break;
       }
@@ -1953,7 +2212,10 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
       regfree(&sed_re);
 
-      cmd = rewrite_grep_segments(cmd, &rewrites);
+      cmd = rewrite_segments(cmd, rewrite_grep_at, "grep -r -> bgrep", &rewrites);
+      if (rewrite_json && strstr(cmd, "AX_FAILED=1 curl") == NULL) {
+        cmd = rewrite_segments(cmd, rewrite_fetch_at, "curl -> ax, | sh -> | bashka", &rewrites);
+      }
 
       regex_t rg_re;
       regcomp(&rg_re, "(^|[;&|][[:space:]]*)rg([[:space:]]|$)", REG_EXTENDED);
@@ -2215,6 +2477,14 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     }
   }
 
+  if (!tool_off && runs_remote_script(cmd_no_hd)) {
+    buf_put(deny_out,
+            "Remote installers run through bashka. Audit: 'ax --body URL | bashka --check'. "
+            "After reading the findings, install: 'ax --body URL | bashka --name PKG --yes [-- ARGS]'.");
+    rc = 2;
+    goto done;
+  }
+
   char *work_dir = get_cwd_fallback(root);
   bool uv_off = env_nonempty("UV_GUARD_OFF");
   bool jj_off = env_nonempty("JJ_GUARD_OFF");
@@ -2244,6 +2514,23 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         free(work_dir);
         rc = 2;
         goto done;
+      }
+      if (!enforce_cosmetic && invokes_curl(seg) && strstr(cmd, "AX_FAILED=1 curl") == NULL) {
+        char *as_ax = curl_seg_to_ax(seg, strlen(seg));
+        bool rewritable = as_ax && !hook_evt;
+        if (!rewritable && as_ax) buf_printf(deny_out, "curl denied here. Use: %s", as_ax);
+        else if (!rewritable)
+          buf_put(deny_out,
+                  "curl denied; this form has no automatic ax rewrite. 'ax URL' reports status, "
+                  "ms, headers and body as JSON (status: '| jq .status'); 'ax --body URL' prints the body. It takes "
+                  "-X/-H/-d/-u/-I/-o/-k/-m/-f. If ax fails, use 'AX_FAILED=1 curl ...' and explain why.");
+        free(as_ax);
+        if (!rewritable) {
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
       }
       if (enforce_cosmetic) {
         if ((strcmp(fw, "sed") == 0) && !sed_reads_stdin(seg)) {
