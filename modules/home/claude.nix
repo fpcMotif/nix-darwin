@@ -454,7 +454,6 @@ let
     CLAUDE_CODE_FORK_SUBAGENT = "1";
     CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING = "1";
     ENABLE_PROMPT_CACHING_1H = "1";
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
     CLAUDE_CODE_MAX_OUTPUT_TOKENS = "64000";
     # Below ~300 lines, a denied read costs more than reading the file.
     RIPGREP_CONFIG_PATH = "${homeDir}/.config/ripgrep/agent-config";
@@ -860,6 +859,14 @@ in
         (entry: entry.path == [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ] && entry.value == "1")
         claudeOwnedSettings.own
       && claudePermissions.defaultMode == "bypassPermissions"
+    );
+    assert !(
+      builtins.any
+        (entry: entry.path == [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ] && entry.value == "1")
+        claudeOwnedSettings.own
+      && builtins.any
+        (entry: entry.path == [ "env" "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" ] && entry.value == "1")
+        (claudeOwnedSettings.own ++ claudeOwnedSettings.default)
     );
     lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       ${claudeSettingsOwnership.command}/bin/claude-settings-ownership ${lib.escapeShellArg homeDir}
