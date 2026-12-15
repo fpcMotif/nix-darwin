@@ -386,7 +386,16 @@ let
     idleClaudePluginSkills);
   deniedPluginMcpServers = [
     "mcp__plugin_marketing_figma"
-    "mcp__claude_ai_*"
+    "mcp__claude_ai_Claude_Docs__*"
+    "mcp__claude_ai_Cloudflare_Developer_Platform__*"
+    "mcp__claude_ai_Gmail__*"
+    "mcp__claude_ai_Google_Calendar__*"
+    "mcp__claude_ai_Google_Drive__*"
+    "mcp__claude_ai_HyperFrames_by_HeyGen__*"
+    "mcp__claude_ai_Linear__*"
+    "mcp__claude_ai_Lovable__*"
+    "mcp__claude_ai_Microsoft_365__*"
+    "mcp__claude_ai_Sentry__*"
     "mcp__tldraw__*"
     "mcp__Claude_Docs__*"
     "mcp__Control_Chrome__*"
@@ -546,7 +555,6 @@ let
       { path = [ "permissions" "defaultMode" ]; value = claudePermissions.defaultMode; }
       { path = [ "disableDeepLinkRegistration" ]; value = "disable"; }
       { path = [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ]; value = "1"; }
-      { path = [ "env" "ENABLE_CLAUDEAI_MCP_SERVERS" ]; value = "false"; }
       { path = [ "claudeMdExcludes" ]; value = [ "${homeDir}/AGENTS.md" "${homeDir}/devv/AGENTS.md" ]; }
       { path = [ "enabledMcpjsonServers" ]; value = [ ]; }
       { path = [ "disabledMcpjsonServers" ]; value = claudeRejectedMcpjsonServers; }
