@@ -205,10 +205,7 @@ static int run_browser_file_guard(const JVal *root) {
     }
   }
   if (bad) {
-    fprintf(stderr,
-            "browser-file-guard: browser pane blocks file://. Show HTML via Artifact or "
-            "SendUserFile; visually check with agent-browser or archify visual-check.\n");
-    return 2;
+    claude_deny("file:// denied in the browser pane. Use Artifact or SendUserFile to show HTML, agent-browser to check it.");
   }
   return 0;
 }
@@ -2691,13 +2688,7 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
   if (rc == 0) rc = run_pr_body_guard_cmd(rewritten ? rewritten : cmd, cwd, &deny);
 
   if (rc == 2 && deny.len > 0 && !codex_mode) {
-    Buf out;
-    buf_init(&out);
-    buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":");
-    jwrite_str(&out, deny.data);
-    buf_put(&out, "}}\n");
-    fwrite(out.data, 1, out.len, stdout);
-    buf_free(&out);
+    claude_deny(deny.data);
     rc = 0;
   } else if (rc == 2 && deny.len > 0) {
     fprintf(stderr, "%s\n", deny.data);

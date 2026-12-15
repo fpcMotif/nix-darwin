@@ -590,4 +590,14 @@ static inline bool mkdir_p(const char *path) {
   return true;
 }
 
+static inline void claude_deny(const char *reason) {
+  Buf out;
+  buf_init(&out);
+  buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":");
+  jwrite_str(&out, reason);
+  buf_put(&out, "}}\n");
+  fwrite(out.data, 1, out.len, stdout);
+  buf_free(&out);
+}
+
 #endif

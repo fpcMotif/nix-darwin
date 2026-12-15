@@ -56,9 +56,15 @@ RULES = [
     ("search.grep", r"plain grep"),
     ("browser.file_url", r"browser-file-guard|file://"),
     ("read.long_file", r"^read-guard"),
-    ("doclock.markdown", r"is Markdown"),
+    ("doclock.markdown", r"is Markdown|Markdown edit denied"),
     ("doclock.comments", r"comments"),
 ]
+PATHLESS = {
+    "Bash": "pre-bash",
+    "Edit": "doc-lock",
+    "Write": "doc-lock",
+    "MultiEdit": "doc-lock",
+}
 RETIRED = {"shell.cat", "shell.perl", "search.alternation", "search.grep", "read.long_file"}
 WRAPPERS = ("sudo", "time", "nohup", "exec", "command", "env", "xargs")
 HEADLINE = [
@@ -220,7 +226,7 @@ def scan(since: str, until: str):
                 use = uses.get(b.get("tool_use_id"))
                 if not m or not use or not use["window"]:
                     continue
-                hook = hook_of(m.group(1) or "pre-bash")
+                hook = hook_of(m.group(1) or PATHLESS.get(use["tool"], "browser-file-guard"))
                 k = position[b["tool_use_id"]]
                 nxt = uses[order[k + 1]] if k + 1 < len(order) else None
                 sibling = bool(nxt and nxt["msg"] and nxt["msg"] == use["msg"])
