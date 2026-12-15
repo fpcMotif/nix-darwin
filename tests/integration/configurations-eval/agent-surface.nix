@@ -5,6 +5,14 @@ let
   inherit (import ../../../modules/home/claude/skill-curation.nix) handInstalledPluginSkillIds;
 in
 [
+  (helpers.assertTest "darwin-atel-adapters"
+    (darwinConfig.environment.etc ? "codex/requirements.toml"
+      && lib.hasInfix "atel-codex-hook" darwinConfig.environment.etc."codex/requirements.toml".text
+      && lib.any (p: lib.getName p == "atel") darwinHome.home.packages
+      && darwinHome.home.file ? ".pi/agent/extensions/atel-auto.ts"
+      && darwinHome.home.file ? ".omp/agent/extensions/atel-auto.ts")
+    "host f should wire atel into packages, Pi, OMP, and Codex requirements.toml")
+
   (helpers.assertTest "darwin-doc-lock-adapters"
     (darwinConfig.environment.etc ? "codex/requirements.toml"
       && darwinHome.xdg.configFile ? "hk/config.pkl"

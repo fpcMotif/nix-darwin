@@ -34,7 +34,21 @@ let
   lockedSurface = docLockSurface true;
   unlockedSurface = docLockSurface false;
 
+  atelSurface = atel: (import ../lib/agent-surface-eval.nix { inherit lib; } {
+    inherit pkgs;
+    modules = [ ../../modules/home/atel { martin.development.atel = atel; } ];
+  }).martin.agentSurface;
+  atelOnSurface = atelSurface true;
+  atelOffSurface = atelSurface false;
+
   agentSurfaceChecks = [
+    (helpers.assertTest "atel-surface-toggles-codex-requirements"
+      (lib.hasInfix "atel-codex-hook" atelOnSurface.codexRequirements
+        && lib.hasInfix "[[hooks.SessionStart]]" atelOnSurface.codexRequirements
+        && lib.hasInfix "[[hooks.PostModelRequest]]" atelOnSurface.codexRequirements
+        && atelOffSurface.codexRequirements == "")
+      "atel should wire all Codex hooks into codexRequirements when on, and remove them when off")
+
     (helpers.assertTest "doc-lock-surface-toggles-every-adapter"
       (lockedSurface.claudeHooks.add != [ ] && lockedSurface.claudeHooks.remove == [ ]
         && unlockedSurface.claudeHooks.add == [ ]

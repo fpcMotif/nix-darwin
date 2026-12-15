@@ -13,6 +13,7 @@ let
 
   expected = [
     "agent-trace"
+    "atel"
     "bun-canary-bin"
     "dojjo-bin"
     "hammerspoon"
@@ -25,6 +26,7 @@ let
 
   expectedMainPrograms = {
     agent-trace = "agent-trace";
+    atel = "atel";
     bun-canary-bin = "bun";
     dojjo-bin = "djo";
     oh-my-pi = "omp";

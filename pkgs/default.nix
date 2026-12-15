@@ -56,6 +56,7 @@ final: _prev:
     };
 
     agent-trace = final.callPackage ./agent-trace.nix { };
+    atel = final.callPackage ./atel.nix { };
     swarm-run = final.callPackage ./swarm-run.nix { };
     claude-hooks = final.callPackage ./claude-hooks.nix { };
     autoresearch-plugin = final.callPackage ./autoresearch-plugin.nix {
