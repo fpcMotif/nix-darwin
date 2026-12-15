@@ -23,6 +23,7 @@
     ./git.nix
     ./hk.nix
     ./doc-lock
+    ./atel
     ./signpost
     ./recall
     ./jujutsu.nix
