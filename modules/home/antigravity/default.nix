@@ -4,6 +4,7 @@ let
   homeDir = config.home.homeDirectory;
   agyGuard = "${pkgs.martin.claude-hooks}/bin/agy-guard";
   eager = tools: lib.genAttrs tools (_: { eager = true; });
+  hasVesalius = lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.martin.vesalius-bin;
   mcpSeed = {
     fff = {
       command = "${pkgs.martin.claude-hooks}/bin/fff-mcp-agy";
@@ -20,10 +21,10 @@ let
       args = [ "mcp" ];
       tools = eager [ "code_query" "code_edit" "code_check" ];
     };
-  } // lib.optionalAttrs (lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.martin.vesalius-bin) {
+  } // lib.optionalAttrs hasVesalius {
     vesalius = {
-      command = "${pkgs.martin.vesalius-bin}/bin/vesalius";
-      args = [ "mcp" ];
+      command = "${pkgs.martin.swarm-run}/bin/swarm-run";
+      args = [ "vesalius-mcp" "--bin" "${pkgs.martin.vesalius-bin}/bin/vesalius" ];
       tools = eager [ "usages" ];
     };
   };
@@ -82,6 +83,24 @@ in
       fi
     done
   '';
+
+  home.activation.vesaliusPruneBroadIndexes = lib.mkIf hasVesalius (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    for meta in "${homeDir}/Library/Application Support/Vesalius/Indexes"/*/repository.json; do
+      [ -f "$meta" ] || continue
+      root=$("${pkgs.jq}/bin/jq" -r '.path // "unknown"' "$meta") || continue
+      prefix=''${root%/}
+      case "${homeDir}/" in
+        "$prefix"/*)
+          if [ -n "''${DRY_RUN:-}" ]; then
+            echo "vesalius-prune-indexes: would remove the index of $root" >&2
+          else
+            rm -rf -- "''${meta%/repository.json}"
+            echo "vesalius-prune-indexes: removed the index of $root" >&2
+          fi
+          ;;
+      esac
+    done
+  '');
 
   home.activation.antigravityPruneDuplicatePlugins = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     agentSkills="${homeDir}/.gemini/config/plugins/agent-skills"
