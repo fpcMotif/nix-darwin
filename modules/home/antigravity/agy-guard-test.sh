@@ -5,8 +5,8 @@ SHELL_GUARD=${2:-$(dirname "$0")/../../../../result/bin/shell-guard}
 FFF_PROXY=${3:-$(dirname "$HOOK")/fff-mcp-agy}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-printf '#!/bin/bash\nexit 1\n' >"$tmp/broken.sh"
-printf '#!/bin/bash\necho "no ls here: use the Edit tool or the Write tool" >&2; exit 2\n' >"$tmp/deny-all.sh"
+printf '#!%s\nexit 1\n' "$BASH" >"$tmp/broken.sh"
+printf '#!%s\necho "no ls here: use the Edit tool or the Write tool" >&2; exit 2\n' "$BASH" >"$tmp/deny-all.sh"
 chmod +x "$tmp/broken.sh" "$tmp/deny-all.sh"
 unset EDIT_GUARD_OFF
 fail=0; n=0
@@ -157,7 +157,7 @@ if [ -x "$AGENT_GUARD" ]; then
 fi
 
 mkdir -p "$tmp/jjws/.jj" "$tmp/bin"
-printf '#!/usr/bin/env bash\nprintf '\''%%s\\n'\'' "$2" >> "%s/codedb.calls"\nif [ "$2" = "status" ]; then echo "not indexed"; fi\nif [ "$2" = "reindex" ]; then touch "%s/codedb.reindexed"; fi\n' "$tmp" "$tmp" >"$tmp/bin/codedb"
+printf '#!%s\nprintf '\''%%s\\n'\'' "$2" >> "%s/codedb.calls"\nif [ "$2" = "status" ]; then echo "not indexed"; fi\nif [ "$2" = "reindex" ]; then touch "%s/codedb.reindexed"; fi\n' "$BASH" "$tmp" "$tmp" >"$tmp/bin/codedb"
 chmod +x "$tmp/bin/codedb"
 ss_miss=$(jq -cn --arg w "$tmp/jjws" '{hookEventName:"SessionStart",workspacePaths:[$w]}' | PATH="$tmp/bin:$PATH" "$HOOK")
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -180,7 +180,7 @@ fi
 
 if [ -x "$FFF_PROXY" ]; then
   mkdir -p "$tmp/fakehome" "$tmp/ws" "$tmp/ws space" "$tmp/ffflog"
-  printf '#!/usr/bin/env bash\nprintf '\''%%s\\n'\'' "$(pwd -P)" > "%s/cwd"\nprintf '\''%%s\\n'\'' "$*" > "%s/args"\n: > "%s/stdin"\nwhile IFS= read -r line; do\n  printf '\''%%s\\n'\'' "$line" >> "%s/stdin"\n  if printf '\''%%s'\'' "$line" | jq -e '\''.method == "initialize"'\'' >/dev/null 2>&1; then\n    id=$(printf '\''%%s'\'' "$line" | jq -c '\''.id'\'')\n    printf '\''{"jsonrpc":"2.0","id":%%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"fff","version":"0.11.0"}}}\\n'\'' "$id"\n  elif printf '\''%%s'\'' "$line" | jq -e '\''.id != null'\'' >/dev/null 2>&1; then\n    id=$(printf '\''%%s'\'' "$line" | jq -c '\''.id'\'')\n    printf '\''{"jsonrpc":"2.0","id":%%s,"result":{"cwd":%%s}}\\n'\'' "$id" "$(jq -Rn --arg d "$(pwd -P)" '\''$d'\'')"\n  fi\ndone\n' "$tmp/ffflog" "$tmp/ffflog" "$tmp/ffflog" "$tmp/ffflog" >"$tmp/fake-fff-mcp"
+  printf '#!%s\nprintf '\''%%s\\n'\'' "$(pwd -P)" > "%s/cwd"\nprintf '\''%%s\\n'\'' "$*" > "%s/args"\n: > "%s/stdin"\nwhile IFS= read -r line; do\n  printf '\''%%s\\n'\'' "$line" >> "%s/stdin"\n  if printf '\''%%s'\'' "$line" | jq -e '\''.method == "initialize"'\'' >/dev/null 2>&1; then\n    id=$(printf '\''%%s'\'' "$line" | jq -c '\''.id'\'')\n    printf '\''{"jsonrpc":"2.0","id":%%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"fff","version":"0.11.0"}}}\\n'\'' "$id"\n  elif printf '\''%%s'\'' "$line" | jq -e '\''.id != null'\'' >/dev/null 2>&1; then\n    id=$(printf '\''%%s'\'' "$line" | jq -c '\''.id'\'')\n    printf '\''{"jsonrpc":"2.0","id":%%s,"result":{"cwd":%%s}}\\n'\'' "$id" "$(jq -Rn --arg d "$(pwd -P)" '\''$d'\'')"\n  fi\ndone\n' "$BASH" "$tmp/ffflog" "$tmp/ffflog" "$tmp/ffflog" "$tmp/ffflog" >"$tmp/fake-fff-mcp"
   chmod +x "$tmp/fake-fff-mcp"
 
   ws_real=$(cd "$tmp/ws" && pwd -P)

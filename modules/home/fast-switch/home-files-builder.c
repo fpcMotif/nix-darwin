@@ -115,7 +115,8 @@ static void mkdir_p(const char *path) {
 static const char *inside_existing_dir(const char *source, const char *target, char *buf, size_t size) {
   if (!is_dir(target)) return target;
   const char *base = strrchr(source, '/');
-  snprintf(buf, size, "%s/%s", target, base ? base + 1 : source);
+  int len = snprintf(buf, size, "%s/%s", target, base ? base + 1 : source);
+  if (len < 0 || (size_t)len >= size) die("path too long: %s/%s", target, base ? base + 1 : source);
   return buf;
 }
 
