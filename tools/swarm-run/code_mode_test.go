@@ -143,7 +143,7 @@ func TestMCPStdioRoundTrip(t *testing.T) {
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
-	srv := &mcpServer{defaultCwd: dir}
+	srv := newCodeServer(dir)
 	if err := srv.serve(context.Background(), strings.NewReader(input), &out); err != nil {
 		t.Fatalf("mcp serve failed: %v", err)
 	}

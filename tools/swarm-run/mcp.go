@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type rpcRequest struct {
@@ -69,6 +70,17 @@ type mcpCheckArgs struct {
 type mcpServer struct {
 	defaultCwd string
 	useFramed  bool
+	name       string
+	catalog    func() []mcpToolDef
+	dispatch   func(context.Context, mcpCallParams) mcpToolResult
+	concurrent bool
+	writeMu    sync.Mutex
+}
+
+func newCodeServer(cwd string) *mcpServer {
+	s := &mcpServer{defaultCwd: cwd, name: "swarm-run-code", catalog: mcpToolCatalog}
+	s.dispatch = s.dispatchTool
+	return s
 }
 
 func cmdMCP(args []string) (bool, error) {
@@ -89,12 +101,14 @@ func cmdMCP(args []string) (bool, error) {
 	if r == nil {
 		r = os.Stdin
 	}
-	srv := &mcpServer{defaultCwd: cwd}
+	srv := newCodeServer(cwd)
 	return false, srv.serve(context.Background(), r, os.Stdout)
 }
 
 func (s *mcpServer) serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	br := bufio.NewReaderSize(r, 64*1024)
+	var calls sync.WaitGroup
+	defer calls.Wait()
 	for {
 		payload, framed, err := readRPCMessage(br)
 		if err != nil {
@@ -107,13 +121,23 @@ func (s *mcpServer) serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			continue
 		}
 		if framed {
+			s.writeMu.Lock()
 			s.useFramed = true
+			s.writeMu.Unlock()
 		}
 		var req rpcRequest
 		if err := json.Unmarshal(payload, &req); err != nil {
 			continue
 		}
 		if len(req.ID) == 0 || string(req.ID) == "null" {
+			continue
+		}
+		if s.concurrent && req.Method == "tools/call" {
+			calls.Add(1)
+			go func() {
+				defer calls.Done()
+				_ = s.writeResponse(w, s.handleRequest(ctx, req))
+			}()
 			continue
 		}
 		resp := s.handleRequest(ctx, req)
@@ -181,6 +205,8 @@ func (s *mcpServer) writeResponse(w io.Writer, resp rpcResponse) error {
 		return err
 	}
 	raw = bytes.TrimRight(raw, "\r\n")
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	if s.useFramed {
 		if _, err := fmt.Fprintf(w, "Content-Length: %d\r\n\r\n", len(raw)); err != nil {
 			return err
@@ -206,7 +232,7 @@ func (s *mcpServer) handleRequest(ctx context.Context, req rpcRequest) rpcRespon
 					"tools": map[string]any{},
 				},
 				"serverInfo": map[string]any{
-					"name":    "swarm-run-code",
+					"name":    s.name,
 					"version": "0.2.0",
 				},
 			},
@@ -222,7 +248,7 @@ func (s *mcpServer) handleRequest(ctx context.Context, req rpcRequest) rpcRespon
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"tools": mcpToolCatalog(),
+				"tools": s.catalog(),
 			},
 		}
 	case "tools/call":
@@ -234,7 +260,7 @@ func (s *mcpServer) handleRequest(ctx context.Context, req rpcRequest) rpcRespon
 				Error:   &rpcError{Code: -32602, Message: "invalid tools/call params"},
 			}
 		}
-		res := s.dispatchTool(ctx, p)
+		res := s.dispatch(ctx, p)
 		return rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,

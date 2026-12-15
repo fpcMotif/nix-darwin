@@ -336,7 +336,7 @@ in
         "multi_grep"
         "find_files"
         "codedb_context"
-        "vesalius"
+        "vesalius-mcp"
         "usages"
       ]
     )
