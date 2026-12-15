@@ -10,7 +10,7 @@ Pick the first matching route per question using exposed names, and query anothe
 - **TS/Swift**: `mcp_vesalius_usages` (`target`; `change=rename` for renames), `vesalius impact FILE --repo DIR`, `vesalius outline FILE` (>300 lines).
 - **CodeDB**: `mcp_codedb_codedb_context` (`semantic=local`), `mcp_codedb_codedb_explain`, `mcp_codedb_codedb_callpath`, `codedb DIR outline FILE` (>300 lines). Pass `project` as the checkout root.
 - **FFF & shell**: `mcp_fff_find_files`, `mcp_fff_grep`, `mcp_fff_multi_grep` (batch IDs); `bgrep -n PAT DIR` / `CMD | bgrep PAT`, or `swarm-run spans --dir DIR <file:A:B>... [--grep PAT]` for multi-span reads.
-- **Fallback**: Other checkouts use `codedb DIR explain SYM` or `vesalius usages SYM --repo DIR`. Unindexed/unavailable paths use `bgrep` or `fd`, naming the gap.
+- **Fallback**: Other checkouts use `codedb DIR explain SYM` or `vesalius usages SYM --repo DIR`. Unindexed/unavailable paths use `bgrep` or `bfd`, naming the gap.
 
 ## Batch work
 

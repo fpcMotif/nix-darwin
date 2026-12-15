@@ -258,7 +258,7 @@ if [ -f "$CLAUDE_MD" ]; then
   [ "$banned_found" -eq 0 ] && ok "no dead/banned tools found in $CLAUDE_MD"
 
   tools_missing=0
-  for tool in fd bgrep bat eza dust procs btm ax delta hyperfine fff; do
+  for tool in bfd bgrep bdu bjq bawk bat eza procs btm ax delta hyperfine fff; do
     if ! mentions "\b$tool\b"; then
       bad "required tool '$tool' not mentioned in $CLAUDE_MD"
       tools_missing=1

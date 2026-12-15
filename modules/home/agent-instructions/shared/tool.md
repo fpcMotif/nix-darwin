@@ -6,11 +6,12 @@ Use purpose-built tools when exposed, else fallback.
 | --- | --- |
 | Read span | `bat -pp FILE`, `bat -pp --line-range A:B FILE` |
 | List dir | `eza -la DIR`, `eza --tree -L 2 DIR` |
-| Find files | `fd PATTERN DIR` |
+| Find files | `bfd PATTERN DIR` |
 | Text search | `bgrep -n PAT DIR` |
 | Copy files | `fcp SRC DST` |
 | Run in dir | `z DIR && CMD`, `git -C DIR`, `make -C DIR`, `bgrep PAT DIR` |
-| Disk/procs/sys | `dust`, `procs`, `btm` |
+| Disk/procs/sys | `bdu`, `procs`, `btm` |
+| JSON/fields | `bjq`, `bawk` |
 | HTTP/diff/bench | `ax URL`, `delta`, `hyperfine` |
 | AST search | `sg -p 'PAT' --lang LANG` |
 | Parallel checks | `swarm-run cmd --named a="CMD1" b="CMD2"` |
