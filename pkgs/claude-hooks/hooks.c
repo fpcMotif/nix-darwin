@@ -264,8 +264,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_lon
   if (re_match_line(cmd, "(^|[;&|[:space:]])codedb([[:space:]]+[^[:space:]]+)?[[:space:]]+word[[:space:]]", 0) &&
       !re_match_line(cmd, "\\|[[:space:]]*(head|wc|tail|sort|uniq|awk|sed|rg|bgrep|grep|cut)", 0)) {
     buf_put(deny_out,
-            "search-guard: 'codedb word' is uncapped. Use 'codedb <repo> explain SYM', "
-            "'search --max-results 30', 'bgrep -c PAT', or '| head -40'.");
+            "'codedb word' is uncapped. Use 'codedb REPO explain SYM' or add '| head -40'.");
     return 2;
   }
 
@@ -318,8 +317,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_lon
     }
     if (cleared && !has_subpath_arg(after_cd.data)) {
       buf_put(deny_out,
-              "search-guard: bgrep/rg/grep at umbrella root floods context. "
-              "Scope to a repo: 'bgrep -n PAT <repo>/'.");
+              "Search at the umbrella root denied. Use 'bgrep -n PAT REPO/'.");
       free(cd_target);
       buf_free(&after_cd);
       buf_free(&home_devv);
@@ -375,19 +373,16 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_lon
               if (lines > max_lines) {
                 if (re_match_line(path.data, "[.](ts|tsx|swift)$", 0)) {
                   buf_printf(deny_out,
-                             "search-guard: %s has %ld lines. Outline with 'vesalius outline %s', then "
-                             "'bat -pp -r A:B %s' or Read offset/limit.",
-                             f, lines, f, f);
+                             "%s has %ld lines. Use 'vesalius outline FILE', then 'bat -pp -r A:B FILE' or Read offset/limit.",
+                             f, lines);
                 } else if (has_agy_read_ext(path.data)) {
                   buf_printf(deny_out,
-                             "search-guard: %s has %ld lines. Outline with codedb or 'swarm-run recon --files %s', then "
-                             "'bat -pp -r A:B %s' or Read offset/limit.",
-                             f, lines, f, f);
+                             "%s has %ld lines. Use 'swarm-run recon --files FILE', then 'bat -pp -r A:B FILE' or Read offset/limit.",
+                             f, lines);
                 } else {
                   buf_printf(deny_out,
-                             "search-guard: %s has %ld lines. Find span with 'bgrep -n PAT %s', then "
-                             "'bat -pp -r A:B %s' or Read offset/limit.",
-                             f, lines, f, f);
+                             "%s has %ld lines. Use 'bgrep -n PAT FILE', then 'bat -pp -r A:B FILE' or Read offset/limit.",
+                             f, lines);
                 }
                 buf_free(&path);
                 free(f);
@@ -423,8 +418,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_lon
 
 static void pr_deny(Buf *deny_out, const char *msg) {
   buf_printf(deny_out,
-             "pr-body-guard: %s Write body (## Summary, ## Evidence, ## Merge Danger) "
-             "via `pr` skill and pass -F FILE.",
+             "%s Use the pr skill to write ## Summary, ## Evidence, ## Merge Danger, then pass -F FILE.",
              msg);
 }
 
@@ -2136,8 +2130,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         re_match_line(cmd, "<<|[[:space:]]-c[[:space:]]|[[:space:]]-e[[:space:]]", 0) &&
         re_match_line(cmd, "open\\([^)]*,[[:space:]]*(mode[[:space:]]*=[[:space:]]*)?['\"][wax]|write_text\\(|writelines\\(|\\.write\\(|writeFile", 0)) {
       buf_put(deny_out,
-              "shell-guard: Inline scripts that call open(...,'w')/.write() are denied. "
-              "Use the Edit tool or the Write tool.");
+              "Inline script file writes denied. Use Edit or Write.");
       rc = 2;
       goto done;
     }
@@ -2150,23 +2143,19 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
                       "(.*[;&|(`[:space:]])?sleep[[:space:]]+[0-9]",
                       0)) {
       buf_put(deny_out,
-              "shell-guard: a foreground sleep-poll loop is denied; it blocks the turn while nothing else runs. "
-              "A run_in_background command re-invokes you when it exits, so start the next independent step "
-              "instead of polling its output. To wait on a condition, use Monitor with the same until-loop, "
-              "or rerun this command with run_in_background: true.");
+              "Foreground sleep-poll denied. Use Monitor or run_in_background: true.");
       rc = 2;
       goto done;
     }
     if (re_match_line(cmd_no_hd, "(^|[;&|(`[:space:]])sed[[:space:]]+(-[a-zA-Z]*i|--in-place)", 0)) {
       buf_put(deny_out,
-              "shell-guard: in-place sed is denied. Use the Edit tool (replace_all: true if needed).");
+              "in-place sed denied. Use Edit.");
       rc = 2;
       goto done;
     }
     if (seg_matches_any(&segs_blank, "^(perl|ruby)([[:space:]]+-[^[:space:]]*)*[[:space:]]+-[0-9a-zA-Z]*i", NULL, NULL)) {
       buf_put(deny_out,
-              "shell-guard: in-place perl/ruby is denied. Use the Edit tool, or "
-              "'sg -p PAT -r REPL --lang X DIR' (-U) across files.");
+              "in-place perl/ruby denied. Use Edit or 'sg -p PAT -r REPL --lang X DIR -U'.");
       rc = 2;
       goto done;
     }
@@ -2208,8 +2197,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         strlist_free(&tgts);
         if (!scratch_ok) {
           buf_put(deny_out,
-                  "shell-guard: heredoc redirected into a file is denied. "
-                  "Use the Write tool or the Edit tool (writes inside the session scratchpad are allowed).");
+                  "heredoc into a file denied outside the scratchpad. Use Write or Edit.");
           rc = 2;
           goto done;
         }
@@ -2223,8 +2211,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       strlist_free(&tgts);
       if (!scratch_ok) {
         buf_put(deny_out,
-                "shell-guard: echo/printf into a file is denied. "
-                "Use the Edit tool or the Write tool (writes inside the session scratchpad are allowed).");
+                "echo/printf into a file denied outside the scratchpad. Use Edit or Write.");
         rc = 2;
         goto done;
       }
@@ -2236,8 +2223,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
   bool jj_off = env_nonempty("JJ_GUARD_OFF");
   const char *home = getenv("HOME");
   const char *jj_pr_route =
-      "shell-guard: jj workspace PRs use 'jj pr NAME -m MSG -F BODY' (--land [--wait]; "
-      "stack: 'gh stack link A B C'). Read-only gh pr view/checks stay allowed.";
+      "jj workspace: use 'jj pr NAME -m MSG -F BODY' (--land [--wait]). Stack: 'gh stack link A B C'.";
 
   for (size_t i = 0; i < segs.len; i++) {
     const char *seg = segs.items[i];
@@ -2246,9 +2232,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
     if (!uv_off && is_python_or_env_mgr(fw)) {
       buf_put(deny_out,
-              "shell-guard: Python runs through uv: 'uv run [--with PKG] script.py', "
-              "'uv run python -c ...', 'uv run - <<PY', 'uv add PKG', 'uvx ty check'. "
-              "Convert poetry via 'uvx migrate-to-uv'.");
+              "Bare Python denied. Use 'uv run script.py', 'uv run python -c ...', 'uv run - <<PY', or 'uv add PKG'.");
       free(fw);
       free(work_dir);
       rc = 2;
@@ -2258,7 +2242,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     if (!tool_off) {
       if (strcmp(fw, "awk") == 0 && match_exact_re(seg, "^awk[[:space:]]-i.*")) {
         buf_put(deny_out,
-                "shell-guard: in-place awk is denied. Use the Edit tool or 'sg ... -U'.");
+                "in-place awk denied. Use Edit.");
         free(fw);
         free(work_dir);
         rc = 2;
@@ -2267,8 +2251,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       if (enforce_cosmetic) {
         if ((strcmp(fw, "sed") == 0) && !sed_reads_stdin(seg)) {
           buf_put(deny_out,
-                  "shell-guard: sed is denied on files. Read: 'bat -pp -r A:B FILE'; "
-                  "edit: the Edit tool; pipes ok.");
+                  "sed on a file denied. Use 'bat -pp -r A:B FILE' to read, Edit to change, or 'CMD | sed'.");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -2276,8 +2259,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (strcmp(fw, "sd") == 0) {
           buf_put(deny_out,
-                  "shell-guard: sd is not installed. Use the Edit tool, 'CMD | sed s/A/B/', "
-                  "or 'sg -p PAT -r REPL --lang X DIR' (-U).");
+                  "sd is not installed. Use Edit or 'CMD | sed s/A/B/'.");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -2285,10 +2267,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (strcmp(fw, "find") == 0) {
           buf_put(deny_out,
-                  "shell-guard: find is denied. Use 'fd PATTERN [DIR]' (-e, -t f|d, -H, -i, -d N, -E GLOB). "
-                  "fd takes one pattern, so '-name A -o -name B' becomes the regex 'fd -H -I \"A|B\" DIR'. "
-                  "'-size +8M' becomes 'fd -S +8M'. "
-                  "'find DIR -name PAT' alone is rewritten to fd automatically.");
+                  "find denied. Use 'fd PATTERN DIR' (hidden and ignored: -H -I; A or B: 'A|B'; size: -S +8M).");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -2296,8 +2275,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (re_match_line(fw, "(^['\"]?|/)rg['\"]?$", 0)) {
           buf_put(deny_out,
-                  "shell-guard: rg is denied. Use 'bgrep -n PAT DIR' or 'CMD | bgrep PAT'. "
-                  "For related identifiers use mcp_fff_multi_grep.");
+                  "rg denied. Use 'bgrep -n PAT DIR', 'CMD | bgrep PAT', or mcp_fff_multi_grep for several identifiers.");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -2307,11 +2285,10 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           bool rec = false;
           char *as_bgrep = grep_seg_to_bgrep(seg, strlen(seg), &rec);
           if (rec) {
-            if (as_bgrep) buf_printf(deny_out, "shell-guard: recursive grep is denied. Run: %s", as_bgrep);
+            if (as_bgrep) buf_printf(deny_out, "recursive grep denied. Use: %s", as_bgrep);
             else
               buf_put(deny_out,
-                      "shell-guard: recursive grep is denied. Use 'bgrep PAT DIR' "
-                      "(drop-in rg replacement; -g GLOB for --include, extended regex). Pipes ok.");
+                      "recursive grep denied. Use 'bgrep PAT DIR' (-g GLOB for --include).");
             free(as_bgrep);
             free(fw);
             free(work_dir);
@@ -2322,8 +2299,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (strcmp(fw, "cd") == 0) {
           buf_put(deny_out,
-                  "shell-guard: use 'z DIR && CMD' instead of cd, or dir flags "
-                  "('git -C DIR', 'make -C DIR', 'bgrep PAT DIR').");
+                  "cd denied. Use 'z DIR && CMD'.");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -2331,8 +2307,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (strcmp(fw, "cp") == 0) {
           buf_put(deny_out,
-                  "shell-guard: cp is denied. Use 'fcp SRC DST' (no -r/-R/-p/-a). "
-                  "For /nix/store read-only trees: 'tar -C SRC -cf - . | tar -C DST -xf - && chmod -R u+w DST'.");
+                  "cp denied. Use 'fcp SRC DST' (no flags). From /nix/store: 'tar -C SRC -cf - . | tar -C DST -xf - && chmod -R u+w DST'.");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -2340,8 +2315,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (strcmp(fw, "curl") == 0 && strstr(cmd, "AX_FAILED=1 curl") == NULL) {
           buf_put(deny_out,
-                  "shell-guard: use 'ax URL' (status/ms/headers/JSON; supports -X/-H/-d/-u/-I/-o/-k/-m/-f, "
-                  "or '--body | jq'). On ax failure, use 'AX_FAILED=1 curl ...' and explain why.");
+                  "curl denied. Use 'ax URL' (-X/-H/-d/-u/-I/-o/-k/-m/-f, --body). If ax fails: 'AX_FAILED=1 curl ...' and say why.");
           free(fw);
           free(work_dir);
           rc = 2;
@@ -2352,9 +2326,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           long ll = 0;
           if (read_too_long(seg, cmd_no_hd, work_dir, &lf, &ll)) {
             buf_printf(deny_out,
-                       "shell-guard: %s has %ld lines. Find span with 'bgrep -n PAT %s', "
-                       "then 'bat -pp -r A:B %s' or Read offset/limit (or pipe to head).",
-                       lf, ll, lf, lf);
+                       "%s has %ld lines. Use 'bgrep -n PAT FILE', then 'bat -pp -r A:B FILE' or Read offset/limit.",
+                       lf, ll);
             free(lf);
             free(fw);
             free(work_dir);
@@ -2383,8 +2356,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         char *jfw = xstrdup_n(js, jfw_len);
         if (match_exact_re(jfw, "^(tsc|.*/tsc|vue-tsc|.*/vue-tsc)$")) {
           buf_put(deny_out,
-                  "shell-guard: tsc is denied. Use 'bun check -b', 'bun check -p DIR', "
-                  "'bun check FILE', or 'bun run typecheck'.");
+                  "tsc denied. Use 'bun check FILE', 'bun check -p DIR', 'bun check -b', or 'bun run typecheck'.");
           free(jfw);
           free(fw);
           free(work_dir);
@@ -2393,7 +2365,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (match_exact_re(jfw, "^(eslint|.*/eslint|oxlint|.*/oxlint)$")) {
           buf_put(deny_out,
-                  "shell-guard: eslint/oxlint denied. Use 'bun lint --type-aware [--fix]' or 'bun run lint'.");
+                  "eslint/oxlint denied. Use 'bun lint --type-aware [--fix]' or 'bun run lint'.");
           free(jfw);
           free(fw);
           free(work_dir);
@@ -2402,7 +2374,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (match_exact_re(jfw, "^(prettier|.*/prettier|oxfmt|.*/oxfmt)$")) {
           buf_put(deny_out,
-                  "shell-guard: prettier/oxfmt denied. Use 'bun fmt [--check]' or 'bun run format[:check]'.");
+                  "prettier/oxfmt denied. Use 'bun fmt [--check]' or 'bun run format[:check]'.");
           free(jfw);
           free(fw);
           free(work_dir);
@@ -2416,14 +2388,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         char *tgt = plain_cat_target(seg, cmd_no_hd, work_dir);
         if (tgt) {
           if (codex_mode) {
-            buf_printf(deny_out,
-                       "shell-guard: cat on a file is denied. Use 'bat -pp %s' (or 'bat -pp -r A:B %s' for a span); pipes ok.",
-                       tgt, tgt);
+            buf_put(deny_out, "cat on a file denied. Use 'bat -pp FILE' (span: -r A:B) or 'cat FILE | CMD'.");
           } else {
-            buf_printf(deny_out,
-                       "shell-guard: cat on a file is denied. Use Read (line numbers, Edit "
-                       "precondition) for %s; a span is 'bat -pp -r A:B %s'; pipes ok.",
-                       tgt, tgt);
+            buf_put(deny_out, "cat on a file denied. Use Read, 'bat -pp -r A:B FILE', or 'cat FILE | CMD'.");
           }
           free(tgt);
           free(fw);
@@ -2434,7 +2401,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
       if (strcmp(fw, "du") == 0) {
         buf_put(deny_out,
-                "shell-guard: du is denied. Use 'dust [DIR]' (e.g. 'dust -d 1 DIR'; no -s/-h flags).");
+                "du denied. Use 'dust -d 1 DIR' (no -s/-h).");
         free(fw);
         free(work_dir);
         rc = 2;
@@ -2501,11 +2468,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       if (match_exact_re(sub, "^(add|commit|checkout|switch|stash|reset|restore|rebase|merge|cherry-pick|revert|pull|am|rm|mv)$")) {
         if (in_jj_workspace(git_dir)) {
           buf_printf(deny_out,
-                     "shell-guard: '%s' is a jj workspace; 'git %s' desyncs it. "
-                     "Use jj: commit -m, new/edit, new @-, restore, rebase, new A B, git fetch "
-                     "(jj tracks files). For mv/rm use plain mv/rm; jj records renames and deletes. "
-                     "Read-only git stays allowed; see jj skill.",
-                     git_dir, sub);
+                     "jj workspace: 'git %s' denied. Use jj (commit -m, new, edit, restore, rebase, git fetch); plain mv/rm for files.",
+                     sub);
           free(git_dir);
           strlist_free(&words);
           free(work_dir);
@@ -2515,8 +2479,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       } else if (strcmp(sub, "init") == 0) {
         if (!git_words_name_scratch(&words) && !git_words_have(&words, wi + 1, "--bare")) {
           buf_put(deny_out,
-                  "shell-guard: use 'jj git init --colocate', not 'git init' "
-                  "(use scratchpad for throwaway test repos).");
+                  "git init denied outside the scratchpad. Use 'jj git init --colocate'.");
           free(git_dir);
           strlist_free(&words);
           free(work_dir);
@@ -2526,10 +2489,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       } else if (strcmp(sub, "worktree") == 0) {
         const char *sub2 = (wi + 1 < words.len) ? words.items[wi + 1] : "";
         if (strcmp(sub2, "add") == 0 && in_jj_workspace(git_dir)) {
-          buf_printf(deny_out,
-                     "shell-guard: '%s' is a jj workspace. Use 'jj workspace add --name NAME "
-                     "-r REV ../REPO.NAME' and 'agent-checkout land NAME'.",
-                     git_dir);
+          buf_put(deny_out, "jj workspace: 'git worktree add' denied. Use 'jj workspace add --name NAME -r REV ../REPO.NAME'.");
           free(git_dir);
           strlist_free(&words);
           free(work_dir);
@@ -2538,8 +2498,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
         if (strcmp(sub2, "add") == 0 && !git_words_name_scratch(&words)) {
           buf_put(deny_out,
-                  "shell-guard: use 'jj git init --colocate' then 'jj workspace add --name NAME ../REPO.NAME' "
-                  "(or 'wt switch --create BRANCH' if Git worktree requested).");
+                  "git worktree add denied. Use 'jj git init --colocate', then 'jj workspace add --name NAME ../REPO.NAME'. If asked for a Git worktree: 'wt switch --create BRANCH'.");
           free(git_dir);
           strlist_free(&words);
           free(work_dir);
@@ -2629,7 +2588,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     if (no_sq.data && re_match_line(no_sq.data, "\\$\\{?PIPESTATUS", 0)) {
       buf_free(&no_sq);
       buf_put(deny_out,
-              "shell-guard: zsh uses 1-based ${pipestatus[1]} (not PIPESTATUS), or $? without pipe.");
+              "PIPESTATUS denied in zsh. Use ${pipestatus[1]} (1-based).");
       rc = 2;
       goto done;
     }
@@ -2731,7 +2690,16 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
   if (rc == 0) rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, &rewritten, &rjson);
   if (rc == 0) rc = run_pr_body_guard_cmd(rewritten ? rewritten : cmd, cwd, &deny);
 
-  if (rc == 2 && deny.len > 0) {
+  if (rc == 2 && deny.len > 0 && !codex_mode) {
+    Buf out;
+    buf_init(&out);
+    buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":");
+    jwrite_str(&out, deny.data);
+    buf_put(&out, "}}\n");
+    fwrite(out.data, 1, out.len, stdout);
+    buf_free(&out);
+    rc = 0;
+  } else if (rc == 2 && deny.len > 0) {
     fprintf(stderr, "%s\n", deny.data);
   } else if (rc == 0 && rjson.len > 0) {
     fwrite(rjson.data, 1, rjson.len, stdout);
