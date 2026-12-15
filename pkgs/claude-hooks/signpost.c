@@ -51,7 +51,7 @@ static const char *const SEARCH_INTENTS[][2] = {
 
 static const char *const SEARCH_HINTS[][3] = {
   {"recon", "`vesalius architecture --repo <repo>`, then `vesalius outline` on long files.", "`codedb <repo> tree`, then `codedb <repo> outline FILE` on long files."},
-  {"file_name", "`fd` with one or two terms, or `mcp__fff__find_files` for a fuzzy name.", "`fd` with one or two terms, or `mcp__fff__find_files` for a fuzzy name."},
+  {"file_name", "`bfd` with one or two terms, or `mcp__fff__find_files` for a fuzzy name.", "`bfd` with one or two terms, or `mcp__fff__find_files` for a fuzzy name."},
   {"identifier", "`bgrep PAT DIR`, `mcp__fff__grep` with `definitions_only` for a declaration, or `mcp__fff__multi_grep` for several spellings.", "`bgrep PAT DIR`, `mcp__fff__grep` with `definitions_only` for a declaration, or `mcp__fff__multi_grep` for several spellings."},
   {"symbol", "`vesalius usages NAME --repo <repo>` for callers and imports, `codedb <repo> explain NAME` for the definition.", "`codedb <repo> explain NAME`."},
   {"feature", "`vesalius feature-map --repo <repo>` with the question in plain words.", "`codedb <repo> context --local` with the question in plain words."},
