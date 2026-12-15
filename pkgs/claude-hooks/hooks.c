@@ -253,7 +253,12 @@ static bool has_subpath_arg(const char *s) {
   return re_match_line(s, "(^|[[:space:]])[^-[:space:]][^[:space:]]*/", 0);
 }
 
-static int run_search_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out) {
+static bool is_code_mode_call(const JVal *root) {
+  const char *id = root ? jobj_str(root, "tool_use_id") : NULL;
+  return id && strncmp(id, "repl_", 5) == 0;
+}
+
+static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_long_reads, Buf *deny_out) {
   if (env_nonempty("SEARCH_GUARD_OFF") || !cmd || !cmd[0]) return 0;
 
   if (re_match_line(cmd, "(^|[;&|[:space:]])codedb([[:space:]]+[^[:space:]]+)?[[:space:]]+word[[:space:]]", 0) &&
@@ -327,7 +332,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out)
   }
   buf_free(&umb);
 
-  if (re_match_line(cmd, "(^|[;&|[:space:]])(cat|bat)[[:space:]]", 0) &&
+  if (!allow_long_reads && re_match_line(cmd, "(^|[;&|[:space:]])(cat|bat)[[:space:]]", 0) &&
       !re_match_line(cmd, "--line-range|(^|[[:space:]])-r([[:space:]]|[0-9:])", 0)) {
     regex_t seg_re, tail_re, lead_re;
     regcomp(&seg_re, "(^|[[:space:]])(cat|bat)[[:space:]]+[^|;&]*(\\|[[:space:]]*[A-Za-z]+)?", REG_EXTENDED);
@@ -1587,6 +1592,32 @@ static bool split_tokens_q(const char *s, size_t len, StrList *raws, StrList *va
   return true;
 }
 
+static bool has_substitution(const char *s, size_t len) {
+  bool in_sq = false;
+  bool in_dq = false;
+  for (size_t i = 0; i < len; i++) {
+    char c = s[i];
+    if (in_sq) {
+      if (c == '\'') in_sq = false;
+      continue;
+    }
+    if (c == '\\') {
+      i++;
+      continue;
+    }
+    if (c == '`') return true;
+    if (c == '$' && i + 1 < len && s[i + 1] == '(') return true;
+    if (c == '"') {
+      in_dq = !in_dq;
+      continue;
+    }
+    if (in_dq) continue;
+    if (c == '\'') in_sq = true;
+    else if ((c == '<' || c == '>') && i + 1 < len && s[i + 1] == '(') return true;
+  }
+  return false;
+}
+
 /* Translates one recursive grep segment into the bgrep that runs the same
    search. Returns NULL when the segment is not a recursive grep or when some
    flag or pattern has no faithful bgrep form, which leaves the command alone
@@ -1602,6 +1633,7 @@ static char *grep_seg_to_bgrep(const char *seg, size_t len, bool *recursive_out)
   char *pat_ere = NULL;
   if (recursive_out) *recursive_out = false;
 
+  if (has_substitution(seg, len)) goto done;
   if (!split_tokens_q(seg, len, &raws, &vals)) goto done;
   size_t n = raws.len;
   size_t i = 0;
@@ -1896,7 +1928,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
   if (hook_evt && strcmp(hook_evt, "PreToolUse") == 0 && !tool_off && strstr(cmd, "<<") == NULL) {
     regmatch_t m[8];
-    if (!enforce_cosmetic && re_match_whole(cmd, "^cd[[:space:]]+[^[:space:];&|]+[[:space:]]*(&&|;)", 0, m, 2)) {
+    bool keep_absolute_cd = rewrite_json && re_match_whole(cmd, "^cd[[:space:]]+['\"]?/", 0, m, 1);
+    if (!enforce_cosmetic && !keep_absolute_cd && re_match_whole(cmd, "^cd[[:space:]]+[^[:space:];&|]+[[:space:]]*(&&|;)", 0, m, 2)) {
       char *next = xmalloc(strlen(cmd));
       next[0] = 'z';
       strcpy(next + 1, cmd + 2);
@@ -2379,7 +2412,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         free(jfw);
       }
 
-      if (strcmp(fw, "cat") == 0) {
+      if (strcmp(fw, "cat") == 0 && !is_code_mode_call(root)) {
         char *tgt = plain_cat_target(seg, cmd_no_hd, work_dir);
         if (tgt) {
           if (codex_mode) {
@@ -2642,7 +2675,7 @@ static int run_search_guard(const JVal *root) {
   char *cwd = get_cwd_fallback(root);
   Buf deny;
   buf_init(&deny);
-  int rc = run_search_guard_cmd(cmd, cwd, &deny);
+  int rc = run_search_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
   if (rc == 2 && deny.len > 0) fprintf(stderr, "%s\n", deny.data);
   buf_free(&deny);
   free(cwd);
@@ -2694,7 +2727,7 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
   buf_init(&rjson);
   char *rewritten = NULL;
 
-  int rc = run_search_guard_cmd(cmd, cwd, &deny);
+  int rc = run_search_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
   if (rc == 0) rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, &rewritten, &rjson);
   if (rc == 0) rc = run_pr_body_guard_cmd(rewritten ? rewritten : cmd, cwd, &deny);
 
@@ -3065,7 +3098,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     buf_init(&reason);
     int grc = 0;
     if (strcmp(base, "search-guard") == 0 || strcmp(base, "search-guard.sh") == 0) {
-      grc = run_search_guard_cmd(active_cmd, cwd[0] ? cwd : ".", &reason);
+      grc = run_search_guard_cmd(active_cmd, cwd[0] ? cwd : ".", false, &reason);
     } else if (strcmp(base, "shell-guard") == 0 || strcmp(base, "shell-guard.sh") == 0) {
       Buf p1;
       buf_init(&p1);
