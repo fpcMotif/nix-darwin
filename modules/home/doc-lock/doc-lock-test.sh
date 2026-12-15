@@ -101,6 +101,16 @@ edit_case deny  "adds a Zig doc comment"       s0 "$repo/s.zig" '{"old_string":"
 edit_case deny  "adds a Zig line comment"      s0 "$repo/s.zig" '{"old_string":"    a: bool = false,","new_string":"    a: bool = false, // why"}'
 edit_case allow "changes Zig code only"        s0 "$repo/s.zig" '{"old_string":"    a: bool = false,","new_string":"    a: bool = true,\n    b: []const u8 = \"// no\","}'
 edit_case allow "deletes a Zig comment"        s0 "$repo/s.zig" '{"old_string":"    // keep\n","new_string":""}'
+claude_case() {
+  local name=$1 tool=$2 event=$3 tool_input=$4 want=$5 out rc
+  out=$(jq -cn --arg t "$tool" --arg e "$event" --arg p "$repo/$name" --argjson i "$tool_input" '{session_id: "s0", hook_event_name: $e, tool_name: $t, tool_input: ({file_path: $p} + $i)}' | (cd "$repo" && "$LOCK" edit) 2>/dev/null)
+  rc=$?
+  report "claude $tool $name" "$want" "$rc $(jq -r '.hookSpecificOutput | .permissionDecision + " " + .permissionDecisionReason' <<<"$out")" "$out"
+}
+lock_hint='Put doc text in your reply (subagents too). The lock opens when the user asks for docs work, such as "fix the comments".'
+claude_case notes.md Write PreToolUse '{"content":"# x\n"}' $'0 deny Markdown edit denied.\n'"$lock_hint"
+claude_case a.ts Edit PreToolUse '{"old_string":"const a = 1;","new_string":"// new\nconst a = 1;"}' $'0 deny New or reworded comments denied:\n  line 2: // new\nUse names, types, or tests. Leave existing comments unchanged. '"$lock_hint"
+run_edit deny "codex patch keeps exit 2" "$(jq -cn --arg cwd "$repo" '{session_id: "s0", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: {command: "*** Begin Patch\n*** Add File: new.md\n+# x\n*** End Patch"}}')"
 seven=$(jq -cn --arg p "$repo/d.ts" '{session_id: "s0", tool_input: {file_path: $p, content: ([range(7)] | map("// c\(.)\nconst v\(.) = 1;") | join("\n"))}}' | (cd "$repo" && "$LOCK" edit) 2>&1)
 report "edit lists every new comment" 7 "$(grep -c '^  line ' <<<"$seven")" "$seven"
 DOC_LOCK_OFF=1 edit_case allow "DOC_LOCK_OFF"  s0 "$repo/notes.md" '{"content":"# x\n"}'

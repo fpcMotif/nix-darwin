@@ -4,8 +4,9 @@ unset BROWSER_FILE_GUARD_OFF
 fail=0; n=0
 check() {
   want=$1; input=$2; n=$((n + 1))
-  out=$(printf '%s' "$input" | "$HOOK" 2>&1 >/dev/null); rc=$?
-  got=allow; [ "$rc" -eq 2 ] && got=deny
+  out=$(printf '%s' "$input" | "$HOOK" 2>&1); rc=$?
+  got="error($rc)"; [ "$rc" -eq 0 ] && got=allow
+  [ "$rc" -eq 0 ] && [ -n "$out" ] && got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision')
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL want=%s got=%s rc=%s: %s\n  %s\n' "$want" "$got" "$rc" "$input" "$out"; fi
 }
 

@@ -6,7 +6,12 @@ static const char *const unlock_hint =
     "If the user wants it, ask them to request docs work (for example \"update the ADR\" or \"fix the comments\"); that opens the lock for the session. If you are a subagent or running unattended without user chat, put the proposed Markdown or comment text in your reply instead of waiting for approval.";
 
 static const char *const keep_hint =
-    "Keep existing comments as written and carry intent in names, types, and tests. Deleting a comment together with its code is fine. Put what a Markdown doc should say in your reply. If the user wants it, ask them to request docs work (for example \"update the ADR\" or \"fix the comments\"); that opens the lock for the session. If you are a subagent or running unattended without user chat, return the proposed text in your reply rather than stalling for approval.";
+    "Put doc text in your reply (subagents too). The lock opens when the user asks for docs work, such as \"fix the comments\".";
+
+static Buf g_deny;
+static bool g_edit = false;
+static bool g_claude = false;
+static bool g_comments = false;
 
 static const uint32_t word_ranges[][2] = {
   {0x000aau, 0x000aau}, {0x000b5u, 0x000b5u}, {0x000bau, 0x000bau}, {0x000c0u, 0x000d6u},
@@ -2780,15 +2785,30 @@ static bool is_open(const char *session) {
 }
 
 static void refuse_markdown(const char *path) {
+  if (g_edit) {
+    buf_printf(&g_deny, "Markdown edit denied%s%s.\n", path ? ": " : "", path ? path : "");
+    return;
+  }
   fprintf(stderr, "doc-lock: %s is Markdown, which stays unchanged outside docs work.\n", path);
 }
 
 static void refuse_comments(const char *path, const char *added) {
+  if (g_edit) {
+    g_comments = true;
+    buf_printf(&g_deny, "New or reworded comments denied%s%s:\n%s\n", path ? " in " : "", path ? path : "", added);
+    return;
+  }
   fprintf(stderr, "doc-lock: %s gains new or reworded comments:\n%s\n", path, added);
 }
 
 static void block_exit(void) {
-  fprintf(stderr, "%s\n", keep_hint);
+  if (g_comments) buf_put(&g_deny, "Use names, types, or tests. Leave existing comments unchanged. ");
+  buf_put(&g_deny, keep_hint);
+  if (g_claude) {
+    claude_deny(g_deny.data);
+    exit(0);
+  }
+  fprintf(stderr, "%s\n", g_deny.data);
   exit(2);
 }
 
@@ -3321,7 +3341,7 @@ static void file_edit(const JVal *tool_input, const char *file_path, const char 
   char *path = absolute_path(file_path);
   if (is_markdown(path)) {
     if (in_work_tree(path)) {
-      refuse_markdown(path);
+      refuse_markdown(NULL);
       free(path);
       block_exit();
     }
@@ -3350,7 +3370,7 @@ static void file_edit(const JVal *tool_input, const char *file_path, const char 
     free(path);
     return;
   }
-  refuse_comments(path, added);
+  refuse_comments(NULL, added);
   free(added);
   free(path);
   block_exit();
@@ -3359,6 +3379,11 @@ static void file_edit(const JVal *tool_input, const char *file_path, const char 
 static void cmd_edit(void) {
   JVal *input = read_input_json();
   const JVal *tool_input = jobj_get(input, "tool_input");
+  const char *event = jobj_str(input, "hook_event_name");
+  const char *tool = jobj_str(input, "tool_name");
+  g_edit = true;
+  g_claude = event && strcmp(event, "PreToolUse") == 0 && tool && strcmp(tool, "apply_patch") != 0;
+  buf_init(&g_deny);
   char *session = j_as_text(jobj_get(input, "session_id"));
   char *cwd = j_as_text(jobj_get(input, "cwd"));
   char *file_path = j_as_text(j_alt2(jobj_get(tool_input, "file_path"), jobj_get(tool_input, "path")));
