@@ -149,13 +149,16 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
         "Bash starts in the session directory: write each command bare, with relative paths. "
         "shell-guard denies du->dust and bare cat->bat -pp, naming the command to rerun; it "
         "rewrites cd->z, grep -r->bgrep, curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, find DIR -name PAT->fd, "
-        "git init, git worktree add, and zsh PIPESTATUS."
+        "zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra flags are denied: "
+        "run jj git init --colocate or jj workspace add). It denies sed -i (use apply_patch)."
       : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
         "Bash starts in the session directory: write each command bare, with relative paths. "
         "shell-guard rewrites and runs cd->z, grep -r->bgrep (skips ignored files), "
         "curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, "
-        "find DIR -name PAT->fd, git init, git worktree add, and zsh PIPESTATUS.";
+        "find DIR -name PAT->fd, zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra "
+        "flags are denied: run jj git init --colocate or jj workspace add). "
+        "It denies sed -i (use Edit) and du (use dust -d 1 DIR).";
   Buf msg, out;
   buf_init(&msg);
   buf_init(&out);
