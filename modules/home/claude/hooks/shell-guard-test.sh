@@ -305,8 +305,12 @@ SHELL=/bin/zsh check allow "bash -c 'false | true; echo \${PIPESTATUS[0]}'"
 SHELL=/bin/zsh check allow $'bash <<\'EOF\'\nfalse | true; echo ${PIPESTATUS[0]}\nEOF'
 SHELL=/bin/bash check allow 'bun test | tee log; exit ${PIPESTATUS[0]}'
 
-rewrite "z /tmp && make test" "cd /tmp && make test"
-rewrite "z /tmp; ls" "cd /tmp; ls"
+rewrite "<none>" "cd /tmp && make test"
+rewrite "<none>" "cd '/tmp' && make test"
+rewrite "<none>" "cd \"/tmp\" && make test"
+rewrite "<none>" "cd /tmp; ls"
+rewrite "z sub && make" "cd sub && make"
+check deny "cd '$JJ' && git rebase main"
 rewrite "<none>" "(cd sub && make)"
 rewrite "<none>" $'cd /tmp && cat <<EOF\nx\nEOF'
 rewrite "bat -pp -r 1:20 file.ts" "sed -n '1,20p' file.ts"
@@ -353,7 +357,14 @@ rewrite "<none>" "echo \"grep -r a b\""
 rewrite "bgrep --no-filename --no-messages foo src" "grep -rhs foo src"
 rewrite "<none>" "grep -rz foo src"
 rewrite "<none>" "grep -r --binary-files=text foo src"
-rewrite "z /tmp && bgrep -n foo src" "cd /tmp && grep -rn foo src"
+rewrite "cd /tmp && bgrep -n foo src" "cd /tmp && grep -rn foo src"
+rewrite "z sub && bgrep -n foo src" "cd sub && grep -rn foo src"
+rewrite "grep -nE -i -A12 'a|b' \$(bgrep -li 'a' docs | head -4) | head" "grep -nE -i -A12 'a|b' \$(grep -rliE 'a' docs | head -4) | head"
+rewrite "grep -n foo \$(bgrep -l bar src)" "grep -n foo \$(grep -rl bar src)"
+rewrite "<none>" "grep -n foo \`grep -rl bar src\`"
+rewrite "<none>" "grep -n \"\$(grep -rl bar src)\" a.txt"
+rewrite "grep -nf <(bgrep -l bar src) a.txt" "grep -nf <(grep -rl bar src) a.txt"
+rewrite "bgrep -n '\$(x)\`' src" "grep -rnE '\$(x)\`' src"
 TOOL_GUARD_OFF=1 check allow "cd /tmp && grep -rn foo src"
 TOOL_GUARD_OFF=1 rewrite "<none>" "cd /tmp && grep -rn foo src"
 rewrite "bgrep -n foo src" "rg -n foo src"
@@ -393,6 +404,17 @@ check deny  $'cat > out.py <<\'EOF\'\nopen("x","w").write("y")\nEOF'
 
 if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   PRE_BASH=$(dirname "$HOOK")/pre-bash
+  code_mode() {
+    want=$1; id=$2; cmd=$3; n=$((n + 1))
+    jq -cn --arg c "$cmd" --arg d "$PLAIN" --arg i "$id" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:$i,tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" >/dev/null 2>&1; rc=$?
+    [ "$rc" -eq "$want" ] || { fail=$((fail + 1)); printf 'FAIL code mode want=%s rc=%s id=%s: %s\n' "$want" "$rc" "$id" "$cmd"; }
+  }
+  code_mode 0 repl_x "cat small.md"
+  code_mode 0 repl_x "cat $PLAIN/big.txt"
+  code_mode 2 toolu_x "cat small.md"
+  code_mode 2 toolu_x "cat $PLAIN/big.txt"
+  code_mode 2 repl_x "codedb word Config"
+  code_mode 2 repl_x "python3 app.py"
   n=$((n + 1))
   pb_out=$(jq -cn --arg c "git init && jj pr feat -F /nonexistent.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1 >/dev/null); rc=$?
   [ "$rc" -eq 2 ] || { fail=$((fail + 1)); printf 'FAIL pre-bash pr-body after rewrite rc=%s: %s\n' "$rc" "$pb_out"; }
