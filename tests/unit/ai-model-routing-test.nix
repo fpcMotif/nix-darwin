@@ -23,6 +23,11 @@ assert agentModel "plan" == routing.selector "plan";
 assert fallbackChains.${routing.bareSelector "general"} == [ (routing.bareSelector "economy") ];
 assert fallbackChains.${routing.bareSelector "search"} == [ ];
 assert fallbackChains.${routing.bareSelector "economy"} == [ ];
+assert fallbackChains."google-ai-ultra/gemini-4-neon" == [ "google-ai-ultra/gemini-4-hydrogen" (routing.bareSelector "general") ];
+assert fallbackChains."google-antigravity/gemini-3.8-flash" == [ (routing.bareSelector "general") (routing.bareSelector "economy") ];
+assert routing.adapters.pi.compaction.reserveTokens == 64000;
+assert routing.adapters.pi.compaction.modelOverrides."google-ai-ultra/gemini-4-hydrogen".reserveTokens == 850000;
+
 assert omp.normal.modelRoles.default == "google-antigravity/gemini-3.8-flash:high";
 assert lib.all (lib.hasPrefix "openai-codex/") (lib.attrValues (builtins.removeAttrs omp.normal.modelRoles [ "default" ]));
 assert lib.all

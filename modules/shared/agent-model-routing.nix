@@ -64,6 +64,17 @@ let
     provider = "openai";
     defaultTools = [ "read" "bash" "edit" "write" "codemode" ];
     codemode.mode = "on";
+    compaction = {
+      enabled = true;
+      reserveTokens = 64000;
+      keepRecentTokens = 20000;
+      modelOverrides = {
+        "google-ai-ultra/gemini-4-hydrogen" = { reserveTokens = 850000; };
+        "google-ai-ultra/gemini-4-neon" = { reserveTokens = 850000; };
+        "google-ai-ultra/gemini-4-carbon" = { reserveTokens = 850000; };
+        "google-ai-ultra/gemini-3.5-flash-lite" = { reserveTokens = 850000; };
+      };
+    };
     defaultJob = "general";
     profiles = [ "search" "check" "general" "plan" "economy" ];
     agents = {
@@ -135,7 +146,16 @@ let
         "${bareSelector "general"}" = [ (bareSelector "economy") ];
         "${bareSelector "economy"}" = [ ];
         "${bareSelector "search"}" = [ ];
+        "google-ai-ultra/gemini-4-neon" = [
+          "google-ai-ultra/gemini-4-hydrogen"
+          (bareSelector "general")
+        ];
+        "google-antigravity/gemini-3.8-flash" = [
+          (bareSelector "general")
+          (bareSelector "economy")
+        ];
       };
+
     };
   };
   ompEconomy = lib.recursiveUpdate ompNormal {
