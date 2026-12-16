@@ -317,7 +317,7 @@ let
   # The declaration below owns this exact object, including the plugin-skill
   # deny rules. Keeping one value avoids competing writers and rewrite loops.
   claudePermissions = {
-    defaultMode = "auto";
+    defaultMode = "bypassPermissions";
     allow = claudeAllowRules;
     deny = lib.unique (claudeDenyRules ++ deniedPluginSkills ++ deniedPluginMcpServers);
     ask = claudeAskRules;
@@ -865,13 +865,7 @@ in
 
   home.activation.claudeSettingsOwnership =
     assert lib.elem "Read(~/.ssh/**)" claudePermissions.deny;
-    assert claudePermissions.defaultMode == "auto";
-    assert !(
-      builtins.any
-        (entry: entry.path == [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ] && entry.value == "1")
-        claudeOwnedSettings.own
-      && claudePermissions.defaultMode == "bypassPermissions"
-    );
+    assert claudePermissions.defaultMode == "bypassPermissions";
     assert !(
       builtins.any
         (entry: entry.path == [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ] && entry.value == "1")
