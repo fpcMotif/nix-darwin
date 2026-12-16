@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 
 const AGY_GUARD = "@agyGuard@";
+const BATCH_HINT = "@batchHint@";
 const DIRECT_BATCH_THRESHOLD = 3;
 const BATCHABLE = new Set(["read", "bash"]);
 
@@ -78,6 +79,7 @@ export default function (pi: {
       }
       if (rewritten !== command && event.input) {
         event.input.command = rewritten;
+        return { input: { ...event.input, command: rewritten } };
       }
     }
   });
@@ -95,7 +97,7 @@ export default function (pi: {
     nudgedThisTurn = true;
     const note = {
       type: "text",
-      text: "\n[codemode] Multiple serial direct calls in one turn: batch remaining independent reads, searches (fff/codedb/vesalius), or bash checks in one codemode Promise.allSettled script.",
+      text: `\n${BATCH_HINT}`,
     };
     return {
       content: [...(event.content ?? []), note],
