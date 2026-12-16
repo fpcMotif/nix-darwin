@@ -4,16 +4,14 @@ let
   homeDir = config.home.homeDirectory;
   agyGuard = "${pkgs.martin.claude-hooks}/bin/agy-guard";
   eager = tools: lib.genAttrs tools (_: { eager = true; });
-  hasVesalius = lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.martin.vesalius-bin;
+  sharedMcp = config.martin.agentSurface.codeSearchMcpServers;
+  hasVesalius = sharedMcp ? vesalius;
+  stripDesc = entry: builtins.removeAttrs entry [ "description" ];
   mcpSeed = {
-    fff = {
-      command = "${pkgs.martin.swarm-run}/bin/swarm-run";
-      args = [ "fff-mcp" "--bin" "${pkgs.martin.fff-mcp}/bin/fff-mcp" ];
+    fff = stripDesc sharedMcp.fff // {
       tools = eager [ "find_files" "grep" "multi_grep" ];
     };
-    codedb = {
-      command = "${homeDir}/bin/codedb";
-      args = [ "mcp" ];
+    codedb = stripDesc sharedMcp.codedb // {
       tools = eager [ "codedb_context" "codedb_explain" "codedb_callpath" ];
     };
     code = {
@@ -21,10 +19,8 @@ let
       args = [ "mcp" ];
       tools = eager [ "code_query" "code_edit" "code_check" ];
     };
-  } // lib.optionalAttrs hasVesalius {
-    vesalius = {
-      command = "${pkgs.martin.swarm-run}/bin/swarm-run";
-      args = [ "vesalius-mcp" "--bin" "${pkgs.martin.vesalius-bin}/bin/vesalius" ];
+  } // lib.optionalAttrs (sharedMcp ? vesalius) {
+    vesalius = stripDesc sharedMcp.vesalius // {
       tools = eager [ "usages" ];
     };
   };
