@@ -2639,13 +2639,20 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           free(as_bgrep);
         }
         if (strcmp(fw, "cd") == 0) {
-          buf_put(deny_out,
-                  "cd denied. Use 'z DIR && CMD'.");
-          free(fw);
-          free(work_dir);
-          rc = 2;
-          goto done;
+          size_t active_segs = 0;
+          for (size_t k = 0; k < segs.len; k++) {
+            if (segs.items[k][0] != '\0') active_segs++;
+          }
+          if (active_segs <= 1) {
+            buf_put(deny_out,
+                    "cd denied. Use 'z DIR && CMD'.");
+            free(fw);
+            free(work_dir);
+            rc = 2;
+            goto done;
+          }
         }
+
         if (strcmp(fw, "cp") == 0) {
           buf_put(deny_out,
                   "cp denied. Use 'fcp SRC DST' (no flags). From /nix/store: 'tar -C SRC -cf - . | tar -C DST -xf - && chmod -R u+w DST'.");

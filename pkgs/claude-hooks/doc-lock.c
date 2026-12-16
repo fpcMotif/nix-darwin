@@ -433,9 +433,37 @@ static bool ends_with(const char *s, const char *suffix) {
   return sl >= su && memcmp(s + sl - su, suffix, su) == 0;
 }
 
-static bool is_markdown(const char *path) {
-  return ends_with(path, ".md") || ends_with(path, ".mdx") || ends_with(path, ".markdown");
+static bool has_path_segment(const char *path, const char *seg) {
+  size_t slen = strlen(seg);
+  const char *p = path;
+  while ((p = strstr(p, seg)) != NULL) {
+    bool left_ok = (p == path || p[-1] == '/');
+    bool right_ok = (p[slen] == '/' || p[slen] == '\0');
+    if (left_ok && right_ok) return true;
+    p += 1;
+  }
+  return false;
 }
+
+static bool is_agent_config_markdown(const char *path) {
+  if (!path) return false;
+  const char *sl = strrchr(path, '/');
+  const char *base = sl ? sl + 1 : path;
+  if (strcmp(base, "SKILL.md") == 0) return true;
+  return has_path_segment(path, "modules/home/skills") ||
+         has_path_segment(path, "modules/home/agent-instructions") ||
+         has_path_segment(path, "modules/home/claude") ||
+         has_path_segment(path, "modules/home/antigravity");
+}
+
+static bool is_markdown(const char *path) {
+  if (!path) return false;
+  if (!(ends_with(path, ".md") || ends_with(path, ".mdx") || ends_with(path, ".markdown"))) {
+    return false;
+  }
+  return !is_agent_config_markdown(path);
+}
+
 
 static char *path_dirname(const char *path) {
   if (!path || !path[0]) return xstrdup(".");

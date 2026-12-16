@@ -44,6 +44,14 @@ def reconcile_pi_settings(home: Path, policy: Policy) -> bool:
     data["defaultThinkingLevel"] = default_assignment["effort"]
     data["defaultTools"] = adapter["defaultTools"]
     data.setdefault("codemode", {}).update(adapter["codemode"])
+    compaction_cfg = adapter.get("compaction")
+    if compaction_cfg:
+        existing_compaction = data.setdefault("compaction", {})
+        for key, value in compaction_cfg.items():
+            if key == "modelOverrides":
+                existing_compaction.setdefault("modelOverrides", {}).update(value)
+            else:
+                existing_compaction[key] = value
     data["modelProfiles"] = [
         {
             "model": model,

@@ -104,6 +104,10 @@ def main() -> None:
         assert settings["userSetting"] == "keep-me"
         assert settings["defaultTools"] == ["read", "bash", "edit", "write", "codemode"]
         assert settings["codemode"] == {"mode": "on", "inlineBudget": 1234}
+        assert settings["compaction"]["enabled"] is True
+        assert settings["compaction"]["reserveTokens"] == 64000
+        assert settings["compaction"]["keepRecentTokens"] == 20000
+        assert settings["compaction"]["modelOverrides"]["google-ai-ultra/gemini-4-hydrogen"] == {"reserveTokens": 850000}
         assert auth_path.read_text() == auth_contents
         assert {profile["model"] for profile in settings["modelProfiles"]} == {
             "openai/gpt-6-astra",

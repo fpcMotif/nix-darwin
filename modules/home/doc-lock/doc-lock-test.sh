@@ -94,7 +94,13 @@ edit_case allow "replace_all on code"          s0 "$repo/a.ts" '{"old_string":"a
 edit_case deny  "relative path"                s0 "a.ts" '{"old_string":"const a = 1;","new_string":"// new\nconst a = 1;"}'
 edit_case deny  "edits Markdown"               s0 "$repo/notes.md" '{"old_string":"# Notes","new_string":"# More notes"}'
 edit_case deny  "creates an ADR"               s0 "$repo/docs/adr/0001-x.md" '{"content":"# x\n"}'
+edit_case allow "edits SKILL.md"               s0 "$repo/skills/custom/SKILL.md" '{"content":"# skill\n"}'
+edit_case allow "edits skills config md"       s0 "$repo/modules/home/skills/project/animate-expo/RECIPES.md" '{"content":"# recipe\n"}'
+edit_case allow "edits agent-instructions md"  s0 "$repo/modules/home/agent-instructions/shared/tool.md" '{"content":"# tool\n"}'
+edit_case allow "edits claude adapter md"      s0 "$repo/modules/home/claude/adapter.md" '{"content":"# adapter\n"}'
+edit_case allow "edits antigravity adapter md" s0 "$repo/modules/home/antigravity/adapter.md" '{"content":"# agy\n"}'
 edit_case allow "Markdown in an ignored path"  s0 "$repo/scratch/plan.md" '{"content":"# plan\n"}'
+
 edit_case allow "Markdown outside a repo"      s0 "$tmp/outside.md" '{"content":"# plan\n"}'
 edit_case allow "language without a parser"    s0 "$repo/a.toml" '{"content":"# c\nx = 1\n"}'
 edit_case deny  "adds a Zig doc comment"       s0 "$repo/s.zig" '{"old_string":"    a: bool = false,","new_string":"    /// why\n    a: bool = false,"}'
