@@ -146,6 +146,17 @@ let
         };
       in
       host // { guides = [ host.startup ]; };
+    pi =
+      let
+        host = mkHost {
+          name = "pi";
+          startupTarget = ".pi/agent/AGENTS.md";
+          startupAdapter = ./pi/AGENTS.md;
+          toolingTarget = ".config/agent-guidance/tool.md";
+          documentsTarget = ".config/agent-guidance/documents.md";
+        };
+      in
+      host // { guides = [ host.startup ]; };
   };
   targets = lib.concatLists (lib.mapAttrsToList
     (_: host: map (guide: guide.target) host.guides)

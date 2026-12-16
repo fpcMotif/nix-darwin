@@ -83,11 +83,44 @@ in
       internal = true;
       description = "TOML for /etc/codex/requirements.toml; empty writes no file.";
     };
+
+    codeSearchMcpServers = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything;
+      readOnly = true;
+      internal = true;
+      description = "Shared code-search MCP server definitions (fff, codedb, vesalius) consumed by Pi and Antigravity.";
+    };
   };
 
-  config.martin.agentSurface.guideCatalog = import ./agent-instructions/guides.nix {
-    inherit lib pkgs;
-    startupSections = cfg.guideSections.startup;
-    toolingSections = cfg.guideSections.tooling;
+  config.martin.agentSurface = {
+    guideCatalog = import ./agent-instructions/guides.nix {
+      inherit lib pkgs;
+      startupSections = cfg.guideSections.startup;
+      toolingSections = cfg.guideSections.tooling;
+    };
+
+    codeSearchMcpServers =
+      let
+        homeDir = config.home.homeDirectory or "";
+        hasVesalius = lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.martin.vesalius-bin;
+      in
+      {
+        fff = {
+          command = "${pkgs.martin.swarm-run}/bin/swarm-run";
+          args = [ "fff-mcp" "--bin" "${pkgs.martin.fff-mcp}/bin/fff-mcp" ];
+          description = "Fuzzy file finder (find_files) and fast per-repo indexed code search (grep, multi_grep).";
+        };
+        codedb = {
+          command = "${homeDir}/bin/codedb";
+          args = [ "mcp" ];
+          description = "Indexed repo outlines, symbol definitions (codedb_explain), call paths (codedb_callpath), and task context (codedb_context).";
+        };
+      } // lib.optionalAttrs hasVesalius {
+        vesalius = {
+          command = "${pkgs.martin.swarm-run}/bin/swarm-run";
+          args = [ "vesalius-mcp" "--bin" "${pkgs.martin.vesalius-bin}/bin/vesalius" ];
+          description = "TypeScript and Swift semantic usages, impact, outlines, and feature maps.";
+        };
+      };
   };
 }

@@ -147,9 +147,26 @@ end
 require("annotate").setup()
 
 local xdg_config = os.getenv("XDG_CONFIG_HOME")
-local codiff_base = (xdg_config and xdg_config ~= "") and xdg_config or (os.getenv("HOME") .. "/.config")
-local codiff_file = io.open(codiff_base .. "/rex/codiff.lua", "r")
+local rex_config_dir = ((xdg_config and xdg_config ~= "") and xdg_config or (os.getenv("HOME") .. "/.config")) .. "/rex"
+
+local function load_if_exists(path, after)
+  local f = io.open(path, "r")
+  if not f then return end
+  f:close()
+  dofile(path)
+  if after then after() end
+end
+
+local codiff_file = io.open(rex_config_dir .. "/codiff.lua", "r")
 if codiff_file then
   codiff_file:close()
   require("codiff")
 end
+
+-- ── rex-github: PR and issue panel (https://github.com/luongnv89/rex-extensions/tree/main/github) ──
+load_if_exists(rex_config_dir .. "/rex-extensions/github/rex-github.lua", function()
+  rex.bind("cmd+shift+g", "github_panel")
+end)
+
+-- ── rex-agents-hud: agent switcher & floating HUD (https://github.com/justinyanme/rex-agents-hud) ──
+load_if_exists(rex_config_dir .. "/rex-agents-hud/init.lua")

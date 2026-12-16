@@ -1,6 +1,9 @@
 { config, lib, pkgs, currentSystemUserHome, ... }:
 
 let
+  shellGuardExtension = pkgs.replaceVars ./pi-shell-guard.ts {
+    agyGuard = "${pkgs.martin.claude-hooks}/bin/agy-guard";
+  };
   updater = pkgs.writeShellApplication {
     name = "pi-update-extensions";
     runtimeInputs = [
@@ -22,22 +25,33 @@ in
 {
   options.martin.piOmp.enable = lib.mkEnableOption "the pi and omp agents, their shell wrappers, and the daily pi extension update";
 
-  config = lib.mkIf (config.martin.piOmp.enable && pkgs.stdenv.hostPlatform.isDarwin) {
-    home.packages = [ pkgs.martin.pi-coding-agent pkgs.martin.oh-my-pi ];
-    launchd.agents.pi-extension-update = {
-      enable = true;
-      config = {
-        ProgramArguments = [ (lib.getExe updater) ];
-        StartCalendarInterval = {
-          Hour = 6;
-          Minute = 15;
+  config = lib.mkMerge [
+    (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+      home.file = {
+        ".pi/agent/mcp.json".text = builtins.toJSON {
+          "$schema" = "https://pi.dev/schemas/mcp.schema.json";
+          mcpServers = config.martin.agentSurface.codeSearchMcpServers;
         };
-        RunAtLoad = false;
-        ProcessType = "Background";
-        LowPriorityIO = true;
-        StandardOutPath = "${currentSystemUserHome}/Library/Logs/pi-extension-update.log";
-        StandardErrorPath = "${currentSystemUserHome}/Library/Logs/pi-extension-update.log";
+        ".pi/agent/extensions/shell-guard.ts".source = shellGuardExtension;
       };
-    };
-  };
+    })
+    (lib.mkIf (config.martin.piOmp.enable && pkgs.stdenv.hostPlatform.isDarwin) {
+      home.packages = [ pkgs.martin.pi-coding-agent pkgs.martin.oh-my-pi ];
+      launchd.agents.pi-extension-update = {
+        enable = true;
+        config = {
+          ProgramArguments = [ (lib.getExe updater) ];
+          StartCalendarInterval = {
+            Hour = 6;
+            Minute = 15;
+          };
+          RunAtLoad = false;
+          ProcessType = "Background";
+          LowPriorityIO = true;
+          StandardOutPath = "${currentSystemUserHome}/Library/Logs/pi-extension-update.log";
+          StandardErrorPath = "${currentSystemUserHome}/Library/Logs/pi-extension-update.log";
+        };
+      };
+    })
+  ];
 }
