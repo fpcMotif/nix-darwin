@@ -526,6 +526,7 @@ lib.fix (checks: {
     + lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
       ${lib.getExe pkgs.martin.bun-canary-bin} --version
       test -L ${pkgs.martin.bun-canary-bin}/bin/bunx
+      ${lib.getExe pkgs.martin.node-nightly-bin} --version
     ''
     + ''
       touch $out

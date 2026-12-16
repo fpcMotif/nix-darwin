@@ -17,6 +17,7 @@ let
     "bun-canary-bin"
     "dojjo-bin"
     "hammerspoon"
+    "node-nightly-bin"
     "oh-my-pi"
     "pi-coding-agent"
     "plannotator"
@@ -29,6 +30,7 @@ let
     atel = "atel";
     bun-canary-bin = "bun";
     dojjo-bin = "djo";
+    node-nightly-bin = "node";
     oh-my-pi = "omp";
     pi-coding-agent = "pi";
     plannotator = "plannotator";
@@ -46,6 +48,7 @@ let
     "bun-canary-bin"
     "dojjo-bin"
     "hammerspoon"
+    "node-nightly-bin"
     "oh-my-pi"
     "pi-coding-agent"
     "sourcegraph-amp"
