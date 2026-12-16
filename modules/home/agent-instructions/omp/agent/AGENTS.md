@@ -8,19 +8,15 @@
 - **Design**: Use `designer` for difficult visual decisions and the vision role for routine image work.
 - **Diagnose**: Use `oracle` for ambiguous architecture, uncertain diagnosis, or two failed fixes.
 - **Escalate**: Move a task to a stronger configured role when its current model cannot complete it.
-- **Eval**: For bulk inspection and multi-step tasks, use `eval` with Bun/JS (`Bun.$`) or Python. Gather all relevant context in one pass, and finish the actions in one or two calls instead of one tool call per step.
+- **Eval**: Use native `read`, `edit`, `grep`, `glob`, `lsp`, or `bash` for a single lookup. Batch >=2 independent lookups, Python/JS analysis (instead of `bash` `python3` heredocs), output filtering, or MCP search into one `eval` cell.
 - **Complete**: For bulk work or blocking advisor notes, load `~/.omp/agent/managed-skills/omp-completion-and-advisor/SKILL.md`.
 
 ## Search
 
-Search with the `codedb` CLI first: one call returns a ranked, bounded answer.
+In `eval`, call the mounted MCP globals `fff` (`help://eval/fff`), `codedb` (`help://eval/codedb`), and `vesalius` (`help://eval/vesalius`) in parallel (`Promise.allSettled`) and return only the filtered answer.
 
-- **Known path**: Read the needed span directly.
-- **File name**: `codedb <repo> file NAME`.
-- **Symbol**: `codedb <repo> explain SYM`.
-- **Call chain**: `codedb <repo> callpath FROM TO`.
-- **Task**: `codedb <repo> context --local TASK`.
-- **Identifier**: Native `grep` for one bare name; `lsp` for references CodeDB misses.
-- **Folder**: `eza --tree -L 2 DIR`.
-- **CodeDB scope**: CodeDB skips node_modules and files over 2 MiB.
-- **Fallback**: After a `codedb` call fails, use scoped `bgrep`, `glob`, or direct reads, and name the failure.
+- **Known path**: Read the needed span directly; for files >300 lines, outline first (`vesalius.outline` for TS/Swift or `codedb` CLI outline).
+- **File names & identifiers**: Call `fff.find_files`, `fff.grep` (`definitions_only` for declarations), and `fff.multi_grep` with `repo` set to the checkout root; use native `grep` for a single quick check.
+- **Symbols, call chains & task context**: Call `codedb.codedb_explain`, `codedb.codedb_callpath`, and `codedb.codedb_context` (`semantic: "local"`) with `project` set to the checkout root; use `vesalius.usages` / `vesalius.feature_map` or native `lsp` for TS/Swift.
+- **Folder**: `codedb.codedb_list_dir` or `eza --tree -L 2 DIR`.
+- **Fallback**: After an MCP call fails, use scoped `bgrep`, `bfd`, `glob`, or direct reads, and name the failure.
