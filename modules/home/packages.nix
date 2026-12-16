@@ -45,7 +45,7 @@ let
     rom
     # Omit nixpkgs bun here because martin.bun-canary-bin provides bin/bun on
     # Darwin. _26 is the floor; see scripts/update-flake-inputs.sh.
-    nodejs-slim_26
+    (if isDarwin then martin.node-nightly-bin else nodejs-slim_26)
     # Language servers live in ./lsp.nix.
     mkcert
     jwt-cli
