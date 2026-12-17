@@ -123,11 +123,13 @@ def main() -> None:
 
         omp = yaml.safe_load(omp_path.read_text())
         normal = policy["adapters"]["omp"]["normal"]
+        assert omp["theme"] == {"dark": "rose-pine-moon"}
         assert omp["modelRoles"] == normal["modelRoles"]
         assert omp["enabledModels"] == normal["enabledModels"]
-        assert "google-antigravity/*" in omp["enabledModels"]
+        assert "google-ai-ultra/*" in omp["enabledModels"]
+        assert "google-antigravity/gemini-3.8-flash" not in omp["retry"]["fallbackChains"]
         assert all(
-            model == "google-antigravity/*"
+            model == "google-ai-ultra/*"
             or model.startswith("openai-codex/gpt-6-")
             for model in omp["enabledModels"]
         )
@@ -149,6 +151,12 @@ def main() -> None:
         assert not routing.apply_policy(home, policy)
         for path, contents in first_run.items():
             assert path.read_bytes() == contents, f"second run rewrote {path}"
+
+        omp_custom_theme = yaml.safe_load(omp_path.read_text())
+        omp_custom_theme["theme"]["dark"] = "titanium"
+        omp_path.write_text(yaml.safe_dump(omp_custom_theme, sort_keys=False))
+        assert not routing.apply_policy(home, policy)
+        assert yaml.safe_load(omp_path.read_text())["theme"]["dark"] == "titanium"
 
         settings_path.unlink()
         assert routing.apply_policy(home, policy)
