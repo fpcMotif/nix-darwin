@@ -2243,6 +2243,392 @@ static char *rewrite_segments(char *cmd, SegRewriter rewriter, const char *label
   return cmd;
 }
 
+enum RmVerdict { RM_OK, RM_WIPE, RM_UNKNOWN };
+enum { RM_DEPTH_MAX = 6, RM_VALUES_MAX = 64, RM_OPAQUE = 1 };
+
+static bool rm_expand(const char *raw, const char *cmd, const char *base, int depth, StrList *out);
+
+static size_t rm_paren_end(const char *s, size_t i) {
+  int depth = 0;
+  for (; s[i]; i++) {
+    if (s[i] == '(') depth++;
+    else if (s[i] == ')' && --depth == 0) return i;
+  }
+  return i;
+}
+
+static size_t rm_token_end(const char *s) {
+  size_t i = 0;
+  bool in_dq = false;
+  while (s[i]) {
+    char c = s[i];
+    if (c == '\\' && s[i + 1]) {
+      i += 2;
+      continue;
+    }
+    if (c == '$' && s[i + 1] == '(') {
+      i = rm_paren_end(s, i + 1);
+      if (s[i]) i++;
+      continue;
+    }
+    if (c == '"') {
+      in_dq = !in_dq;
+    } else if (!in_dq) {
+      if (c == '\'') {
+        const char *close = strchr(s + i + 1, '\'');
+        if (!close) return strlen(s);
+        i = (size_t)(close - s);
+      } else if (isspace((unsigned char)c) || strchr(";&|)", c)) {
+        break;
+      }
+    }
+    i++;
+  }
+  return i;
+}
+
+static bool rm_at_word_start(const char *s, const char *p) {
+  return p == s || isspace((unsigned char)p[-1]) || strchr(";&|(", p[-1]) != NULL;
+}
+
+static int rm_lookup(const char *name, const char *cmd, const char *base, int depth, StrList *out) {
+  if (depth >= RM_DEPTH_MAX) return -1;
+  size_t nlen = strlen(name);
+  bool found = false;
+  for (const char *p = strstr(cmd, name); p; p = strstr(p + 1, name)) {
+    if (!rm_at_word_start(cmd, p)) continue;
+    const char *after = p + nlen;
+    if (*after == '=') {
+      char *val = xstrdup_n(after + 1, rm_token_end(after + 1));
+      bool ok = rm_expand(val, cmd, base, depth + 1, out);
+      free(val);
+      if (!ok) return -1;
+      found = true;
+      continue;
+    }
+    if (after[0] == '+' && after[1] == '=') return -1;
+    const char *q = p;
+    while (q > cmd && (q[-1] == ' ' || q[-1] == '\t')) q--;
+    if (q == p || q - cmd < 3 || strncmp(q - 3, "for", 3) != 0 || !rm_at_word_start(cmd, q - 3)) continue;
+    const char *w = after;
+    while (*w == ' ' || *w == '\t') w++;
+    if (w == after || strncmp(w, "in", 2) != 0 || !isspace((unsigned char)w[2])) return -1;
+    w += 2;
+    for (;;) {
+      while (*w == ' ' || *w == '\t') w++;
+      size_t len = rm_token_end(w);
+      if (len == 0) break;
+      char *word = xstrdup_n(w, len);
+      bool ok = rm_expand(word, cmd, base, depth + 1, out);
+      free(word);
+      if (!ok) return -1;
+      w += len;
+    }
+    found = true;
+  }
+  if (found) return 1;
+  const char *env = strcmp(name, "PWD") == 0 ? base : getenv(name);
+  if (!env || !env[0]) return 0;
+  strlist_push(out, xstrdup(env));
+  return 1;
+}
+
+static bool rm_append(StrList *vals, const StrList *tails) {
+  if (vals->len * tails->len > RM_VALUES_MAX) return false;
+  StrList next;
+  strlist_init(&next);
+  for (size_t i = 0; i < vals->len; i++) {
+    for (size_t k = 0; k < tails->len; k++) {
+      Buf b;
+      buf_init(&b);
+      buf_printf(&b, "%s%s", vals->items[i], tails->items[k]);
+      strlist_push(&next, buf_take(&b));
+    }
+  }
+  strlist_free(vals);
+  *vals = next;
+  return true;
+}
+
+static bool rm_append_text(StrList *vals, const char *text) {
+  StrList one;
+  strlist_init(&one);
+  strlist_push(&one, xstrdup(text));
+  bool ok = rm_append(vals, &one);
+  strlist_free(&one);
+  return ok;
+}
+
+static bool rm_is_mktemp(const char *s) {
+  while (isspace((unsigned char)*s)) s++;
+  return strncmp(s, "mktemp", 6) == 0 && (isspace((unsigned char)s[6]) || s[6] == ')' || s[6] == '\x60');
+}
+
+static bool rm_expand(const char *raw, const char *cmd, const char *base, int depth, StrList *out) {
+  static const char opaque[] = { RM_OPAQUE, '\0' };
+  StrList vals;
+  strlist_init(&vals);
+  strlist_push(&vals, xstrdup(""));
+  bool ok = true;
+  bool in_dq = false;
+  size_t i = 0;
+  if (raw[0] == '~') {
+    const char *home = getenv("HOME");
+    ok = home && home[0] && (raw[1] == '\0' || raw[1] == '/') && rm_append_text(&vals, home);
+    i = 1;
+  }
+  while (ok && raw[i]) {
+    char c = raw[i];
+    if (c == '"') {
+      in_dq = !in_dq;
+      i++;
+    } else if (c == '\'' && !in_dq) {
+      const char *close = strchr(raw + i + 1, '\'');
+      if (!close) {
+        ok = false;
+        break;
+      }
+      char *lit = xstrdup_n(raw + i + 1, (size_t)(close - raw) - i - 1);
+      ok = rm_append_text(&vals, lit);
+      free(lit);
+      i = (size_t)(close - raw) + 1;
+    } else if (c == '\x60') {
+      const char *close = strchr(raw + i + 1, '\x60');
+      ok = close && rm_is_mktemp(raw + i + 1) && rm_append_text(&vals, opaque);
+      if (ok) i = (size_t)(close - raw) + 1;
+    } else if (c == '$' && raw[i + 1] == '(') {
+      size_t end = rm_paren_end(raw, i + 1);
+      ok = raw[end] && rm_is_mktemp(raw + i + 2) && rm_append_text(&vals, opaque);
+      i = end + 1;
+    } else if (c == '$') {
+      bool braced = raw[i + 1] == '{';
+      size_t start = i + 1 + braced;
+      size_t end = start;
+      while (isalnum((unsigned char)raw[end]) || raw[end] == '_') end++;
+      if (end == start || isdigit((unsigned char)raw[start])) {
+        ok = false;
+        break;
+      }
+      bool required = false;
+      size_t next = end;
+      if (braced) {
+        const char *close = strchr(raw + end, '}');
+        required = strncmp(raw + end, ":?", 2) == 0;
+        if (!close || (raw[end] != '}' && !required)) {
+          ok = false;
+          break;
+        }
+        next = (size_t)(close - raw) + 1;
+      }
+      char *name = xstrdup_n(raw + start, end - start);
+      StrList tails;
+      strlist_init(&tails);
+      int hit = rm_lookup(name, cmd, base, depth, &tails);
+      free(name);
+      if (hit == 1) ok = rm_append(&vals, &tails);
+      else ok = required && rm_append_text(&vals, opaque);
+      strlist_free(&tails);
+      i = next;
+    } else {
+      if (c == '\\' && raw[i + 1]) c = raw[++i];
+      char lit[2] = { c, '\0' };
+      ok = rm_append_text(&vals, lit);
+      i++;
+    }
+  }
+  for (size_t k = 0; ok && k < vals.len; k++) strlist_push(out, xstrdup(vals.items[k]));
+  strlist_free(&vals);
+  return ok;
+}
+
+static bool rm_split_path(const char *path, StrList *parts) {
+  for (const char *p = path; *p;) {
+    size_t len = strcspn(p, "/");
+    if (len == 2 && strncmp(p, "..", 2) == 0) {
+      if (parts->len == 0) return false;
+      free(parts->items[--parts->len]);
+    } else if (len > 0 && !(len == 1 && p[0] == '.')) {
+      strlist_push(parts, xstrdup_n(p, len));
+    }
+    p += len;
+    if (*p == '/') p++;
+  }
+  return true;
+}
+
+static void rm_drop_private(StrList *parts) {
+  if (parts->len < 2 || strcasecmp(parts->items[0], "private") != 0) return;
+  const char *second = parts->items[1];
+  if (strcasecmp(second, "tmp") != 0 && strcasecmp(second, "var") != 0 && strcasecmp(second, "etc") != 0) return;
+  free(parts->items[0]);
+  memmove(parts->items, parts->items + 1, (parts->len - 1) * sizeof(char *));
+  parts->len--;
+}
+
+static bool rm_is_glob(const char *s) {
+  return strpbrk(s, "*?[{") != NULL;
+}
+
+static enum RmVerdict rm_judge(const char *path, const char *base) {
+  if (!path[0]) return RM_OK;
+  bool floating = path[0] == RM_OPAQUE || (path[0] != '/' && !base);
+  Buf full;
+  buf_init(&full);
+  if (path[0] == '/' || floating) buf_put(&full, path);
+  else buf_printf(&full, "%s/%s", base, path);
+
+  StrList parts, home;
+  strlist_init(&parts);
+  strlist_init(&home);
+  bool inside = rm_split_path(full.data, &parts);
+  buf_free(&full);
+  while (parts.len > 0) {
+    const char *last = parts.items[parts.len - 1];
+    if (!strpbrk(last, "*?") || strspn(last, "*?.,{}[]!^") != strlen(last)) break;
+    free(parts.items[--parts.len]);
+  }
+
+  enum RmVerdict verdict = RM_OK;
+  if (floating) {
+    if (!inside || parts.len == 0) verdict = RM_UNKNOWN;
+  } else {
+    rm_drop_private(&parts);
+    const char *home_dir = getenv("HOME");
+    if (home_dir) rm_split_path(home_dir, &home);
+    rm_drop_private(&home);
+    if (parts.len <= 1 || rm_is_glob(parts.items[0])) {
+      verdict = RM_WIPE;
+    } else if (home.len > 0) {
+      size_t same = 0;
+      while (same < parts.len && same < home.len &&
+             (rm_is_glob(parts.items[same]) || strcasecmp(parts.items[same], home.items[same]) == 0)) {
+        same++;
+      }
+      if (same == parts.len) verdict = RM_WIPE;
+      else if (same == home.len && (parts.len == same + 1 || rm_is_glob(parts.items[same]))) verdict = RM_WIPE;
+    }
+  }
+  strlist_free(&parts);
+  strlist_free(&home);
+  return verdict;
+}
+
+static char *rm_next_base(const char *verb, const char *raw_arg, const char *cmd, char *base) {
+  char *next = NULL;
+  StrList vals;
+  strlist_init(&vals);
+  if (!raw_arg) {
+    const char *home = getenv("HOME");
+    if (home) next = xstrdup(home);
+  } else if (strcmp(raw_arg, "-") != 0 && rm_expand(raw_arg, cmd, base, 0, &vals) && vals.len == 1) {
+    const char *dir = vals.items[0];
+    if (dir[0] == '/') {
+      next = xstrdup(dir);
+    } else if (base && dir[0] && dir[0] != RM_OPAQUE) {
+      Buf b;
+      buf_init(&b);
+      buf_printf(&b, "%s/%s", base, dir);
+      struct stat st;
+      if (strcmp(verb, "z") == 0 && (stat(b.data, &st) != 0 || !S_ISDIR(st.st_mode))) buf_free(&b);
+      else next = buf_take(&b);
+    }
+  }
+  strlist_free(&vals);
+  free(base);
+  return next;
+}
+
+static enum RmVerdict rm_judge_operand(const char *raw, const char *cmd, const char *base) {
+  if (strstr(raw, "{}") != NULL) return RM_UNKNOWN;
+  StrList vals;
+  strlist_init(&vals);
+  enum RmVerdict verdict = rm_expand(raw, cmd, base, 0, &vals) ? RM_OK : RM_UNKNOWN;
+  for (size_t i = 0; i < vals.len && verdict == RM_OK; i++) verdict = rm_judge(vals.items[i], base);
+  strlist_free(&vals);
+  return verdict;
+}
+
+static bool rm_skips_word(const char *w) {
+  static const char *const words[] = { "do", "then", "else", "{", "!", "sudo", "command", "env", "nohup", "time", "exec", "xargs", NULL };
+  if (str_in(w, words) || w[0] == '-') return true;
+  size_t digits = strspn(w, "0123456789");
+  return (digits > 0 && !w[digits]) || match_exact_re(w, "^[A-Za-z_][A-Za-z0-9_]*=.*");
+}
+
+static bool denies_recursive_rm(const StrList *segs, const char *cmd, const char *cwd, Buf *deny_out) {
+  char *base = cwd && cwd[0] == '/' ? xstrdup(cwd) : NULL;
+  bool denied = false;
+  for (size_t s = 0; s < segs->len && !denied; s++) {
+    StrList raws, vals, operands;
+    strlist_init(&raws);
+    strlist_init(&vals);
+    strlist_init(&operands);
+    bool whole = split_tokens_q(segs->items[s], strlen(segs->items[s]), &raws, &vals);
+    size_t k = 0;
+    while (k < vals.len && rm_skips_word(vals.items[k])) k++;
+    const char *verb = k < vals.len ? vals.items[k] : "";
+    const char *slash = strrchr(verb, '/');
+    if (slash) verb = slash + 1;
+    bool is_rm = strcmp(verb, "rm") == 0;
+    bool is_cd = strcmp(verb, "cd") == 0 || strcmp(verb, "z") == 0 || strcmp(verb, "pushd") == 0;
+    bool recursive = false;
+    bool options = true;
+    for (size_t t = k + 1; (is_rm || is_cd) && t < raws.len; t++) {
+      char *raw = raws.items[t];
+      const char *val = vals.items[t];
+      if (tok_is_redirect(raw)) {
+        if (tok_is_bare_redirect(raw)) t++;
+        continue;
+      }
+      if (raw[0] == '&' || strcmp(raw, "}") == 0) continue;
+      size_t len = strlen(raw);
+      bool closes = false;
+      while (len > 0 && strchr(raw, '(') == NULL && (raw[len - 1] == ')' || raw[len - 1] == '&')) {
+        closes = true;
+        raw[--len] = '\0';
+      }
+      if (options && strcmp(val, "--") == 0) {
+        options = false;
+      } else if (options && val[0] == '-' && val[1]) {
+        if (val[1] == '-' ? strncmp(val, "--recursive", 11) == 0 : strpbrk(val, "rR") != NULL) recursive = true;
+      } else if (len > 0) {
+        strlist_push(&operands, xstrdup(raw));
+      }
+      if (closes) break;
+    }
+    if (is_cd) {
+      base = rm_next_base(verb, operands.len ? operands.items[0] : NULL, cmd, base);
+    } else if (strcmp(verb, "popd") == 0) {
+      free(base);
+      base = NULL;
+    } else if (is_rm && recursive) {
+      enum RmVerdict verdict = whole && operands.len > 0 ? RM_OK : RM_UNKNOWN;
+      const char *shown = "a piped or substituted path";
+      for (size_t t = 0; t < operands.len && verdict == RM_OK; t++) {
+        shown = operands.items[t];
+        verdict = rm_judge_operand(shown, cmd, base);
+      }
+      if (verdict == RM_WIPE) {
+        buf_printf(deny_out,
+                   "Recursive rm of %s denied: it would delete /, the home directory, or a direct child of either. "
+                   "Name a deeper path, or ask the user to run it.",
+                   shown);
+      } else if (verdict == RM_UNKNOWN) {
+        buf_printf(deny_out,
+                   "Recursive rm of %s denied: shell-guard cannot resolve it. Write the path literally, or as "
+                   "\"${VAR:?}\". A fresh D=$(mktemp -d) needs no rm first.",
+                   shown);
+      }
+      denied = verdict != RM_OK;
+    }
+    strlist_free(&raws);
+    strlist_free(&vals);
+    strlist_free(&operands);
+  }
+  free(base);
+  return denied;
+}
+
 static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, bool codex_mode, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
   if (!orig_cmd || !orig_cmd[0]) return 0;
   char *cmd = xstrdup(orig_cmd);
@@ -2598,6 +2984,11 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
   }
 
   char *work_dir = get_cwd_fallback(root);
+  if (denies_recursive_rm(&segs, cmd_no_hd, work_dir, deny_out)) {
+    free(work_dir);
+    rc = 2;
+    goto done;
+  }
   bool uv_off = env_nonempty("UV_GUARD_OFF");
   bool jj_off = env_nonempty("JJ_GUARD_OFF");
   const char *home = getenv("HOME");
