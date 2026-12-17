@@ -24,6 +24,7 @@ let
     git
     delta
     jujutsu
+    martin.agent-trace
     martin.calldiff
     martin.plannotator
     martin.swarm-run

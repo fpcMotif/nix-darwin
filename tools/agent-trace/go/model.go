@@ -104,6 +104,7 @@ type Record struct {
 	UUID              string          `json:"uuid"`
 	ParentUUID        *string         `json:"parentUuid"`
 	SessionID         string          `json:"sessionId"`
+	RequestID         string          `json:"requestId"`
 	Timestamp         string          `json:"timestamp"`
 	CWD               string          `json:"cwd"`
 	IsSidechain       BoolValue       `json:"isSidechain"`
@@ -117,6 +118,13 @@ type Record struct {
 	Content           JSONString      `json:"content"`
 }
 
+func (r *Record) CallKey() string {
+	if r.Message != nil && r.Message.ID != "" {
+		return r.Message.ID
+	}
+	return r.RequestID
+}
+
 func (r *Record) Parent() string {
 	if r.ParentUUID == nil {
 		return ""
@@ -124,12 +132,32 @@ func (r *Record) Parent() string {
 	return *r.ParentUUID
 }
 
+func isSyntheticPrompt(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return true
+	}
+	for _, prefix := range []string{
+		"<event ",
+		"<event>",
+		"<task-notification>",
+		"<local-command-caveat>",
+		"<local-command-stdout>",
+		"<system-reminder>",
+	} {
+		if strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *Record) HumanPrompt() (string, bool) {
 	if r.Type != "user" || r.IsMeta.Bool() || r.Message == nil || r.Message.Content.Text == nil {
 		return "", false
 	}
 	text := *r.Message.Content.Text
-	if strings.TrimSpace(text) == "" {
+	if isSyntheticPrompt(text) {
 		return "", false
 	}
 	return text, true
@@ -139,7 +167,7 @@ func (r *Record) QueuePrompt() (string, bool) {
 	if r.Type != "queue-operation" || r.Operation != "enqueue" || !r.Content.Set {
 		return "", false
 	}
-	if strings.TrimSpace(r.Content.Value) == "" {
+	if isSyntheticPrompt(r.Content.Value) {
 		return "", false
 	}
 	return r.Content.Value, true
@@ -191,12 +219,11 @@ func rawPresent(raw json.RawMessage) bool {
 }
 
 func bucketRecordType(recordType string) string {
-	switch recordType {
-	case "assistant", "user", "attachment", "last-prompt", "queue-operation", "mode", "system", "pr-link", "custom-title", "summary":
-		return recordType
-	default:
+	trimmed := strings.TrimSpace(recordType)
+	if trimmed == "" {
 		return "other"
 	}
+	return trimmed
 }
 
 func shortID(id string) string {

@@ -15,10 +15,16 @@ type TokenTotals struct {
 	CacheCreation int64 `json:"cacheCreation"`
 }
 
+type callUsageKey struct {
+	sessionID string
+	callID    string
+}
+
 type StatsAggregate struct {
 	Root             string                   `json:"root"`
 	Files            int                      `json:"files"`
 	Sessions         int                      `json:"sessions"`
+	Calls            int                      `json:"calls"`
 	Records          int                      `json:"records"`
 	Malformed        int                      `json:"malformed"`
 	RecordsByType    map[string]int           `json:"recordsByType"`
@@ -29,11 +35,15 @@ type StatsAggregate struct {
 	ToolResultErrors int                      `json:"toolResultErrors"`
 	Projects         map[string]*ProjectStats `json:"projects"`
 	sessions         map[string]struct{}      `json:"-"`
+	calls            map[callUsageKey]*TokenTotals
+	unkeyedTokens    TokenTotals
+	seenModels       map[callUsageKey]struct{}
 }
 
 type ProjectStats struct {
 	Files            int            `json:"files"`
 	Sessions         int            `json:"sessions"`
+	Calls            int            `json:"calls"`
 	Records          int            `json:"records"`
 	Malformed        int            `json:"malformed"`
 	RecordsByType    map[string]int `json:"recordsByType"`
@@ -41,6 +51,8 @@ type ProjectStats struct {
 	ToolResultErrors int            `json:"toolResultErrors"`
 	Tokens           TokenTotals    `json:"tokens"`
 	sessions         map[string]struct{}
+	calls            map[callUsageKey]*TokenTotals
+	unkeyedTokens    TokenTotals
 }
 
 func NewStats(root string) *StatsAggregate {
@@ -51,13 +63,19 @@ func NewStats(root string) *StatsAggregate {
 		Models:        make(map[string]int),
 		Projects:      make(map[string]*ProjectStats),
 		sessions:      make(map[string]struct{}),
+		calls:         make(map[callUsageKey]*TokenTotals),
+		seenModels:    make(map[callUsageKey]struct{}),
 	}
 }
 
 func (s *StatsAggregate) project(name string) *ProjectStats {
 	project := s.Projects[name]
 	if project == nil {
-		project = &ProjectStats{RecordsByType: make(map[string]int), sessions: make(map[string]struct{})}
+		project = &ProjectStats{
+			RecordsByType: make(map[string]int),
+			sessions:      make(map[string]struct{}),
+			calls:         make(map[callUsageKey]*TokenTotals),
+		}
 		s.Projects[name] = project
 	}
 	return project
@@ -103,11 +121,20 @@ func (s *StatsAggregate) AddRecord(record *Record, ctx ParseContext) {
 	projectStats.RecordsByType[recordType]++
 
 	if record.Type == "assistant" && record.Message != nil {
+		callKey := record.CallKey()
 		if record.Message.Model != "" {
-			s.Models[record.Message.Model]++
+			if callKey == "" {
+				s.Models[record.Message.Model]++
+			} else {
+				mk := callUsageKey{sessionID: sessionID, callID: callKey}
+				if _, seen := s.seenModels[mk]; !seen {
+					s.seenModels[mk] = struct{}{}
+					s.Models[record.Message.Model]++
+				}
+			}
 		}
-		addUsage(&s.Tokens, record.Message.Usage)
-		addUsage(&projectStats.Tokens, record.Message.Usage)
+		recordUsage(s.calls, &s.unkeyedTokens, sessionID, callKey, record.Message.Usage)
+		recordUsage(projectStats.calls, &projectStats.unkeyedTokens, sessionID, callKey, record.Message.Usage)
 	}
 	for _, name := range record.ToolUseNames() {
 		s.ToolUses[name]++
@@ -124,9 +151,56 @@ func (s *StatsAggregate) AddRecord(record *Record, ctx ParseContext) {
 
 func (s *StatsAggregate) Finish() {
 	s.Sessions = len(s.sessions)
+	s.Calls = len(s.calls)
+	s.Tokens = sumTokens(s.unkeyedTokens, s.calls)
 	for _, project := range s.Projects {
 		project.Sessions = len(project.sessions)
+		project.Calls = len(project.calls)
+		project.Tokens = sumTokens(project.unkeyedTokens, project.calls)
 	}
+}
+
+func recordUsage(calls map[callUsageKey]*TokenTotals, unkeyed *TokenTotals, sessionID, callID string, usage *Usage) {
+	if usage == nil {
+		return
+	}
+	if callID == "" {
+		addUsage(unkeyed, usage)
+		return
+	}
+	key := callUsageKey{sessionID: sessionID, callID: callID}
+	entry := calls[key]
+	if entry == nil {
+		entry = &TokenTotals{}
+		calls[key] = entry
+	}
+	mergeMaxUsage(entry, usage)
+}
+
+func mergeMaxUsage(tokens *TokenTotals, usage *Usage) {
+	if usage.InputTokens != nil && *usage.InputTokens > tokens.Input {
+		tokens.Input = *usage.InputTokens
+	}
+	if usage.OutputTokens != nil && *usage.OutputTokens > tokens.Output {
+		tokens.Output = *usage.OutputTokens
+	}
+	if usage.CacheReadInputTokens != nil && *usage.CacheReadInputTokens > tokens.CacheRead {
+		tokens.CacheRead = *usage.CacheReadInputTokens
+	}
+	if usage.CacheCreationInputTokens != nil && *usage.CacheCreationInputTokens > tokens.CacheCreation {
+		tokens.CacheCreation = *usage.CacheCreationInputTokens
+	}
+}
+
+func sumTokens(base TokenTotals, calls map[callUsageKey]*TokenTotals) TokenTotals {
+	total := base
+	for _, entry := range calls {
+		total.Input += entry.Input
+		total.Output += entry.Output
+		total.CacheRead += entry.CacheRead
+		total.CacheCreation += entry.CacheCreation
+	}
+	return total
 }
 
 func addUsage(tokens *TokenTotals, usage *Usage) {
@@ -152,6 +226,7 @@ func (s *StatsAggregate) PrintTable() error {
 	fmt.Fprintf(writer, "Root:\t%s\n", s.Root)
 	fmt.Fprintf(writer, "Files:\t%d\n", s.Files)
 	fmt.Fprintf(writer, "Sessions:\t%d\n", s.Sessions)
+	fmt.Fprintf(writer, "Calls:\t%d\n", s.Calls)
 	fmt.Fprintf(writer, "Records:\t%d\n", s.Records)
 	fmt.Fprintf(writer, "Malformed:\t%d\n", s.Malformed)
 	fmt.Fprintf(writer, "API errors:\t%d\n", s.APIErrors)
