@@ -1,6 +1,6 @@
 ## Zig
 
-Follow TigerStyle (safety, performance, developer experience).
+Follow TigerStyle (safety, performance, developer experience). Parse `zig env` as ZON (`.lib_dir = "..."`, `.std_dir = "..."`).
 
 ### Safety and control flow
 
