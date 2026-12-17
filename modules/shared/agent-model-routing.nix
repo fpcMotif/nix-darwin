@@ -119,13 +119,14 @@ let
   # GPT-6 routes are selectable by hand in omp's /model picker and --model.
   # Keep the Antigravity provider available for its current Flash, Opus, and
   # Sonnet offerings, with Gemini 3.8 Flash (high) as the default session role.
-  ompDefaultModel = "google-antigravity/gemini-3.8-flash:high";
-  ompManualModels = [ "google-antigravity/*" ];
+  ompDefaultModel = "google-ai-ultra/gemini-4-neon";
+  ompManualModels = [ "google-ai-ultra/*" ];
   ompModelRoles = (lib.mapAttrs (_: selector) ompRoleJobs) // {
     default = ompDefaultModel;
   };
   ompAgentOverrides = lib.mapAttrs (_: role: "@${role}") ompAgentRoles;
   ompNormal = {
+    theme.dark = "rose-pine-moon";
     modelRoles = ompModelRoles;
     task = {
       agentModelOverrides = ompAgentOverrides;
@@ -150,12 +151,16 @@ let
           "google-ai-ultra/gemini-4-hydrogen"
           (bareSelector "general")
         ];
-        "google-antigravity/gemini-3.8-flash" = [
+        "google-ai-ultra/gemini-4-hydrogen" = [
+          "google-ai-ultra/gemini-4-carbon"
+          (bareSelector "general")
+        ];
+        "google-ai-ultra/gemini-4-carbon" = [
+          "google-ai-ultra/gemini-3.5-flash-lite"
           (bareSelector "general")
           (bareSelector "economy")
         ];
       };
-
     };
   };
   ompEconomy = lib.recursiveUpdate ompNormal {

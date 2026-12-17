@@ -134,6 +134,13 @@ def reconcile_omp_config(home: Path, policy: Policy) -> bool:
 
     data: dict[str, Any] = loaded
     normal = policy["adapters"]["omp"]["normal"]
+    default_theme = normal.get("theme")
+    if isinstance(default_theme, dict):
+        theme = data.setdefault("theme", {})
+        if not isinstance(theme, dict):
+            raise TypeError("omp: theme must contain a YAML mapping")
+        for key, value in default_theme.items():
+            theme.setdefault(key, value)
     data["modelRoles"] = copy.deepcopy(normal["modelRoles"])
     data["enabledModels"] = copy.deepcopy(normal["enabledModels"])
     data["retry"] = copy.deepcopy(normal["retry"])
