@@ -164,6 +164,12 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
   buf_init(&out);
   buf_put(&msg, "Shell routes (override Bash): ");
   buf_put(&msg, route);
+  if (!codex_mode && env_nonempty("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE")) {
+    buf_put(&msg,
+            " In REPL scripts the same routes hold: read with file(PATH).slice(A, N), change with edit() or write(), "
+            "locate with tools.mcp__fff__grep, tools.mcp__fff__find_files, or 'codedb REPO outline FILE'; "
+            "shell-guard denies 'cat FILE' there too.");
+  }
   if (subagent) {
     buf_put(&msg,
             codex_mode
@@ -258,7 +264,7 @@ static bool is_code_mode_call(const JVal *root) {
   return id && strncmp(id, "repl_", 5) == 0;
 }
 
-static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_long_reads, Buf *deny_out) {
+static int run_search_guard_cmd(const char *cmd, const char *cwd, bool code_mode, Buf *deny_out) {
   if (env_nonempty("SEARCH_GUARD_OFF") || !cmd || !cmd[0]) return 0;
 
   if (re_match_line(cmd, "(^|[;&|[:space:]])codedb([[:space:]]+[^[:space:]]+)?[[:space:]]+word[[:space:]]", 0) &&
@@ -330,13 +336,15 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_lon
   }
   buf_free(&umb);
 
-  if (!allow_long_reads && re_match_line(cmd, "(^|[;&|[:space:]])(cat|bat)[[:space:]]", 0) &&
+  if (re_match_line(cmd, "(^|[;&|[:space:]])(cat|bat)[[:space:]]", 0) &&
       !re_match_line(cmd, "--line-range|(^|[[:space:]])-r([[:space:]]|[0-9:])", 0)) {
     regex_t seg_re, tail_re, lead_re;
     regcomp(&seg_re, "(^|[[:space:]])(cat|bat)[[:space:]]+[^|;&]*(\\|[[:space:]]*[A-Za-z]+)?", REG_EXTENDED);
     regcomp(&tail_re, "\\|[[:space:]]*(head|tail|rg|bgrep|grep|wc|jq|bjq|cut|awk|bawk|sort|uniq)$", REG_EXTENDED | REG_NOSUB);
     regcomp(&lead_re, "^[[:space:]]*(cat|bat)[[:space:]]+", REG_EXTENDED);
     long max_lines = parse_max_lines();
+    const char *span = code_mode ? "file(PATH).slice(A, N)" : "'bat -pp -r A:B FILE' or Read offset/limit";
+    const char *locate = code_mode ? "tools.mcp__fff__grep or 'codedb REPO outline FILE'" : "'bgrep -n PAT FILE'";
     int rc = 0;
 
     const char *p = cmd;
@@ -373,16 +381,16 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool allow_lon
               if (lines > max_lines) {
                 if (re_match_line(path.data, "[.](ts|tsx|swift)$", 0)) {
                   buf_printf(deny_out,
-                             "%s has %ld lines. Use 'vesalius outline FILE', then 'bat -pp -r A:B FILE' or Read offset/limit.",
-                             f, lines);
+                             "%s has %ld lines. Use 'vesalius outline FILE', then %s.",
+                             f, lines, span);
                 } else if (has_agy_read_ext(path.data)) {
                   buf_printf(deny_out,
-                             "%s has %ld lines. Use 'swarm-run recon --files FILE', then 'bat -pp -r A:B FILE' or Read offset/limit.",
-                             f, lines);
+                             "%s has %ld lines. Use 'swarm-run recon --files FILE', then %s.",
+                             f, lines, span);
                 } else {
                   buf_printf(deny_out,
-                             "%s has %ld lines. Use 'bgrep -n PAT FILE', then 'bat -pp -r A:B FILE' or Read offset/limit.",
-                             f, lines);
+                             "%s has %ld lines. Use %s, then %s.",
+                             f, lines, locate, span);
                 }
                 buf_free(&path);
                 free(f);
@@ -2732,10 +2740,12 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         free(jfw);
       }
 
-      if (strcmp(fw, "cat") == 0 && !is_code_mode_call(root)) {
+      if (strcmp(fw, "cat") == 0) {
         char *tgt = plain_cat_target(seg, cmd_no_hd, work_dir);
         if (tgt) {
-          if (codex_mode) {
+          if (is_code_mode_call(root)) {
+            buf_put(deny_out, "cat on a file denied. In a REPL script read with file(PATH).slice(A, N) or file(PATH).text(), locate with tools.mcp__fff__grep or 'codedb REPO outline FILE', or pipe 'cat FILE | CMD'.");
+          } else if (codex_mode) {
             buf_put(deny_out, "cat on a file denied. Use 'bat -pp FILE' (span: -r A:B) or 'cat FILE | CMD'.");
           } else {
             buf_put(deny_out, "cat on a file denied. Use Read, 'bat -pp -r A:B FILE', or 'cat FILE | CMD'.");
