@@ -458,6 +458,9 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   }
   code_mode deny repl_x "cat small.md"
   code_mode deny repl_x "cat $PLAIN/big.txt"
+  code_mode deny repl_x "cat '$PLAIN'/small.md"
+  code_mode deny repl_x "cat '$PLAIN'/big.txt"
+  code_mode deny toolu_x "cat '$PLAIN/big.txt'"
   code_mode allow repl_x "cat small.md | jq ."
   code_mode allow repl_x "bat -pp -r 1:40 $PLAIN/big.txt"
   n=$((n + 1))
