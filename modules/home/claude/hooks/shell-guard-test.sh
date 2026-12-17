@@ -456,15 +456,27 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
     got=allow; pb_denied "$rc" "$cm_out" && got=deny
     [ "$rc" -eq 0 ] && [ "$got" = "$want" ] || { fail=$((fail + 1)); printf 'FAIL code mode want=%s got=%s rc=%s id=%s: %s\n' "$want" "$got" "$rc" "$id" "$cmd"; }
   }
-  code_mode deny repl_x "cat small.md"
+  code_mode allow repl_x "cat small.md"
+  code_mode deny repl_x "cat -A small.md"
   code_mode deny repl_x "cat $PLAIN/big.txt"
-  code_mode deny repl_x "cat '$PLAIN'/small.md"
+  code_mode allow repl_x "cat '$PLAIN'/small.md"
+  cm_rewrite() {
+    cmd=$1; want=$2; n=$((n + 1))
+    got=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"repl_x",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"'); got=${got:-<none>}
+    [ "$got" = "$want" ] || { fail=$((fail + 1)); printf 'FAIL code mode rewrite want=%s got=%s: %s\n' "$want" "$got" "$cmd"; }
+  }
+  cm_rewrite "cat small.md" "bat -pp small.md"
+  cm_rewrite "cat -n small.md" "bat -pp -n small.md"
+  cm_rewrite "cat '$PLAIN'/small.md" "bat -pp '$PLAIN'/small.md"
+  cm_rewrite "echo hi && cat small.md" "echo hi && bat -pp small.md"
+  cm_rewrite "cat small.md | jq ." "<none>"
+  cm_rewrite "cat missing.txt" "<none>"
   code_mode deny repl_x "cat '$PLAIN'/big.txt"
   code_mode deny toolu_x "cat '$PLAIN/big.txt'"
   code_mode allow repl_x "cat small.md | jq ."
   code_mode allow repl_x "bat -pp -r 1:40 $PLAIN/big.txt"
   n=$((n + 1))
-  cm_reason=$(jq -cn --arg c "cat small.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"repl_x",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason')
+  cm_reason=$(jq -cn --arg c "cat -A small.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"repl_x",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason')
   case "$cm_reason" in *"file(PATH).slice(A, N)"*"mcp__fff__grep"*) ;; *) fail=$((fail + 1)); printf 'FAIL code mode cat reason: %s\n' "$cm_reason" ;; esac
   code_mode deny toolu_x "cat small.md"
   code_mode deny toolu_x "cat $PLAIN/big.txt"
