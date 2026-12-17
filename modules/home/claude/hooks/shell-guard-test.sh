@@ -456,8 +456,13 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
     got=allow; pb_denied "$rc" "$cm_out" && got=deny
     [ "$rc" -eq 0 ] && [ "$got" = "$want" ] || { fail=$((fail + 1)); printf 'FAIL code mode want=%s got=%s rc=%s id=%s: %s\n' "$want" "$got" "$rc" "$id" "$cmd"; }
   }
-  code_mode allow repl_x "cat small.md"
-  code_mode allow repl_x "cat $PLAIN/big.txt"
+  code_mode deny repl_x "cat small.md"
+  code_mode deny repl_x "cat $PLAIN/big.txt"
+  code_mode allow repl_x "cat small.md | jq ."
+  code_mode allow repl_x "bat -pp -r 1:40 $PLAIN/big.txt"
+  n=$((n + 1))
+  cm_reason=$(jq -cn --arg c "cat small.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"repl_x",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason')
+  case "$cm_reason" in *"file(PATH).slice(A, N)"*"mcp__fff__grep"*) ;; *) fail=$((fail + 1)); printf 'FAIL code mode cat reason: %s\n' "$cm_reason" ;; esac
   code_mode deny toolu_x "cat small.md"
   code_mode deny toolu_x "cat $PLAIN/big.txt"
   code_mode deny repl_x "codedb word Config"
