@@ -267,9 +267,7 @@ let
   # Plugin-skill denies come from deniedPluginSkills.
   claudeDenyRules = [
     "Bash(rm -rf /)"
-    "Bash(rm -rf /*)"
     "Bash(rm -rf ~)"
-    "Bash(rm -rf ~/*)"
     "Read(~/.ssh/**)"
     "Read(~/.aws/**)"
     "Read(~/.gnupg/**)"

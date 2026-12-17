@@ -512,5 +512,67 @@ n=$((n + 1))
 jq -cn --arg c "until [ -s out.log ]; do sleep 5; done" --arg d "$PLAIN" '{tool_name:"Bash",tool_input:{command:$c,run_in_background:true},cwd:$d}' | "$HOOK" >/dev/null 2>&1; rc=$?
 [ "$rc" -ne 2 ] || { fail=$((fail + 1)); printf 'FAIL background sleep-poll denied rc=%s\n' "$rc"; }
 
+rm_check() { HOME=/Users/me TMPDIR=/var/folders/a/b/T UNSET_DIR= check "$@"; }
+PROJ=/Users/me/dev/app
+for target in / '/*' '~' '~/' '~/*' '"$HOME"' '${HOME}/*' /Users /Users/me /users/ME/ '/Users/*' /tmp /private/tmp '/tmp/*' /etc \
+  '~/Documents' '~/.ssh' '~/.ssh/*' '~/{a,b}' /Users/me/app.bak /tmp/../Users/me '/tmp/x /' "'/Users/me'" '-- /' '~/*/cache' '/*/x'; do
+  rm_check deny "rm -rf $target" "$PROJ"
+done
+for target in /tmp/x "'/tmp/ft_fix_final'" '/private/tmp/claude-501/s/1/scratchpad/x' /Users/me/dev/app.probe '~/dev/app/dist' '"$HOME/dev/app/dist"' \
+  '$TMPDIR/x' node_modules ./dist 'dist/*' ../app.bak '/tmp/a /tmp/b' '/tmp/x 2>/dev/null' '/var/folders/a/b/T/tmp.X' '"${ANY:?}"' '"${ANY:?}/out"'; do
+  rm_check allow "rm -rf $target" "$PROJ"
+done
+rm_check deny  "rm -r /"
+rm_check deny  "rm -fR ~"
+rm_check deny  "rm --recursive --force /Users/me"
+rm_check deny  "/bin/rm -rf ~"
+rm_check deny  "\\rm -rf ~"
+rm_check deny  "sudo rm -rf /etc"
+rm_check deny  "true && rm -rf /"
+rm_check deny  "(cd /x && rm -rf ~)"
+rm_check deny  "if true; then rm -rf ~; fi"
+rm_check deny  'for d in /tmp/a ~; do rm -rf "$d"; done'
+rm_check allow 'for d in /tmp/a /tmp/b; do rm -rf "$d"; done'
+rm_check deny  'rm -rf "$UNSET_DIR/out"'
+rm_check deny  'rm -rf $UNSET_DIR'
+rm_check deny  'D=; rm -rf "$D/out"'
+rm_check deny  'D=/; rm -rf "$D"'
+rm_check deny  'D=/; rm -rf "${D:?}"'
+rm_check deny  'D=$HOME; E=$D/; rm -rf $E'
+rm_check deny  'D=$D/x; rm -rf $D'
+rm_check allow 'S=/tmp/claude; rm -rf "$S/out" && mkdir -p "$S/out"'
+rm_check allow 'S=/tmp/claude; D=$S/b; rm -rf $D'
+rm_check allow 'D=$(mktemp -d); run "$D"; rm -rf "$D"'
+rm_check allow "D=\$(mktemp -d); trap 'rm -rf \"\$D\"' EXIT"
+rm_check deny  'D=$(jj root); rm -rf "$D"'
+rm_check allow 'D=$(jj root); rm -rf "${D:?}/dist"'
+rm_check deny  'rm -rf $(cat list.txt)'
+rm_check deny  'rm -rf "$(cat list.txt)"'
+rm_check deny  'bfd old | xargs rm -rf'
+rm_check deny  'bfd old | xargs -0 rm -rf'
+rm_check deny  'rm -rf *' /Users/me/app
+rm_check deny  'rm -rf .' /Users/me
+rm_check deny  'rm -rf app' /Users/me
+rm_check deny  'rm -rf ../..' "$PROJ"
+rm_check deny  'cd / && rm -rf *' "$PROJ"
+rm_check deny  'cd ~ && rm -rf dev' "$PROJ"
+rm_check deny  'z somewhere && rm -rf *' "$PROJ"
+rm_check allow 'z somewhere && rm -rf dist' "$PROJ"
+rm_check allow 'cd /tmp/x && rm -rf * && ls' "$PROJ"
+rm_check allow "(cd /Users/me/dev/app && rm -rf '/tmp/ft_fix_final' && mkdir -p '/tmp/ft_fix_final'/convex && echo saved)"
+rm_check allow "rm -f ~/notes.txt"
+rm_check allow "rm ~/notes.txt"
+rm_check allow 'echo "rm -rf /"'
+rm_check allow "jj commit -m 'drop rm -rf / rule'"
+rm_check allow "bgrep -n 'rm -rf /' docs"
+rm_reason() {
+  want=$1; cmd=$2; n=$((n + 1))
+  out=$(jq -cn --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c},cwd:"/Users/me/dev/app"}' | HOME=/Users/me "$HOOK" 2>&1 >/dev/null)
+  case "$out" in *"$want"*) ;; *) fail=$((fail + 1)); printf 'FAIL rm reason want=%s got=%s\n' "$want" "$out" ;; esac
+}
+rm_reason 'rm of ~/Documents denied' 'rm -rf /tmp/a ~/Documents'
+rm_reason 'Name a deeper path' 'rm -rf /'
+rm_reason 'mktemp -d' 'rm -rf "$NOPE_DIR"'
+
 printf '%s/%s rows passed\n' "$((n - fail))" "$n"
 [ "$fail" -eq 0 ]
