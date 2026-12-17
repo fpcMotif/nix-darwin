@@ -56,5 +56,14 @@ check allow "$PROJECT" $'jj describe -m \'fix: x\ngrep -q exits\''
 SEARCH_GUARD_OFF=1 check allow "$PROJECT" "codedb word Config"
 READ_GUARD_MAX_LINES=500 check allow "$PROJECT" "bat -pp long.ts"
 
+mkdir -p "$PROJECT/sub" "$PROJECT/dir with spaces"
+seq 1 400 > "$PROJECT/sub/sub_long.ts"
+seq 1 400 > "$PROJECT/dir with spaces/spaced_long.ts"
+check deny  "$PROJECT" "(cd sub && cat sub_long.ts)" "vesalius outline"
+check allow "$PROJECT" "(cd sub && cat sub_long.ts) | head -20"
+check deny  "$PROJECT" "bat -pp 'dir with spaces/spaced_long.ts'" "vesalius outline"
+check deny  "$PROJECT" "bat -pp -l typescript long.ts" "vesalius outline"
+check allow "$PROJECT" "bat -pp -l typescript short.ts"
+
 printf '%s/%s rows passed\n' "$((n - fail))" "$n"
 [ "$fail" -eq 0 ]

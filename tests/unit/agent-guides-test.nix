@@ -201,6 +201,18 @@ assert lib.all
   ])
   (lib.attrValues hosts);
 assert count "swarm-run recon" hosts.antigravity.startup.content == 1;
+assert lib.all (name: lib.hasInfix name hosts.claude.startup.content) [
+  "file(path).slice(offset, limit)"
+  "edit(path, [[old, next]])"
+  "tools.mcp__fff__grep"
+  "tools.mcp__fff__multi_grep"
+  "tools.mcp__fff__find_files"
+  "vesalius outline"
+  "codedb"
+];
+assert !(lib.hasInfix "in `eval` (Bun/JS or Python)" hosts.claude.tooling.content);
+assert lib.hasInfix "- **REPL**:" hosts.claude.tooling.content;
+assert lib.hasInfix "- **Eval**:" hosts.omp.tooling.content;
 pkgs.runCommand "unit-agent-guides" { } ''
   touch $out
 ''

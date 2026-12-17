@@ -55,7 +55,7 @@ macOS `nix`/`nix-build`/`nix-shell` run `iets` (`iets: falling back to nix: REAS
 
 ## Execution style & Code Mode
 
-Batch independent checks via `swarm-run cmd`, dependent or sharded pipelines by piping JSON to `swarm-run dag -` or `swarm-run fanout -` (`--resume FILE` skips cached passes), and in-process data work in `eval` (Bun/JS or Python). Load the `fast-orchestration` skill for JSON schemas and subagent gates. Gather status/diffs/logs in one pass, chain VCS (`jj pr ... --land`).
+Batch independent checks via `swarm-run cmd`, dependent or sharded pipelines by piping JSON to `swarm-run dag -` or `swarm-run fanout -` (`--resume FILE` skips cached passes), and in-process data work in the host code tool. Load the `fast-orchestration` skill for JSON schemas and subagent gates. Gather status/diffs/logs in one pass, chain VCS (`jj pr ... --land`).
 
 ## Version control
 

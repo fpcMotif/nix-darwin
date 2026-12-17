@@ -40,5 +40,10 @@ codex_sub=$(printf '{"hook_event_name":"SubagentStart","agent_id":"a1","agent_ty
 expect "codex subagent context uses apply_patch and bat -pp" \
   "$(printf '%s' "$codex_sub" | jq -r '.hookSpecificOutput.additionalContext | contains("apply_patch") and contains("bat -pp") and (contains("read with Read") | not)')" true
 
+cm_out=$(CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 "$HOOK" <<< '{}')
+expect "code mode session context carries REPL, fff, codedb, and vesalius routes"   "$(printf '%s' "$cm_out" | jq -r '.hookSpecificOutput.additionalContext | contains("file(PATH).slice(A, N)") and contains("edit(PATH, [[old, next]])") and contains("write(PATH, text)") and contains("vesalius outline FILE --repo REPO") and contains("codedb REPO outline FILE") and contains("tools.mcp__fff__grep({repo, query, definitions_only})") and contains("tools.mcp__fff__multi_grep({repo, patterns})") and contains("tools.mcp__fff__find_files({repo, query})")')" true
+cm_codex=$(CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 "$HOOK" --codex <<< '{}')
+expect "codex ignores claude code mode flag"   "$(printf '%s' "$cm_codex" | jq -r '.hookSpecificOutput.additionalContext | contains("file(PATH).slice(A, N)")')" false
+
 [ "$fail" -eq 0 ] || exit 1
 echo "shell-routing: all checks passed"
