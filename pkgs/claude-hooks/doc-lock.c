@@ -666,6 +666,16 @@ static Lang language_for_path(const char *path) {
   return LANG_NONE;
 }
 
+static Lang comment_pool_id(Lang lang) {
+  if (lang == LANG_TS || lang == LANG_TSX || lang == LANG_JS) return LANG_TS;
+  if (lang == LANG_C || lang == LANG_CPP) return LANG_C;
+  return lang;
+}
+
+static bool same_comment_pool(Lang a, Lang b) {
+  return a != LANG_NONE && b != LANG_NONE && comment_pool_id(a) == comment_pool_id(b);
+}
+
 typedef struct {
   size_t start;
   size_t end;
@@ -2640,26 +2650,23 @@ static char *report_fresh(const CommentList *fresh, bool show_lines) {
   return buf_take(&b);
 }
 
-static char *added_comments(Lang lang,
-                            const char *kept_s, size_t kept_len,
-                            const char *proposed_s, size_t proposed_len,
-                            bool show_lines,
-                            const char *base_s, size_t base_len,
-                            const char *disk_s, size_t disk_len) {
+static void fresh_comments(Lang lang,
+                           const char *kept_s, size_t kept_len,
+                           const char *proposed_s, size_t proposed_len,
+                           const char *base_s, size_t base_len,
+                           const char *disk_s, size_t disk_len,
+                           CommentList *fresh) {
   CommentList raw, candidates;
   scan_comments(lang, proposed_s, proposed_len, &raw);
   filter_code_comments(&raw, &candidates);
   clist_free(&raw);
   if (candidates.len == 0) {
     clist_free(&candidates);
-    return xstrdup("");
+    clist_init(fresh);
+    return;
   }
-  CommentList fresh;
-  find_new_comments(&candidates, lang, kept_s, kept_len, base_s, base_len, disk_s, disk_len, &fresh);
+  find_new_comments(&candidates, lang, kept_s, kept_len, base_s, base_len, disk_s, disk_len, fresh);
   clist_free(&candidates);
-  char *out = fresh.len == 0 ? xstrdup("") : report_fresh(&fresh, show_lines);
-  clist_free(&fresh);
-  return out;
 }
 
 static char *get_baseline(const char *session, const char *path, size_t *out_len) {
@@ -2800,6 +2807,159 @@ static bool in_work_tree(const char *path) {
   int rc = run_status_cmd(argv);
   free(dir);
   return rc == 1;
+}
+
+static char *peek_baseline(const char *session, const char *path, size_t *out_len) {
+  if (out_len) *out_len = 0;
+  if (!session || session[0] == '\0') return NULL;
+  char path_hash[65];
+  sha256_hex(path, strlen(path), path_hash);
+  Buf snap, sum;
+  buf_init(&snap);
+  buf_init(&sum);
+  buf_printf(&snap, "%s/%s/%s", g_baselines, session, path_hash);
+  buf_printf(&sum, "%s.sha256", snap.data);
+  char *res = NULL;
+  if (is_file(snap.data) && is_file(sum.data)) {
+    size_t slen = 0, sum_len = 0;
+    char *snap_data = read_file_all(snap.data, &slen);
+    char *sum_data = read_file_all(sum.data, &sum_len);
+    if (snap_data && sum_data) {
+      while (sum_len > 0 && sum_data[sum_len - 1] == '\n') sum_data[--sum_len] = '\0';
+      char actual[65];
+      sha256_hex(snap_data, slen, actual);
+      if (strcmp(actual, sum_data) == 0) {
+        res = snap_data;
+        if (out_len) *out_len = slen;
+        snap_data = NULL;
+      }
+    }
+    free(snap_data);
+    free(sum_data);
+  }
+  buf_free(&snap);
+  buf_free(&sum);
+  return res;
+}
+
+static char *find_repo_root(const char *path) {
+  char *dir = path_dirname(path);
+  for (;;) {
+    Buf git_entry;
+    buf_init(&git_entry);
+    buf_printf(&git_entry, "%s/.git", dir);
+    bool hit = is_dir(git_entry.data) || is_file(git_entry.data);
+    buf_free(&git_entry);
+    if (hit) return dir;
+    char *up = path_dirname(dir);
+    if (strcmp(up, dir) == 0) {
+      free(up);
+      free(dir);
+      return NULL;
+    }
+    free(dir);
+    dir = up;
+  }
+}
+
+static void credit_worktree_comments(CommentList *fresh, Lang lang,
+                                     const char *self1, const char *self2,
+                                     const char *self_disk, size_t self_disk_len,
+                                     const char *session) {
+  if (fresh->len == 0) return;
+  char *root = find_repo_root(self2 ? self2 : self1);
+  if (!root && self2) root = find_repo_root(self1);
+  if (!root) return;
+
+  struct stat st1, st2;
+  bool has1 = self1 && stat(self1, &st1) == 0;
+  bool has2 = self2 && stat(self2, &st2) == 0;
+
+  const char *argv[] = { "git", "-C", root, "ls-files", "-z", NULL };
+  size_t ls_len = 0;
+  bool ls_ok = false;
+  char *ls_out = capture_cmd(argv, &ls_len, &ls_ok);
+  if (!ls_ok) {
+    free(ls_out);
+    free(root);
+    return;
+  }
+
+  Tally pool;
+  tally_init(&pool, 32);
+  size_t pos = 0;
+  while (pos < ls_len) {
+    const char *rel = ls_out + pos;
+    size_t rlen = strlen(rel);
+    pos += rlen + 1;
+    Lang qlang = language_for_path(rel);
+    if (rlen == 0 || !same_comment_pool(lang, qlang)) continue;
+    Buf qp;
+    buf_init(&qp);
+    buf_printf(&qp, "%s/%s", root, rel);
+    bool is_self = (self1 && strcmp(qp.data, self1) == 0) ||
+                   (self2 && strcmp(qp.data, self2) == 0);
+    struct stat stq;
+    if (!is_self && stat(qp.data, &stq) == 0) {
+      if ((has1 && stq.st_dev == st1.st_dev && stq.st_ino == st1.st_ino) ||
+          (has2 && stq.st_dev == st2.st_dev && stq.st_ino == st2.st_ino)) {
+        is_self = true;
+      }
+    }
+    if (!is_self) {
+      size_t dlen = 0, blen = 0;
+      char *dsrc = on_disk(qp.data, &dlen);
+      char *bsrc = peek_baseline(session, qp.data, &blen);
+      Tally td, tb;
+      collect_norm_comments(qlang, dsrc, dlen, &td);
+      collect_norm_comments(qlang, bsrc ? bsrc : "", bsrc ? blen : 0, &tb);
+      free(dsrc);
+      free(bsrc);
+      for (size_t i = 0; i < td.cap; i++) {
+        if (!td.slots[i].used) continue;
+        *tally_slot(&pool, td.slots[i].key, true) += td.slots[i].count;
+      }
+      for (size_t i = 0; i < tb.cap; i++) {
+        if (!tb.slots[i].used) continue;
+        int *dp = tally_slot(&td, tb.slots[i].key, false);
+        int dc = dp ? *dp : 0;
+        if (tb.slots[i].count > dc) {
+          *tally_slot(&pool, tb.slots[i].key, true) += (tb.slots[i].count - dc);
+        }
+      }
+      tally_free(&td);
+      tally_free(&tb);
+    }
+    buf_free(&qp);
+  }
+  free(ls_out);
+  free(root);
+
+  if (self_disk_len > 0) {
+    Tally told;
+    collect_norm_comments(lang, self_disk, self_disk_len, &told);
+    for (size_t i = 0; i < told.cap; i++) {
+      if (!told.slots[i].used) continue;
+      int *ps = tally_slot(&pool, told.slots[i].key, false);
+      if (ps) *ps -= told.slots[i].count;
+    }
+    tally_free(&told);
+  }
+
+  size_t keep = 0;
+  for (size_t i = 0; i < fresh->len; i++) {
+    char *line = norm_ws(fresh->items[i].text);
+    int *ps = tally_slot(&pool, line, false);
+    free(line);
+    if (ps && *ps > 0) {
+      (*ps)--;
+      free(fresh->items[i].text);
+    } else {
+      fresh->items[keep++] = fresh->items[i];
+    }
+  }
+  fresh->len = keep;
+  tally_free(&pool);
 }
 
 static bool is_open(const char *session) {
@@ -3347,17 +3507,26 @@ static void envelope_edit(const EntryList *entries, const char *session) {
     }
     if (e->added.len > 0) buf_put_n(&prop_b, e->added.data, e->added.len);
     buf_putc(&prop_b, '\n');
-    char *added = added_comments(lang, kept_b.data, kept_b.len, prop_b.data, prop_b.len,
-                                 false, snapshot, snap_len, disk, disk_len);
+    CommentList fresh;
+    fresh_comments(lang, kept_b.data, kept_b.len, prop_b.data, prop_b.len,
+                   snapshot, snap_len, disk, disk_len, &fresh);
     buf_free(&kept_b);
     buf_free(&prop_b);
     free(snapshot);
-    free(disk);
-    if (added[0] != '\0' && (in_work_tree(path) || in_work_tree(target))) {
-      refuse_comments(target, added);
-      found = true;
+    if (fresh.len > 0 && (in_work_tree(path) || in_work_tree(target))) {
+      size_t tdisk_len = disk_len;
+      char *tdisk = strcmp(target, path) == 0 ? disk : on_disk(target, &tdisk_len);
+      credit_worktree_comments(&fresh, lang, path, target, tdisk, tdisk_len, session);
+      if (tdisk != disk) free(tdisk);
+      if (fresh.len > 0) {
+        char *added = report_fresh(&fresh, false);
+        refuse_comments(target, added);
+        free(added);
+        found = true;
+      }
     }
-    free(added);
+    clist_free(&fresh);
+    free(disk);
     free(path);
     free(target);
   }
@@ -3389,15 +3558,21 @@ static void file_edit(const JVal *tool_input, const char *file_path, const char 
   buf_init(&prop);
   buf_printf(&prop, "%s\n", prop_raw);
   free(prop_raw);
-  char *added = added_comments(lang, old, old_len, prop.data, prop.len, true, base, base_len, old, old_len);
+  CommentList fresh;
+  fresh_comments(lang, old, old_len, prop.data, prop.len, base, base_len, old, old_len, &fresh);
   buf_free(&prop);
-  free(old);
   free(base);
-  if (added[0] == '\0' || !in_work_tree(path)) {
-    free(added);
+  if (fresh.len > 0 && in_work_tree(path)) {
+    credit_worktree_comments(&fresh, lang, path, NULL, old, old_len, session);
+  }
+  free(old);
+  if (fresh.len == 0 || !in_work_tree(path)) {
+    clist_free(&fresh);
     free(path);
     return;
   }
+  char *added = report_fresh(&fresh, true);
+  clist_free(&fresh);
   refuse_comments(NULL, added);
   free(added);
   free(path);
@@ -3458,24 +3633,102 @@ static const char *agent_session(void) {
   return NULL;
 }
 
-static bool doc_change(const char *path, bool deleted,
-                       const char *before, size_t before_len,
-                       const char *after, size_t after_len) {
-  if (is_markdown(path)) {
-    refuse_markdown(path);
-    return false;
+typedef struct {
+  char *path;
+  bool deleted;
+  char *before;
+  size_t blen;
+  char *after;
+  size_t alen;
+} DiffItem;
+
+static bool check_diff_items(DiffItem *items, size_t count) {
+  Tally pool;
+  tally_init(&pool, 32);
+  for (size_t i = 0; i < count; i++) {
+    Lang lang = language_for_path(items[i].path);
+    if (lang == LANG_NONE || is_markdown(items[i].path) || items[i].blen == 0) continue;
+    Tally tb, ta;
+    collect_norm_comments(lang, items[i].before, items[i].blen, &tb);
+    collect_norm_comments(lang, items[i].deleted ? "" : items[i].after, items[i].deleted ? 0 : items[i].alen, &ta);
+    Lang pid = comment_pool_id(lang);
+    for (size_t s = 0; s < tb.cap; s++) {
+      if (!tb.slots[s].used) continue;
+      int *ap = tally_slot(&ta, tb.slots[s].key, false);
+      int net = tb.slots[s].count - (ap ? *ap : 0);
+      if (net > 0) {
+        Buf pk;
+        buf_init(&pk);
+        buf_printf(&pk, "%d:%s", (int)pid, tb.slots[s].key);
+        *tally_slot(&pool, pk.data, true) += net;
+        buf_free(&pk);
+      }
+    }
+    tally_free(&tb);
+    tally_free(&ta);
   }
-  if (deleted) return true;
-  Lang lang = language_for_path(path);
-  if (lang == LANG_NONE) return true;
-  char *added = added_comments(lang, before, before_len, after, after_len, true, "", 0, "", 0);
-  if (added[0] == '\0') {
-    free(added);
-    return true;
+
+  bool found = false;
+  for (size_t i = 0; i < count; i++) {
+    if (is_markdown(items[i].path)) {
+      refuse_markdown(items[i].path);
+      found = true;
+      continue;
+    }
+    if (items[i].deleted) continue;
+    Lang lang = language_for_path(items[i].path);
+    if (lang == LANG_NONE) continue;
+    CommentList fresh;
+    fresh_comments(lang, items[i].before, items[i].blen, items[i].after, items[i].alen, "", 0, "", 0, &fresh);
+    Lang pid = comment_pool_id(lang);
+    size_t keep = 0;
+    for (size_t k = 0; k < fresh.len; k++) {
+      char *line = norm_ws(fresh.items[k].text);
+      Buf pk;
+      buf_init(&pk);
+      buf_printf(&pk, "%d:%s", (int)pid, line);
+      free(line);
+      int *ps = tally_slot(&pool, pk.data, false);
+      buf_free(&pk);
+      if (ps && *ps > 0) {
+        (*ps)--;
+        free(fresh.items[k].text);
+      } else {
+        fresh.items[keep++] = fresh.items[k];
+      }
+    }
+    fresh.len = keep;
+    if (fresh.len > 0) {
+      char *added = report_fresh(&fresh, true);
+      refuse_comments(items[i].path, added);
+      free(added);
+      found = true;
+    }
+    clist_free(&fresh);
   }
-  refuse_comments(path, added);
-  free(added);
-  return false;
+  tally_free(&pool);
+  for (size_t i = 0; i < count; i++) {
+    free(items[i].path);
+    free(items[i].before);
+    free(items[i].after);
+  }
+  free(items);
+  return found;
+}
+
+static void push_diff_item(DiffItem **items, size_t *count, size_t *cap,
+                           char *path, bool deleted, char *before, size_t blen, char *after, size_t alen) {
+  if (*count == *cap) {
+    *cap = *cap ? *cap * 2 : 16;
+    *items = xrealloc(*items, *cap * sizeof(DiffItem));
+  }
+  (*items)[*count].path = path;
+  (*items)[*count].deleted = deleted;
+  (*items)[*count].before = before;
+  (*items)[*count].blen = blen;
+  (*items)[*count].after = after;
+  (*items)[*count].alen = alen;
+  (*count)++;
 }
 
 static void cmd_staged(void) {
@@ -3484,7 +3737,8 @@ static void cmd_staged(void) {
   const char *argv[] = { "git", "diff", "--cached", "--name-status", "--no-renames", "-z", NULL };
   size_t len = 0;
   char *out = capture_cmd(argv, &len, NULL);
-  bool found = false;
+  DiffItem *items = NULL;
+  size_t count = 0, cap = 0;
   size_t pos = 0;
   while (pos < len) {
     size_t st_end = pos;
@@ -3510,12 +3764,10 @@ static void cmd_staged(void) {
     char *after = capture_cmd(argv_a, &alen, NULL);
     buf_free(&head_spec);
     buf_free(&idx_spec);
-    if (!doc_change(path, strcmp(status, "D") == 0, before, blen, after, alen)) found = true;
-    free(before);
-    free(after);
+    push_diff_item(&items, &count, &cap, xstrdup(path), strcmp(status, "D") == 0, before, blen, after, alen);
   }
   free(out);
-  if (!found) return;
+  if (!check_diff_items(items, count)) return;
   fprintf(stderr,
           "Undo these doc changes: `doc-lock strip FILE...` deletes the comments each file gained since HEAD. "
           "Comments and Markdown change only in docs work. If the user made a change, keep it and ask them to commit it. %s\n",
@@ -3557,7 +3809,8 @@ static void cmd_range(const char *from, const char *to) {
   const char *diff_argv[] = { "jj", "--no-pager", "--color=never", "diff", "--from", from, "--to", to, "--name-only", NULL };
   size_t plen = 0;
   char *paths = capture_cmd(diff_argv, &plen, NULL);
-  bool found = false;
+  DiffItem *items = NULL;
+  size_t count = 0, cap = 0;
   const char *p = paths;
   while (*p) {
     const char *nl = strchr(p, '\n');
@@ -3568,15 +3821,13 @@ static void cmd_range(const char *from, const char *to) {
       bool aok = false;
       char *after = jj_file(to, path, &alen, &aok);
       char *before = jj_file(from, path, &blen, NULL);
-      if (!doc_change(path, !aok, before, blen, after, alen)) found = true;
-      free(after);
-      free(before);
-      free(path);
+      push_diff_item(&items, &count, &cap, path, !aok, before, blen, after, alen);
     }
     if (!nl) break;
     p = nl + 1;
   }
   free(paths);
+  bool found = check_diff_items(items, count);
   if (!found) return;
   fprintf(stderr,
           "Take these doc changes out of the commits between %s and %s (jj edit REV, then delete them), and rerun. "

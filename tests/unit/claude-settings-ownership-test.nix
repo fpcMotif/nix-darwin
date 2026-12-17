@@ -43,6 +43,10 @@ let
       { path = [ "env" "NULL_DEFAULT" ]; value = "not-null"; }
       { path = [ "env" "FALSE_DEFAULT" ]; value = "not-false"; }
     ];
+    retire = [
+      { path = [ "env" "BASH_DEFAULT_TIMEOUT_MS" ]; value = "10000"; }
+      { path = [ "env" "BASH_MAX_TIMEOUT_MS" ]; value = "600000"; }
+    ];
     add = [
       {
         event = "PreToolUse";
