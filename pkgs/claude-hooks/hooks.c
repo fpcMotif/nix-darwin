@@ -259,6 +259,17 @@ static bool has_subpath_arg(const char *s) {
   return re_match_line(s, "(^|[[:space:]])[^-[:space:]][^[:space:]]*/", 0);
 }
 
+static char *strip_all_quotes(const char *s) {
+  size_t len = strlen(s);
+  char *out = xmalloc(len + 1);
+  size_t n = 0;
+  for (size_t i = 0; i < len; i++) {
+    if (s[i] != '"' && s[i] != '\'') out[n++] = s[i];
+  }
+  out[n] = '\0';
+  return out;
+}
+
 static bool is_code_mode_call(const JVal *root) {
   const char *id = root ? jobj_str(root, "tool_use_id") : NULL;
   return id && strncmp(id, "repl_", 5) == 0;
@@ -368,7 +379,9 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool code_mode
             if (!*tok) break;
             char *end = tok;
             while (*end && *end != ' ') end++;
-            char *f = xstrdup_n(tok, (size_t)(end - tok));
+            char *raw_tok = xstrdup_n(tok, (size_t)(end - tok));
+            char *f = strip_all_quotes(raw_tok);
+            free(raw_tok);
             if (f[0] != '-') {
               Buf path;
               buf_init(&path);
@@ -1184,7 +1197,7 @@ static char *plain_cat_target(const char *seg, const char *cmd_no_hd, const char
     const char *arg = args.items[i];
     if (strncmp(arg, "-r", 2) == 0 || strncmp(arg, "--line-range", 12) == 0) break;
     if (arg[0] == '-') continue;
-    char *f = strip_outer_quotes(arg);
+    char *f = strip_all_quotes(arg);
     if (strchr(f, '$') || strchr(f, '`') || strchr(f, ')')) {
       free(f);
       continue;
