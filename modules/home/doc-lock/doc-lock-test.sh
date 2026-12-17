@@ -163,6 +163,10 @@ printf '// forged\n' >>"$snapshot"
 edit_case deny  "a changed baseline is ignored" s20 "$repo/a.ts" '{"old_string":"const a = 1;","new_string":"// keep\nconst a = 1;"}'
 git -C "$repo" checkout -q -- a.ts
 
+edit_case allow "extracts existing comment into new file" s30 "$repo/support.ts" '{"content":"// keep\nexport const helper = 1;\n"}'
+edit_case deny  "extracts existing comment twice"         s30 "$repo/support.ts" '{"content":"// keep\n// keep\nexport const helper = 1;\n"}'
+edit_case deny  "extracts existing plus new comment"      s30 "$repo/support.ts" '{"content":"// keep\n// brand new\nexport const helper = 1;\n"}'
+
 edit_case allow "test environment pragma"       s0 "$repo/a.test.ts" '{"content":"// @vitest-environment node\nimport { test } from \"vitest\";\n"}'
 edit_case allow "triple-slash reference"        s0 "$repo/env.d.ts" '{"content":"/// <reference types=\"vite/client\" />\nexport {};\n"}'
 edit_case allow "JSX pragma"                    s0 "$repo/p.tsx" '{"content":"/** @jsxImportSource preact */\nexport const x = <div />;\n"}'
@@ -219,6 +223,19 @@ git -C "$repo" add a.ts run.sh
 staged_case pass "agent deletes a comment"    CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=s1
 git -C "$repo" reset -q --hard
 rm -f "$repo/run.sh"
+
+printf 'const a = 1;\n// dup\n' >"$repo/a.ts"
+printf '// keep\nexport const helper = 1;\n' >"$repo/support.ts"
+git -C "$repo" add a.ts support.ts
+staged_case pass "agent moves comment across files" CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=s1
+git -C "$repo" reset -q --hard
+rm -f "$repo/support.ts"
+
+printf '// keep\nexport const helper = 1;\n' >"$repo/support.ts"
+git -C "$repo" add support.ts
+staged_case fail "agent duplicates comment into new file" CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=s1
+git -C "$repo" reset -q --hard
+rm -f "$repo/support.ts"
 
 printf '# Notes\nmore\n' >"$repo/notes.md"
 git -C "$repo" add notes.md

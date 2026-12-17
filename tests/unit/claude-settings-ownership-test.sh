@@ -105,6 +105,8 @@ cat > "$settings" <<'JSON'
   },
   "env": {
     "API_TIMEOUT_MS": "user-timeout",
+    "BASH_DEFAULT_TIMEOUT_MS": "10000",
+    "BASH_MAX_TIMEOUT_MS": "240000",
     "MISSING_DEFAULT": "",
     "NULL_DEFAULT": null,
     "FALSE_DEFAULT": false,
@@ -143,6 +145,8 @@ assert_json '
   and .permissions.defaultMode == "bypassPermissions"
   and .permissions.additionalDirectories == ["/work", "/scratch"]
   and .env.API_TIMEOUT_MS == "user-timeout"
+  and (.env | has("BASH_DEFAULT_TIMEOUT_MS") | not)
+  and .env.BASH_MAX_TIMEOUT_MS == "240000"
   and .env.MISSING_DEFAULT == ""
   and (.env | has("NULL_DEFAULT")) and .env.NULL_DEFAULT == null
   and .env.FALSE_DEFAULT == false

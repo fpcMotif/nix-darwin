@@ -578,6 +578,9 @@ let
       { path = [ "disableWorkflows" ]; value = true; }
       { path = [ "disableArtifact" ]; value = true; }
     ];
+    retire = [
+      { path = [ "env" "BASH_MAX_TIMEOUT_MS" ]; value = "600000"; }
+    ];
     add = claudeGuardHooks;
     remove = claudeHooks.remove ++ retiredClaudeHooks;
   };

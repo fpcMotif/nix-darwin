@@ -125,6 +125,7 @@ let
       else
         ($policy.own // []) as $own
         | ($policy.default // []) as $defaults
+        | ($policy.retire // []) as $retired
         | ($policy.add // []) as $additions
         | ($policy.remove // []) as $removals
         | (if ($oldState | type) == "object" and ($oldState.owned | type) == "array"
@@ -150,7 +151,7 @@ let
         | (if $targetMissing then
             $starting
           else
-            reduce $stale[] as $entry ($starting;
+            reduce ($stale + $retired)[] as $entry ($starting;
               if has_path(.; $entry.path) and getpath($entry.path) == $entry.value then
                 delpaths([$entry.path])
               else
@@ -172,6 +173,7 @@ let
           } as $newState
         | ((($own | map(.path))
             + ($defaults | map(.path))
+            + ($retired | map(.path))
             + ($additions | map(["hooks", .event]))
             + ($removals | map(["hooks", .event]))
             + ($oldHooks | map(["hooks", .event]))
