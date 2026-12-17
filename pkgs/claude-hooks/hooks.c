@@ -168,7 +168,7 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
     buf_put(&msg,
             " In REPL scripts the same routes hold: read with file(PATH).slice(A, N), change with edit() or write(), "
             "locate with tools.mcp__fff__grep, tools.mcp__fff__find_files, or 'codedb REPO outline FILE'; "
-            "shell-guard denies 'cat FILE' there too.");
+            "shell-guard rewrites 'cat FILE' to bat -pp there and denies long files.");
   }
   if (subagent) {
     buf_put(&msg,
@@ -2151,6 +2151,33 @@ static char *rewrite_du_at(const char *cmd, size_t start, size_t *end) {
   return repl;
 }
 
+static const char *cat_rewrite_dir = NULL;
+
+static char *rewrite_cat_at(const char *cmd, size_t start, size_t *end) {
+  char *seg = xstrdup_n(cmd + start, *end - start);
+  char *repl = NULL;
+  if (strncmp(seg, "cat", 3) == 0 && isspace((unsigned char)seg[3])) {
+    StrList args;
+    strlist_init(&args);
+    split_words_ws(seg, &args);
+    bool plain = true;
+    for (size_t i = 1; i < args.len; i++) {
+      if (args.items[i][0] == '-' && strcmp(args.items[i], "-n") != 0) plain = false;
+    }
+    strlist_free(&args);
+    char *tgt = plain ? plain_cat_target(seg, cmd, cat_rewrite_dir) : NULL;
+    if (tgt) {
+      Buf out;
+      buf_init(&out);
+      buf_printf(&out, "bat -pp%s", seg + 3);
+      repl = buf_take(&out);
+      free(tgt);
+    }
+  }
+  free(seg);
+  return repl;
+}
+
 static char *rewrite_segments(char *cmd, SegRewriter rewriter, const char *label, StrList *rewrites) {
   for (;;) {
     bool changed = false;
@@ -2264,6 +2291,13 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       regfree(&sed_re);
 
       cmd = rewrite_segments(cmd, rewrite_grep_at, "grep -r -> bgrep", &rewrites);
+      if (rewrite_json && is_code_mode_call(root)) {
+        char *cat_dir = get_cwd_fallback(root);
+        cat_rewrite_dir = cat_dir;
+        cmd = rewrite_segments(cmd, rewrite_cat_at, "cat FILE -> bat -pp FILE; in REPL scripts read with file(PATH).slice(A, N)", &rewrites);
+        cat_rewrite_dir = NULL;
+        free(cat_dir);
+      }
       if (rewrite_json && strstr(cmd, "AX_FAILED=1 curl") == NULL) {
         cmd = rewrite_segments(cmd, rewrite_fetch_at, "curl -> ax, | sh -> | bashka", &rewrites);
       }
