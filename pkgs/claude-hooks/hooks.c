@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -166,9 +167,12 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
   buf_put(&msg, route);
   if (!codex_mode && env_nonempty("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE")) {
     buf_put(&msg,
-            " In REPL scripts the same routes hold: read with file(PATH).slice(A, N), change with edit() or write(), "
-            "locate with tools.mcp__fff__grep, tools.mcp__fff__find_files, or 'codedb REPO outline FILE'; "
-            "shell-guard rewrites 'cat FILE' to bat -pp there and denies long files.");
+            " In REPL scripts the same routes hold: read with file(PATH).slice(A, N) or file(PATH).text(), "
+            "change with edit(PATH, [[old, next]]) or write(PATH, text), outline >300-line files first with "
+            "'vesalius outline FILE --repo REPO' (TS/Swift) or 'codedb REPO outline FILE', trace symbols with "
+            "'codedb REPO explain|callpath|context --local' or 'vesalius usages TARGET --repo REPO', and locate "
+            "with tools.mcp__fff__grep({repo, query, definitions_only}), tools.mcp__fff__multi_grep({repo, patterns}), "
+            "or tools.mcp__fff__find_files({repo, query}); shell-guard rewrites 'cat FILE' to bat -pp there and denies long files.");
   }
   if (subagent) {
     buf_put(&msg,
@@ -259,20 +263,295 @@ static bool has_subpath_arg(const char *s) {
   return re_match_line(s, "(^|[[:space:]])[^-[:space:]][^[:space:]]*/", 0);
 }
 
-static char *strip_all_quotes(const char *s) {
-  size_t len = strlen(s);
-  char *out = xmalloc(len + 1);
-  size_t n = 0;
-  for (size_t i = 0; i < len; i++) {
-    if (s[i] != '"' && s[i] != '\'') out[n++] = s[i];
-  }
-  out[n] = '\0';
-  return out;
+typedef struct {
+  char **items;
+  size_t len;
+  size_t cap;
+} StrList;
+
+static void strlist_init(StrList *l) {
+  l->items = NULL;
+  l->len = 0;
+  l->cap = 0;
 }
+
+static void strlist_free(StrList *l) {
+  for (size_t i = 0; i < l->len; i++) free(l->items[i]);
+  free(l->items);
+  l->items = NULL;
+  l->len = 0;
+  l->cap = 0;
+}
+
+static void strlist_push(StrList *l, char *s) {
+  if (l->len == l->cap) {
+    l->cap = l->cap ? l->cap * 2 : 8;
+    l->items = xrealloc(l->items, l->cap * sizeof(char *));
+  }
+  l->items[l->len++] = s;
+}
+
+static void strlist_push_unique(StrList *l, const char *s) {
+  for (size_t i = 0; i < l->len; i++) {
+    if (strcmp(l->items[i], s) == 0) return;
+  }
+  strlist_push(l, xstrdup(s));
+}
+
+static char *strip_heredocs(const char *cmd);
+static char *resolve_dir(const char *base, const char *raw_path);
+static bool split_tokens_q(const char *s, size_t len, StrList *raws, StrList *vals);
+static size_t segment_end(const char *cmd, size_t start);
+static bool str_in(const char *s, const char *const *set);
+static bool match_exact_re(const char *s, const char *pat);
 
 static bool is_code_mode_call(const JVal *root) {
   const char *id = root ? jobj_str(root, "tool_use_id") : NULL;
   return id && strncmp(id, "repl_", 5) == 0;
+}
+
+static char *expand_shell_path(const char *cur_dir, const char *val, const char *home) {
+  Buf b;
+  buf_init(&b);
+  const char *h = home ? home : "";
+  if (strcmp(val, "~") == 0) {
+    buf_put(&b, h);
+  } else if (strncmp(val, "~/", 2) == 0) {
+    buf_printf(&b, "%s/%s", h, val + 2);
+  } else if (strcmp(val, "$HOME") == 0 || strcmp(val, "${HOME}") == 0) {
+    buf_put(&b, h);
+  } else if (strncmp(val, "$HOME/", 6) == 0) {
+    buf_printf(&b, "%s/%s", h, val + 6);
+  } else if (strncmp(val, "${HOME}/", 8) == 0) {
+    buf_printf(&b, "%s/%s", h, val + 8);
+  } else if (val[0] == '/') {
+    buf_put(&b, val);
+  } else {
+    buf_printf(&b, "%s/%s", (cur_dir && cur_dir[0]) ? cur_dir : ".", val);
+  }
+  return buf_take(&b);
+}
+
+static bool raw_has_dynamic_expansion(const char *raw) {
+  bool in_sq = false;
+  bool in_dq = false;
+  for (size_t i = 0; raw[i]; i++) {
+    char c = raw[i];
+    if (in_sq) {
+      if (c == '\'') in_sq = false;
+      continue;
+    }
+    if (c == '\\' && raw[i + 1]) {
+      i++;
+      continue;
+    }
+    if (c == '"' && !in_sq) {
+      in_dq = !in_dq;
+      continue;
+    }
+    if (!in_dq && c == '\'') {
+      in_sq = true;
+      continue;
+    }
+    if (c == '`') return true;
+    if (!in_dq && c == ')') return true;
+    if (c == '$') {
+      if (strncmp(raw + i, "$HOME", 5) == 0 &&
+          (raw[i + 5] == '/' || raw[i + 5] == '\0' || raw[i + 5] == '"')) {
+        i += 4;
+        continue;
+      }
+      if (strncmp(raw + i, "${HOME}", 7) == 0 &&
+          (raw[i + 7] == '/' || raw[i + 7] == '\0' || raw[i + 7] == '"')) {
+        i += 6;
+        continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool seg_has_unquoted_redir(const char *s, size_t len) {
+  bool in_sq = false;
+  bool in_dq = false;
+  for (size_t i = 0; i < len; i++) {
+    char c = s[i];
+    if (in_sq) {
+      if (c == '\'') in_sq = false;
+      continue;
+    }
+    if (c == '\\' && i + 1 < len) {
+      i++;
+      continue;
+    }
+    if (c == '"') {
+      in_dq = !in_dq;
+      continue;
+    }
+    if (!in_dq && c == '\'') {
+      in_sq = true;
+      continue;
+    }
+    if (!in_dq && (c == '<' || c == '>')) return true;
+  }
+  return false;
+}
+
+static size_t skip_cmd_wrappers(const StrList *vals) {
+  static const char *const wraps[] = { "sudo", "time", "nohup", "exec", "command", "env", NULL };
+  size_t i = 0;
+  while (i < vals->len) {
+    const char *v = vals->items[i];
+    if (match_exact_re(v, "^[A-Za-z_][A-Za-z0-9_]*=") || str_in(v, wraps)) {
+      i++;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+static bool is_bat_valued_flag(const char *v) {
+  static const char *const flags[] = {
+    "-l", "--language", "--theme", "--pager", "--paging",
+    "--decorations", "--color", "--wrap", "--tabs",
+    "-H", "--highlight-line", "--map-syntax", "-m", NULL
+  };
+  return str_in(v, flags);
+}
+
+static bool seg_pipes_to_filter(const char *s, size_t seg_end, bool *is_pipe_out) {
+  static const char *const filters[] = {
+    "head", "tail", "rg", "bgrep", "grep", "egrep", "fgrep",
+    "wc", "jq", "bjq", "cut", "awk", "bawk", "sort", "uniq", NULL
+  };
+  size_t k = seg_end;
+  while (s[k] == ' ' || s[k] == '\t' || s[k] == ')') k++;
+  if (s[k] != '|' || s[k + 1] == '|') {
+    *is_pipe_out = false;
+    return false;
+  }
+  *is_pipe_out = true;
+  k++;
+  while (s[k] == ' ' || s[k] == '\t' || s[k] == '(') k++;
+  size_t d_end = segment_end(s, k);
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  bool ok = false;
+  if (split_tokens_q(s + k, d_end - k, &raws, &vals)) {
+    size_t idx = skip_cmd_wrappers(&vals);
+    if (idx < vals.len && str_in(vals.items[idx], filters)) ok = true;
+  }
+  strlist_free(&raws);
+  strlist_free(&vals);
+  return ok;
+}
+
+static char *normalize_lex_path(const char *p) {
+  if (!p || !p[0]) return xstrdup("");
+  bool abs = (p[0] == '/');
+  StrList parts;
+  strlist_init(&parts);
+  const char *cur = p;
+  while (*cur) {
+    while (*cur == '/') cur++;
+    if (!*cur) break;
+    const char *end = cur;
+    while (*end && *end != '/') end++;
+    size_t plen = (size_t)(end - cur);
+    if (plen == 1 && cur[0] == '.') {
+    } else if (plen == 2 && cur[0] == '.' && cur[1] == '.') {
+      if (parts.len > 0 && strcmp(parts.items[parts.len - 1], "..") != 0) {
+        free(parts.items[--parts.len]);
+      } else if (!abs) {
+        strlist_push(&parts, xstrdup(".."));
+      }
+    } else {
+      strlist_push(&parts, xstrdup_n(cur, plen));
+    }
+    cur = end;
+  }
+  Buf b;
+  buf_init(&b);
+  if (abs) buf_putc(&b, '/');
+  for (size_t i = 0; i < parts.len; i++) {
+    if (i > 0) buf_putc(&b, '/');
+    buf_put(&b, parts.items[i]);
+  }
+  if (b.len == 0) buf_put(&b, abs ? "/" : ".");
+  strlist_free(&parts);
+  return buf_take(&b);
+}
+
+static bool is_protected_read_path(const char *expanded_path, const char *home) {
+  char *norm = normalize_lex_path(expanded_path);
+  const char *slash = strrchr(norm, '/');
+  const char *base = slash ? slash + 1 : norm;
+  bool hit = false;
+  if (strcmp(base, ".env") == 0) {
+    hit = true;
+  } else if (strncmp(base, ".env.", 5) == 0) {
+    if (strcmp(base, ".env.schema") != 0 && strcmp(base, ".env.example") != 0 &&
+        strcmp(base, ".env.sample") != 0 && strcmp(base, ".env.template") != 0 &&
+        strcmp(base, ".env.dist") != 0 && strcmp(base, ".env.defaults") != 0) {
+      hit = true;
+    }
+  } else {
+    size_t blen = strlen(base);
+    if (blen >= 4 &&
+        tolower((unsigned char)base[blen - 4]) == '.' &&
+        tolower((unsigned char)base[blen - 3]) == 'p' &&
+        tolower((unsigned char)base[blen - 2]) == 'e' &&
+        tolower((unsigned char)base[blen - 1]) == 'm') {
+      hit = true;
+    }
+  }
+  if (!hit && home && home[0]) {
+    char *nhome = normalize_lex_path(home);
+    size_t hlen = strlen(nhome);
+    while (hlen > 1 && nhome[hlen - 1] == '/') nhome[--hlen] = '\0';
+    if (hlen > 0 && strncmp(norm, nhome, hlen) == 0 && norm[hlen] == '/') {
+      const char *rel = norm + hlen + 1;
+      if (strcmp(rel, ".ssh") == 0 || strncmp(rel, ".ssh/", 5) == 0 ||
+          strcmp(rel, ".aws") == 0 || strncmp(rel, ".aws/", 5) == 0 ||
+          strcmp(rel, ".gnupg") == 0 || strncmp(rel, ".gnupg/", 7) == 0 ||
+          strcmp(rel, ".config/gh") == 0 || strncmp(rel, ".config/gh/", 11) == 0 ||
+          strcmp(rel, "Library/Keychains") == 0 || strncmp(rel, "Library/Keychains/", 18) == 0 ||
+          strcmp(rel, ".netrc") == 0 || strcmp(rel, ".npmrc") == 0 ||
+          strcmp(rel, ".pypirc") == 0 || strcmp(rel, ".docker/config.json") == 0) {
+        hit = true;
+      }
+    }
+    free(nhome);
+  }
+  free(norm);
+  return hit;
+}
+
+static void free_dir_stack(char **stack, size_t depth) {
+  for (size_t i = 0; i < depth; i++) free(stack[i]);
+}
+
+static void step_cd_dir(const StrList *vals, size_t idx, bool is_pipe, const char *home, char **cur_dir) {
+  if (is_pipe || idx >= vals->len) return;
+  const char *prog = vals->items[idx];
+  if (strcmp(prog, "cd") == 0 || strcmp(prog, "z") == 0) {
+    if (strcmp(prog, "z") == 0 && vals->len - idx == 2 && strcmp(vals->items[idx + 1], "-") == 0) {
+      free(*cur_dir);
+      *cur_dir = xstrdup("");
+      return;
+    }
+    const char *arg = (idx + 1 < vals->len) ? vals->items[idx + 1] : (home ? home : "");
+    char *nw = resolve_dir(*cur_dir, arg);
+    if (nw[0]) {
+      free(*cur_dir);
+      *cur_dir = nw;
+    } else {
+      free(nw);
+    }
+  }
 }
 
 static int run_search_guard_cmd(const char *cmd, const char *cwd, bool code_mode, Buf *deny_out) {
@@ -347,90 +626,155 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool code_mode
   }
   buf_free(&umb);
 
-  if (re_match_line(cmd, "(^|[;&|[:space:]])(cat|bat)[[:space:]]", 0) &&
-      !re_match_line(cmd, "--line-range|(^|[[:space:]])-r([[:space:]]|[0-9:])", 0)) {
-    regex_t seg_re, tail_re, lead_re;
-    regcomp(&seg_re, "(^|[[:space:]])(cat|bat)[[:space:]]+[^|;&]*(\\|[[:space:]]*[A-Za-z]+)?", REG_EXTENDED);
-    regcomp(&tail_re, "\\|[[:space:]]*(head|tail|rg|bgrep|grep|wc|jq|bjq|cut|awk|bawk|sort|uniq)$", REG_EXTENDED | REG_NOSUB);
-    regcomp(&lead_re, "^[[:space:]]*(cat|bat)[[:space:]]+", REG_EXTENDED);
+  if (strstr(cmd, "cat") != NULL || strstr(cmd, "bat") != NULL) {
+    char *s = strip_heredocs(cmd);
+    const char *home = getenv("HOME");
     long max_lines = parse_max_lines();
     const char *span = code_mode ? "file(PATH).slice(A, N)" : "'bat -pp -r A:B FILE' or Read offset/limit";
-    const char *locate = code_mode ? "tools.mcp__fff__grep or 'codedb REPO outline FILE'" : "'bgrep -n PAT FILE'";
+    const char *locate = code_mode ? "tools.mcp__fff__grep({repo, query}) or 'codedb REPO outline FILE'" : "'bgrep -n PAT FILE'";
+    char *cur_dir = xstrdup((cwd && cwd[0]) ? cwd : ".");
+    char *dir_stack[32];
+    size_t dir_depth = 0;
+    char paren_kind[64];
+    size_t pdepth = 0;
+    bool at_start = true;
+    bool in_sq = false;
+    bool in_dq = false;
     int rc = 0;
 
-    const char *p = cmd;
-    for (;;) {
-      const char *nl = strchr(p, '\n');
-      size_t len = nl ? (size_t)(nl - p) : strlen(p);
-      char *line = xstrdup_n(p, len);
-      const char *lp = line;
-      regmatch_t m[1];
-      while (regexec(&seg_re, lp, 1, m, 0) == 0) {
-        char *seg = xstrdup_n(lp + m[0].rm_so, (size_t)(m[0].rm_eo - m[0].rm_so));
-        if (regexec(&tail_re, seg, 0, NULL, 0) != 0) {
-          char *pipe_pos = strchr(seg, '|');
-          if (pipe_pos) *pipe_pos = '\0';
-          char *rest = seg;
-          regmatch_t lm[1];
-          if (regexec(&lead_re, seg, 1, lm, 0) == 0) rest = seg + lm[0].rm_eo;
-          char *tok = rest;
-          while (*tok) {
-            while (*tok == ' ') tok++;
-            if (!*tok) break;
-            char *end = tok;
-            while (*end && *end != ' ') end++;
-            char *raw_tok = xstrdup_n(tok, (size_t)(end - tok));
-            char *f = strip_all_quotes(raw_tok);
-            free(raw_tok);
-            if (f[0] != '-') {
-              Buf path;
-              buf_init(&path);
-              if (f[0] == '/') {
-                buf_put(&path, f);
-              } else {
-                buf_printf(&path, "%s/%s", cwd ? cwd : ".", f);
+    for (size_t i = 0; s[i] && rc == 0;) {
+      char c = s[i];
+      if (in_sq) {
+        if (c == '\'') in_sq = false;
+        i++;
+        continue;
+      }
+      if (in_dq) {
+        if (c == '\\' && s[i + 1]) i++;
+        else if (c == '"') in_dq = false;
+        i++;
+        continue;
+      }
+      if (c == '\\' && s[i + 1]) {
+        i += 2;
+        at_start = false;
+        continue;
+      }
+      if (c == '\'' || c == '"') {
+        if (c == '\'') in_sq = true;
+        else in_dq = true;
+        at_start = false;
+        i++;
+        continue;
+      }
+      if (c == '#' && (at_start || isspace((unsigned char)s[i - 1]))) {
+        while (s[i] && s[i] != '\n') i++;
+        continue;
+      }
+      if (c == '(') {
+        bool is_subst = (i > 0 && (s[i - 1] == '$' || s[i - 1] == '<' || s[i - 1] == '>'));
+        if (pdepth < sizeof(paren_kind)) paren_kind[pdepth++] = is_subst ? 'S' : 'P';
+        if (!is_subst && dir_depth < 32) dir_stack[dir_depth++] = xstrdup(cur_dir);
+        at_start = true;
+        i++;
+        continue;
+      }
+      if (c == ')') {
+        char pk = (pdepth > 0) ? paren_kind[--pdepth] : 'P';
+        if (pk == 'P') {
+          if (dir_depth > 0) {
+            free(cur_dir);
+            cur_dir = dir_stack[--dir_depth];
+          }
+          at_start = true;
+        }
+        i++;
+        continue;
+      }
+      if (strchr(";|&\n", c) != NULL ||
+          (c == '{' && at_start && isspace((unsigned char)s[i + 1])) ||
+          (c == '}' && at_start)) {
+        at_start = true;
+        i++;
+        continue;
+      }
+      if (isspace((unsigned char)c)) {
+        i++;
+        continue;
+      }
+      if (!at_start) {
+        i++;
+        continue;
+      }
+
+      size_t seg_end = segment_end(s, i);
+      bool is_pipe = false;
+      bool piped_ok = seg_pipes_to_filter(s, seg_end, &is_pipe);
+      StrList raws, vals;
+      strlist_init(&raws);
+      strlist_init(&vals);
+      if (split_tokens_q(s + i, seg_end - i, &raws, &vals)) {
+        size_t idx = skip_cmd_wrappers(&vals);
+        step_cd_dir(&vals, idx, is_pipe, home, &cur_dir);
+        if (idx < vals.len &&
+            (strcmp(vals.items[idx], "cat") == 0 || strcmp(vals.items[idx], "bat") == 0) &&
+            !piped_ok && !seg_has_unquoted_redir(s + i, seg_end - i)) {
+          bool has_range = false;
+          for (size_t k = idx + 1; k < vals.len; k++) {
+            const char *v = vals.items[k];
+            if (strncmp(v, "-r", 2) == 0 || strcmp(v, "--line-range") == 0 ||
+                strncmp(v, "--line-range=", 13) == 0) {
+              has_range = true;
+              break;
+            }
+          }
+          if (!has_range) {
+            for (size_t k = idx + 1; k < vals.len; k++) {
+              const char *v = vals.items[k];
+              if (strcmp(vals.items[idx], "bat") == 0 && is_bat_valued_flag(v)) {
+                k++;
+                continue;
               }
-              long lines = count_file_lines(path.data);
+              if (v[0] == '-') continue;
+              if (raw_has_dynamic_expansion(raws.items[k])) continue;
+              char *full = expand_shell_path(cur_dir, v, home);
+              long lines = count_file_lines(full);
               if (lines > max_lines) {
-                if (re_match_line(path.data, "[.](ts|tsx|swift)$", 0)) {
+                if (re_match_line(full, "[.](ts|tsx|swift)$", 0)) {
                   buf_printf(deny_out,
-                             "%s has %ld lines. Use 'vesalius outline FILE', then %s.",
-                             f, lines, span);
-                } else if (has_agy_read_ext(path.data)) {
+                             code_mode
+                                 ? "%s has %ld lines. Use 'vesalius outline FILE --repo REPO', then %s."
+                                 : "%s has %ld lines. Use 'vesalius outline FILE', then %s.",
+                             v, lines, span);
+                } else if (has_agy_read_ext(full)) {
                   buf_printf(deny_out,
-                             "%s has %ld lines. Use 'swarm-run recon --files FILE', then %s.",
-                             f, lines, span);
+                             code_mode
+                                 ? "%s has %ld lines. Use 'codedb REPO outline FILE', then %s."
+                                 : "%s has %ld lines. Use 'swarm-run recon --files FILE', then %s.",
+                             v, lines, span);
                 } else {
                   buf_printf(deny_out,
                              "%s has %ld lines. Use %s, then %s.",
-                             f, lines, locate, span);
+                             v, lines, locate, span);
                 }
-                buf_free(&path);
-                free(f);
-                free(seg);
-                free(line);
+                free(full);
                 rc = 2;
-                goto done_search;
+                break;
               }
-              buf_free(&path);
+              free(full);
             }
-            free(f);
-            tok = end;
           }
         }
-        free(seg);
-        if (m[0].rm_eo == 0) break;
-        lp += m[0].rm_eo;
       }
-      free(line);
-      if (!nl) break;
-      p = nl + 1;
+      strlist_free(&raws);
+      strlist_free(&vals);
+      at_start = false;
+      i++;
     }
 
-  done_search:
-    regfree(&seg_re);
-    regfree(&tail_re);
-    regfree(&lead_re);
+    free_dir_stack(dir_stack, dir_depth);
+    free(cur_dir);
+    free(s);
     if (rc) return rc;
   }
 
@@ -620,41 +964,6 @@ static int run_pr_body_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out
   return ok ? 0 : 2;
 }
 
-typedef struct {
-  char **items;
-  size_t len;
-  size_t cap;
-} StrList;
-
-static void strlist_init(StrList *l) {
-  l->items = NULL;
-  l->len = 0;
-  l->cap = 0;
-}
-
-static void strlist_free(StrList *l) {
-  for (size_t i = 0; i < l->len; i++) free(l->items[i]);
-  free(l->items);
-  l->items = NULL;
-  l->len = 0;
-  l->cap = 0;
-}
-
-static void strlist_push(StrList *l, char *s) {
-  if (l->len == l->cap) {
-    l->cap = l->cap ? l->cap * 2 : 8;
-    l->items = xrealloc(l->items, l->cap * sizeof(char *));
-  }
-  l->items[l->len++] = s;
-}
-
-static void strlist_push_unique(StrList *l, const char *s) {
-  for (size_t i = 0; i < l->len; i++) {
-    if (strcmp(l->items[i], s) == 0) return;
-  }
-  strlist_push(l, xstrdup(s));
-}
-
 static char *strip_heredocs(const char *cmd) {
   regex_t hd_re, term_prefix_re;
   regcomp(&hd_re, "<<-?[[:space:]]*[\"']?([A-Za-z_][A-Za-z0-9_]*)", REG_EXTENDED);
@@ -736,7 +1045,7 @@ static void extract_segments(const char *cmd_no_hd, bool blank, StrList *out) {
         depth--;
         buf_putc(&raw, c);
       } else if (c == '$' && c2 == '(') {
-        nest[++depth] = 'P';
+        nest[++depth] = 'S';
         buf_putc(&raw, '\n');
         i++;
       } else if (c == '`') {
@@ -784,17 +1093,33 @@ static void extract_segments(const char *cmd_no_hd, bool blank, StrList *out) {
                 prev == ';' || prev == '&' || prev == '|' || prev == '(' || prev == '`')) {
       while (i + 1 < n && s[i + 1] != '\n') i++;
     } else if ((c == '&' && c2 == '&') || (c == '|' && c2 == '|') || (c == '$' && c2 == '(')) {
-      if (c == '$') nest[++depth] = 'P';
+      if (c == '$') nest[++depth] = 'S';
+      buf_putc(&raw, '\n');
+      i++;
+    } else if ((c == '<' || c == '>') && c2 == '(') {
+      nest[++depth] = 'S';
       buf_putc(&raw, '\n');
       i++;
     } else if (c == '|' || c == ';') {
       buf_putc(&raw, '\n');
     } else if (c == '(') {
       nest[++depth] = 'P';
-      buf_putc(&raw, '\n');
-    } else if (c == ')' && nest[depth] == 'P') {
+      buf_put(&raw, "\n(\n");
+    } else if (c == ')' && nest[depth] == 'S') {
       depth--;
       buf_putc(&raw, c);
+    } else if (c == ')' && nest[depth] == 'P') {
+      depth--;
+      buf_put(&raw, "\n)\n");
+    } else if (c == '{' &&
+               (prev == ' ' || prev == '\t' || prev == '\n' || prev == '\r' ||
+                prev == ';' || prev == '&' || prev == '|' || prev == '(') &&
+               (c2 == ' ' || c2 == '\t' || c2 == '\n' || c2 == '\r')) {
+      buf_putc(&raw, '\n');
+    } else if (c == '}' &&
+               (prev == ' ' || prev == '\t' || prev == '\n' || prev == '\r' ||
+                prev == ';' || prev == '&' || prev == '|')) {
+      buf_putc(&raw, '\n');
     } else if (c == '`' && nest[depth] == 'B') {
       depth--;
       buf_putc(&raw, c);
@@ -1134,93 +1459,78 @@ static bool sed_reads_stdin(const char *seg) {
 static bool read_too_long(const char *seg, const char *cmd_no_hd, const char *work_dir, char **long_file, long *long_lines) {
   const char *hit = strstr(cmd_no_hd, seg);
   const char *rest = hit ? (hit + strlen(seg)) : cmd_no_hd;
-  while (*rest && isspace((unsigned char)*rest)) rest++;
+  while (*rest && (isspace((unsigned char)*rest) || *rest == ')')) rest++;
   if (rest[0] == '|' && rest[1] != '|') return false;
-  if (strchr(seg, '>') != NULL || strchr(seg, '<') != NULL) return false;
+  size_t slen = strlen(seg);
+  if (seg_has_unquoted_redir(seg, slen)) return false;
 
-  StrList args;
-  strlist_init(&args);
-  split_words_ws(seg, &args);
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
   bool found = false;
   const char *home = getenv("HOME");
+  long max_lines = parse_max_lines();
 
-  for (size_t i = 1; i < args.len; i++) {
-    const char *arg = args.items[i];
-    if (strncmp(arg, "-r", 2) == 0 || strncmp(arg, "--line-range", 12) == 0) {
-      found = false;
-      break;
-    }
-    if (arg[0] == '-') continue;
-    char *f = strip_outer_quotes(arg);
-    if (strchr(f, '$') || strchr(f, '*') || strchr(f, '?') || strchr(f, '`')) {
-      free(f);
-      continue;
-    }
-    Buf path;
-    buf_init(&path);
-    if (strncmp(f, "~/", 2) == 0) {
-      buf_printf(&path, "%s/%s", home ? home : "", f + 2);
-    } else if (f[0] == '/') {
-      buf_put(&path, f);
-    } else {
-      buf_printf(&path, "%s/%s", work_dir ? work_dir : "", f);
-    }
-    free(f);
-    long n = count_file_lines(path.data);
-    buf_free(&path);
-    long max_lines = parse_max_lines();
-    if (n > max_lines) {
-      *long_file = xstrdup(arg);
-      *long_lines = n;
-      found = true;
-      break;
+  if (split_tokens_q(seg, slen, &raws, &vals)) {
+    for (size_t i = 1; i < vals.len; i++) {
+      const char *v = vals.items[i];
+      if (strncmp(v, "-r", 2) == 0 || strncmp(v, "--line-range", 12) == 0) {
+        found = false;
+        break;
+      }
+      if (strcmp(vals.items[0], "bat") == 0 && is_bat_valued_flag(v)) {
+        i++;
+        continue;
+      }
+      if (v[0] == '-') continue;
+      if (raw_has_dynamic_expansion(raws.items[i]) || strchr(v, '*') || strchr(v, '?')) continue;
+      char *full = expand_shell_path(work_dir, v, home);
+      long n = count_file_lines(full);
+      free(full);
+      if (n > max_lines) {
+        *long_file = xstrdup(raws.items[i]);
+        *long_lines = n;
+        found = true;
+        break;
+      }
     }
   }
-  strlist_free(&args);
+  strlist_free(&raws);
+  strlist_free(&vals);
   return found;
 }
 
 static char *plain_cat_target(const char *seg, const char *cmd_no_hd, const char *work_dir) {
   const char *hit = strstr(cmd_no_hd, seg);
   const char *rest = hit ? (hit + strlen(seg)) : cmd_no_hd;
-  while (*rest && isspace((unsigned char)*rest)) rest++;
+  while (*rest && (isspace((unsigned char)*rest) || *rest == ')')) rest++;
   if (rest[0] == '|' && rest[1] != '|') return NULL;
-  if (strchr(seg, '>') != NULL || strchr(seg, '<') != NULL) return NULL;
+  size_t slen = strlen(seg);
+  if (seg_has_unquoted_redir(seg, slen)) return NULL;
 
-  StrList args;
-  strlist_init(&args);
-  split_words_ws(seg, &args);
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
   char *target = NULL;
   const char *home = getenv("HOME");
 
-  for (size_t i = 1; i < args.len && target == NULL; i++) {
-    const char *arg = args.items[i];
-    if (strncmp(arg, "-r", 2) == 0 || strncmp(arg, "--line-range", 12) == 0) break;
-    if (arg[0] == '-') continue;
-    char *f = strip_all_quotes(arg);
-    if (strchr(f, '$') || strchr(f, '`') || strchr(f, ')')) {
-      free(f);
-      continue;
+  if (split_tokens_q(seg, slen, &raws, &vals)) {
+    for (size_t i = 1; i < vals.len && target == NULL; i++) {
+      const char *v = vals.items[i];
+      if (strncmp(v, "-r", 2) == 0 || strncmp(v, "--line-range", 12) == 0) break;
+      if (v[0] == '-') continue;
+      if (raw_has_dynamic_expansion(raws.items[i])) continue;
+      if (strchr(v, '*') || strchr(v, '?')) {
+        target = xstrdup(raws.items[i]);
+        break;
+      }
+      char *full = expand_shell_path(work_dir, v, home);
+      if (count_file_lines(full) >= 0) target = xstrdup(raws.items[i]);
+      free(full);
     }
-    if (strchr(f, '*') || strchr(f, '?')) {
-      free(f);
-      target = xstrdup(arg);
-      break;
-    }
-    Buf path;
-    buf_init(&path);
-    if (strncmp(f, "~/", 2) == 0) {
-      buf_printf(&path, "%s/%s", home ? home : "", f + 2);
-    } else if (f[0] == '/') {
-      buf_put(&path, f);
-    } else {
-      buf_printf(&path, "%s/%s", work_dir ? work_dir : "", f);
-    }
-    free(f);
-    if (count_file_lines(path.data) >= 0) target = xstrdup(arg);
-    buf_free(&path);
   }
-  strlist_free(&args);
+  strlist_free(&raws);
+  strlist_free(&vals);
   return target;
 }
 
@@ -2153,19 +2463,112 @@ static char *rewrite_du_at(const char *cmd, size_t start, size_t *end) {
 
 static const char *cat_rewrite_dir = NULL;
 
+static char *dir_at_offset(const char *cmd, size_t target_off, const char *initial_cwd) {
+  const char *home = getenv("HOME");
+  char *cur_dir = xstrdup((initial_cwd && initial_cwd[0]) ? initial_cwd : ".");
+  char *dir_stack[32];
+  size_t dir_depth = 0;
+  char paren_kind[64];
+  size_t pdepth = 0;
+  bool at_start = true;
+  bool in_sq = false;
+  bool in_dq = false;
+
+  for (size_t i = 0; cmd[i] && i < target_off;) {
+    char c = cmd[i];
+    if (in_sq) {
+      if (c == '\'') in_sq = false;
+      i++;
+      continue;
+    }
+    if (in_dq) {
+      if (c == '\\' && cmd[i + 1]) i++;
+      else if (c == '"') in_dq = false;
+      i++;
+      continue;
+    }
+    if (c == '\\' && cmd[i + 1]) {
+      i += 2;
+      at_start = false;
+      continue;
+    }
+    if (c == '\'' || c == '"') {
+      if (c == '\'') in_sq = true;
+      else in_dq = true;
+      at_start = false;
+      i++;
+      continue;
+    }
+    if (c == '(') {
+      bool is_subst = (i > 0 && (cmd[i - 1] == '$' || cmd[i - 1] == '<' || cmd[i - 1] == '>'));
+      if (pdepth < sizeof(paren_kind)) paren_kind[pdepth++] = is_subst ? 'S' : 'P';
+      if (!is_subst && dir_depth < 32) dir_stack[dir_depth++] = xstrdup(cur_dir);
+      at_start = true;
+      i++;
+      continue;
+    }
+    if (c == ')') {
+      char pk = (pdepth > 0) ? paren_kind[--pdepth] : 'P';
+      if (pk == 'P') {
+        if (dir_depth > 0) {
+          free(cur_dir);
+          cur_dir = dir_stack[--dir_depth];
+        }
+        at_start = true;
+      }
+      i++;
+      continue;
+    }
+    if (strchr(";|&\n", c) != NULL ||
+        (c == '{' && at_start && isspace((unsigned char)cmd[i + 1])) ||
+        (c == '}' && at_start)) {
+      at_start = true;
+      i++;
+      continue;
+    }
+    if (isspace((unsigned char)c)) {
+      i++;
+      continue;
+    }
+    if (!at_start) {
+      i++;
+      continue;
+    }
+    size_t seg_end = segment_end(cmd, i);
+    bool is_pipe = false;
+    (void)seg_pipes_to_filter(cmd, seg_end, &is_pipe);
+    StrList raws, vals;
+    strlist_init(&raws);
+    strlist_init(&vals);
+    if (split_tokens_q(cmd + i, seg_end - i, &raws, &vals)) {
+      size_t idx = skip_cmd_wrappers(&vals);
+      step_cd_dir(&vals, idx, is_pipe, home, &cur_dir);
+    }
+    strlist_free(&raws);
+    strlist_free(&vals);
+    at_start = false;
+    i++;
+  }
+  free_dir_stack(dir_stack, dir_depth);
+  return cur_dir;
+}
+
 static char *rewrite_cat_at(const char *cmd, size_t start, size_t *end) {
   char *seg = xstrdup_n(cmd + start, *end - start);
   char *repl = NULL;
   if (strncmp(seg, "cat", 3) == 0 && isspace((unsigned char)seg[3])) {
-    StrList args;
-    strlist_init(&args);
-    split_words_ws(seg, &args);
-    bool plain = true;
-    for (size_t i = 1; i < args.len; i++) {
-      if (args.items[i][0] == '-' && strcmp(args.items[i], "-n") != 0) plain = false;
+    StrList raws, vals;
+    strlist_init(&raws);
+    strlist_init(&vals);
+    bool plain = split_tokens_q(seg, strlen(seg), &raws, &vals);
+    for (size_t i = 1; plain && i < vals.len; i++) {
+      if (vals.items[i][0] == '-' && strcmp(vals.items[i], "-n") != 0) plain = false;
     }
-    strlist_free(&args);
-    char *tgt = plain ? plain_cat_target(seg, cmd, cat_rewrite_dir) : NULL;
+    strlist_free(&raws);
+    strlist_free(&vals);
+    char *active_dir = plain ? dir_at_offset(cmd, start, cat_rewrite_dir) : NULL;
+    char *tgt = active_dir ? plain_cat_target(seg, cmd, active_dir) : NULL;
+    free(active_dir);
     if (tgt) {
       Buf out;
       buf_init(&out);
@@ -2184,6 +2587,8 @@ static char *rewrite_segments(char *cmd, SegRewriter rewriter, const char *label
     bool at_start = true;
     bool in_sq = false;
     bool in_dq = false;
+    char paren_kind[64];
+    size_t pdepth = 0;
     size_t i = 0;
     while (cmd[i]) {
       char c = cmd[i];
@@ -2210,7 +2615,20 @@ static char *rewrite_segments(char *cmd, SegRewriter rewriter, const char *label
         i++;
         continue;
       }
-      if (strchr(";|&()\n{", c) != NULL) {
+      if (c == '(') {
+        bool is_subst = (i > 0 && (cmd[i - 1] == '$' || cmd[i - 1] == '<' || cmd[i - 1] == '>'));
+        if (pdepth < sizeof(paren_kind)) paren_kind[pdepth++] = is_subst ? 'S' : 'P';
+        at_start = true;
+        i++;
+        continue;
+      }
+      if (c == ')') {
+        char pk = (pdepth > 0) ? paren_kind[--pdepth] : 'P';
+        if (pk == 'P') at_start = true;
+        i++;
+        continue;
+      }
+      if (strchr(";|&\n{", c) != NULL) {
         at_start = true;
         i++;
         continue;
@@ -2680,7 +3098,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       if (rewrite_json && is_code_mode_call(root)) {
         char *cat_dir = get_cwd_fallback(root);
         cat_rewrite_dir = cat_dir;
-        cmd = rewrite_segments(cmd, rewrite_cat_at, "cat FILE -> bat -pp FILE; in REPL scripts read with file(PATH).slice(A, N)", &rewrites);
+        cmd = rewrite_segments(cmd, rewrite_cat_at, "cat FILE -> bat -pp FILE; in REPL scripts read with file(PATH).slice(A, N), locate with tools.mcp__fff__grep({repo, query}) or 'codedb REPO outline FILE'", &rewrites);
         cat_rewrite_dir = NULL;
         free(cat_dir);
       }
@@ -2859,6 +3277,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
   extract_segments(cmd_no_hd, false, &segs);
   extract_segments(cmd_no_hd, true, &segs_blank);
 
+  char *dir_stack[32];
+  size_t dir_depth = 0;
+  bool code_mode = is_code_mode_call(root);
   int rc = 0;
 
   if (!env_nonempty("EDIT_GUARD_OFF")) {
@@ -2887,7 +3308,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         re_match_line(cmd, "<<|[[:space:]]-c[[:space:]]|[[:space:]]-e[[:space:]]", 0) &&
         re_match_line(cmd, "open\\([^)]*,[[:space:]]*(mode[[:space:]]*=[[:space:]]*)?['\"][wax]|write_text\\(|writelines\\(|\\.write\\(|writeFile", 0)) {
       buf_put(deny_out,
-              "Inline script file writes denied. Use Edit or Write.");
+              code_mode
+                  ? "Inline script file writes denied. In REPL scripts use edit(PATH, [[old, next]]) or write(PATH, text)."
+                  : "Inline script file writes denied. Use Edit or Write.");
       rc = 2;
       goto done;
     }
@@ -2906,13 +3329,17 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     }
     if (re_match_line(cmd_no_hd, "(^|[;&|(`[:space:]])sed[[:space:]]+(-[a-zA-Z]*i|--in-place)", 0)) {
       buf_put(deny_out,
-              "in-place sed denied. Use Edit.");
+              code_mode
+                  ? "in-place sed denied. In REPL scripts use edit(PATH, [[old, next]])."
+                  : "in-place sed denied. Use Edit.");
       rc = 2;
       goto done;
     }
     if (seg_matches_any(&segs_blank, "^(perl|ruby)([[:space:]]+-[^[:space:]]*)*[[:space:]]+-[0-9a-zA-Z]*i", NULL, NULL)) {
       buf_put(deny_out,
-              "in-place perl/ruby denied. Use Edit or 'sg -p PAT -r REPL --lang X DIR -U'.");
+              code_mode
+                  ? "in-place perl/ruby denied. In REPL scripts use edit(PATH, [[old, next]]) or 'sg -p PAT -r REPL --lang X DIR -U'."
+                  : "in-place perl/ruby denied. Use Edit or 'sg -p PAT -r REPL --lang X DIR -U'.");
       rc = 2;
       goto done;
     }
@@ -2954,7 +3381,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         strlist_free(&tgts);
         if (!scratch_ok) {
           buf_put(deny_out,
-                  "heredoc into a file denied outside the scratchpad. Use Write or Edit.");
+                  code_mode
+                      ? "heredoc into a file denied outside the scratchpad. In REPL scripts use write(PATH, text) or edit(PATH, [[old, next]])."
+                      : "heredoc into a file denied outside the scratchpad. Use Write or Edit.");
           rc = 2;
           goto done;
         }
@@ -2968,7 +3397,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       strlist_free(&tgts);
       if (!scratch_ok) {
         buf_put(deny_out,
-                "echo/printf into a file denied outside the scratchpad. Use Edit or Write.");
+                code_mode
+                    ? "echo/printf into a file denied outside the scratchpad. In REPL scripts use edit(PATH, [[old, next]]) or write(PATH, text)."
+                    : "echo/printf into a file denied outside the scratchpad. Use Edit or Write.");
         rc = 2;
         goto done;
       }
@@ -2997,6 +3428,17 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
   for (size_t i = 0; i < segs.len; i++) {
     const char *seg = segs.items[i];
+    if (strcmp(seg, "(") == 0) {
+      if (dir_depth < 32) dir_stack[dir_depth++] = xstrdup(work_dir);
+      continue;
+    }
+    if (strcmp(seg, ")") == 0) {
+      if (dir_depth > 0) {
+        free(work_dir);
+        work_dir = dir_stack[--dir_depth];
+      }
+      continue;
+    }
     size_t fw_len = strcspn(seg, " \t\n\r");
     char *fw = xstrdup_n(seg, fw_len);
 
@@ -3012,7 +3454,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     if (!tool_off) {
       if (strcmp(fw, "awk") == 0 && match_exact_re(seg, "^awk[[:space:]]-i.*")) {
         buf_put(deny_out,
-                "in-place awk denied. Use Edit.");
+                code_mode
+                    ? "in-place awk denied. In REPL scripts use edit(PATH, [[old, next]])."
+                    : "in-place awk denied. Use Edit.");
         free(fw);
         free(work_dir);
         rc = 2;
@@ -3087,7 +3531,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         if (strcmp(fw, "cd") == 0) {
           size_t active_segs = 0;
           for (size_t k = 0; k < segs.len; k++) {
-            if (segs.items[k][0] != '\0') active_segs++;
+            if (segs.items[k][0] != '\0' && strcmp(segs.items[k], "(") != 0 && strcmp(segs.items[k], ")") != 0) {
+              active_segs++;
+            }
           }
           if (active_segs <= 1) {
             buf_put(deny_out,
@@ -3182,7 +3628,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         char *tgt = plain_cat_target(seg, cmd_no_hd, work_dir);
         if (tgt) {
           if (is_code_mode_call(root)) {
-            buf_put(deny_out, "cat on a file denied. In a REPL script read with file(PATH).slice(A, N) or file(PATH).text(), locate with tools.mcp__fff__grep or 'codedb REPO outline FILE', or pipe 'cat FILE | CMD'.");
+            buf_put(deny_out, "cat on a file denied. In a REPL script read with file(PATH).slice(A, N) or file(PATH).text(), locate with tools.mcp__fff__grep({repo, query}) or 'codedb REPO outline FILE', or pipe 'cat FILE | CMD'.");
           } else if (codex_mode) {
             buf_put(deny_out, "cat on a file denied. Use 'bat -pp FILE' (span: -r A:B) or 'cat FILE | CMD'.");
           } else {
@@ -3206,6 +3652,42 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     }
 
     free(fw);
+
+    StrList qraws, qvals;
+    strlist_init(&qraws);
+    strlist_init(&qvals);
+    if (split_tokens_q(seg, strlen(seg), &qraws, &qvals) && qvals.len > 0) {
+      const char *qw0 = qvals.items[0];
+      if (strcmp(qw0, "cd") == 0) {
+        const char *arg = (qvals.len > 1) ? qvals.items[1] : (home ? home : "");
+        char *nw = resolve_dir(work_dir, arg);
+        free(work_dir);
+        work_dir = nw;
+      } else if (strcmp(qw0, "z") == 0) {
+        if (qvals.len == 1) {
+          free(work_dir);
+          work_dir = xstrdup(home ? home : "");
+        } else if (qvals.len == 2 && strcmp(qvals.items[1], "-") == 0) {
+          free(work_dir);
+          work_dir = xstrdup("");
+        } else if (qvals.len == 2) {
+          char *zd = resolve_dir(work_dir, qvals.items[1]);
+          if (!zd[0]) {
+            free(zd);
+            zd = query_zoxide(work_dir, &qvals.items[1], 1);
+          }
+          free(work_dir);
+          work_dir = zd;
+        } else {
+          char *zd = query_zoxide(work_dir, &qvals.items[1], qvals.len - 1);
+          free(work_dir);
+          work_dir = zd;
+        }
+      }
+    }
+    strlist_free(&qraws);
+    strlist_free(&qvals);
+
     if (jj_off) continue;
 
     StrList words;
@@ -3216,32 +3698,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       continue;
     }
     const char *w0 = words.items[0];
-    if (strcmp(w0, "cd") == 0) {
-      const char *arg = (words.len > 1) ? words.items[1] : (home ? home : "");
-      char *nw = resolve_dir(work_dir, arg);
-      free(work_dir);
-      work_dir = nw;
-    } else if (strcmp(w0, "z") == 0) {
-      if (words.len == 1) {
-        free(work_dir);
-        work_dir = xstrdup(home ? home : "");
-      } else if (words.len == 2 && strcmp(words.items[1], "-") == 0) {
-        free(work_dir);
-        work_dir = xstrdup("");
-      } else if (words.len == 2) {
-        char *zd = resolve_dir(work_dir, words.items[1]);
-        if (!zd[0]) {
-          free(zd);
-          zd = query_zoxide(work_dir, &words.items[1], 1);
-        }
-        free(work_dir);
-        work_dir = zd;
-      } else {
-        char *zd = query_zoxide(work_dir, &words.items[1], words.len - 1);
-        free(work_dir);
-        work_dir = zd;
-      }
-    } else if (strcmp(w0, "git") == 0) {
+    if (strcmp(w0, "git") == 0) {
       char *git_dir = xstrdup(work_dir);
       size_t wi = 1;
       while (wi < words.len) {
@@ -3414,11 +3871,126 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
   }
 
 done:
+  free_dir_stack(dir_stack, dir_depth);
   free(cmd);
   free(cmd_no_hd);
   strlist_free(&segs);
   strlist_free(&segs_blank);
   strlist_free(&rewrites);
+  return rc;
+}
+
+static int run_secret_read_guard_cmd(const char *cmd, const char *cwd, bool code_mode, Buf *deny_out) {
+  if (env_nonempty("SECRET_READ_GUARD_OFF") || !cmd || !cmd[0]) return 0;
+  static const char *const readers[] = {
+    "cat", "bat", "head", "tail", "less", "more", "nl", "tac",
+    "od", "xxd", "hexdump", "base64", "strings", NULL
+  };
+  static const char *const valued_flags[] = {
+    "-n", "-c", "-r", "--line-range", "-l", "--language", "--theme",
+    "--pager", "--paging", "--decorations", "--color", "--wrap",
+    "--tabs", "-H", "--highlight-line", "--map-syntax", "-N", "-j", "-s", "-w", NULL
+  };
+  const char *home = getenv("HOME");
+  const char *route = code_mode ? "file(PATH) or Read" : "Read";
+  char *cmd_no_hd = strip_heredocs(cmd);
+  StrList segs;
+  strlist_init(&segs);
+  extract_segments(cmd_no_hd, false, &segs);
+  char *work_dir = xstrdup((cwd && cwd[0]) ? cwd : ".");
+  char *dir_stack[32];
+  size_t dir_depth = 0;
+  int rc = 0;
+
+  for (size_t i = 0; i < segs.len && rc == 0; i++) {
+    const char *orig_seg = segs.items[i];
+    if (strcmp(orig_seg, "(") == 0) {
+      if (dir_depth < 32) dir_stack[dir_depth++] = xstrdup(work_dir);
+      continue;
+    }
+    if (strcmp(orig_seg, ")") == 0) {
+      if (dir_depth > 0) {
+        free(work_dir);
+        work_dir = dir_stack[--dir_depth];
+      }
+      continue;
+    }
+    size_t slen = strlen(orig_seg);
+    while (slen > 0 && (orig_seg[slen - 1] == ')' || isspace((unsigned char)orig_seg[slen - 1]))) slen--;
+    if (slen == 0) continue;
+
+    StrList raws, vals;
+    strlist_init(&raws);
+    strlist_init(&vals);
+    if (split_tokens_q(orig_seg, slen, &raws, &vals)) {
+      size_t idx = skip_cmd_wrappers(&vals);
+      step_cd_dir(&vals, idx, false, home, &work_dir);
+      bool is_reader = (idx < vals.len && str_in(vals.items[idx], readers));
+      for (size_t k = idx + 1; k < vals.len; k++) {
+        const char *v = vals.items[k];
+        const char *r = raws.items[k];
+        if (strcmp(r, ">") == 0 || strcmp(r, ">>") == 0 || strcmp(r, "2>") == 0 || strcmp(r, "2>>") == 0) {
+          k++;
+          continue;
+        }
+        if (r[0] == '>' || strncmp(r, "2>", 2) == 0 || strncmp(r, "<<", 2) == 0) continue;
+        if (strcmp(r, "<") == 0) {
+          if (k + 1 < vals.len && !raw_has_dynamic_expansion(raws.items[k + 1])) {
+            char *full = expand_shell_path(work_dir, vals.items[k + 1], home);
+            if (is_protected_read_path(full, home)) {
+              buf_printf(deny_out,
+                         "Shell read of protected path '%s' denied. Use %s so Claude permission rules apply.",
+                         vals.items[k + 1], route);
+              free(full);
+              rc = 2;
+              break;
+            }
+            free(full);
+          }
+          k++;
+          continue;
+        }
+        if (r[0] == '<' && r[1] != '\0' && r[1] != '<' && r[1] != '(') {
+          const char *redir_target = v + 1;
+          char *full = expand_shell_path(work_dir, redir_target, home);
+          if (is_protected_read_path(full, home)) {
+            buf_printf(deny_out,
+                       "Shell read of protected path '%s' denied. Use %s so Claude permission rules apply.",
+                       redir_target, route);
+            free(full);
+            rc = 2;
+            break;
+          }
+          free(full);
+          continue;
+        }
+        if (!is_reader) continue;
+        if (str_in(v, valued_flags)) {
+          k++;
+          continue;
+        }
+        if (v[0] == '-') continue;
+        if (raw_has_dynamic_expansion(r)) continue;
+        char *full = expand_shell_path(work_dir, v, home);
+        if (is_protected_read_path(full, home)) {
+          buf_printf(deny_out,
+                     "Shell read of protected path '%s' denied. Use %s so Claude permission rules apply.",
+                     v, route);
+          free(full);
+          rc = 2;
+          break;
+        }
+        free(full);
+      }
+    }
+    strlist_free(&raws);
+    strlist_free(&vals);
+  }
+
+  free_dir_stack(dir_stack, dir_depth);
+  free(work_dir);
+  strlist_free(&segs);
+  free(cmd_no_hd);
   return rc;
 }
 
@@ -3483,6 +4055,7 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
   char *rewritten = NULL;
 
   int rc = run_search_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
+  if (rc == 0 && !codex_mode) rc = run_secret_read_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
   if (rc == 0) rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, &rewritten, &rjson);
   if (rc == 0) rc = run_pr_body_guard_cmd(rewritten ? rewritten : cmd, cwd, &deny);
 

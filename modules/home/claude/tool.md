@@ -2,6 +2,7 @@
 
 ## Claude tools
 
+- **REPL**: Read and edit files via `file(path).slice(offset, limit)`, `edit(path, [[old, next]])`, and `write(path, text)` so file permissions and `doc-lock` apply, and batch `tools.mcp__fff__*` lookups with `Promise.allSettled`.
 - **Batch**: Send independent Edits together, one Edit per site.
 - **Transform**: Dry-run `sg`, apply with `sg -U`.
 - **Timeout**: 600s for Nix builds (otherwise rely on the default timeout).

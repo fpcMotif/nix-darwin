@@ -482,6 +482,61 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   code_mode deny toolu_x "cat $PLAIN/big.txt"
   code_mode deny repl_x "codedb word Config"
   code_mode deny repl_x "python3 app.py"
+  mkdir -p "$PLAIN/sub" "$PLAIN/dir with spaces" "$PLAIN/fakehome/.ssh" "$PLAIN/fakehome/.config/gh"
+  printf 'sub
+' > "$PLAIN/sub/sub_small.md"
+  seq 1 400 > "$PLAIN/sub/sub_long.ts"
+  printf 'sp
+' > "$PLAIN/dir with spaces/small file.md"
+  seq 1 400 > "$PLAIN/dir with spaces/long file.ts"
+  printf 'SECRET=1
+' > "$PLAIN/.env"
+  printf 'SECRET=2
+' > "$PLAIN/.env.local"
+  printf 'SCHEMA=1
+' > "$PLAIN/.env.schema"
+  printf 'EXAMPLE=1
+' > "$PLAIN/.env.example"
+  printf 'KEY
+' > "$PLAIN/cert.pem"
+  printf 'SSHKEY
+' > "$PLAIN/fakehome/.ssh/id_ed25519"
+  printf 'GHTOKEN
+' > "$PLAIN/fakehome/.config/gh/hosts.yml"
+  code_mode deny toolu_x "(cd sub && cat sub_small.md)"
+  code_mode deny toolu_x "{ cd sub; cat sub_small.md; }"
+  cm_rewrite "(cd sub && cat sub_small.md)" "(cd sub && bat -pp sub_small.md)"
+  code_mode deny repl_x "(cd sub && cat sub_long.ts)"
+  cm_rewrite "(cd sub && pwd) && cat small.md" "(cd sub && pwd) && bat -pp small.md"
+  code_mode deny repl_x "bat -pp 'dir with spaces/long file.ts'"
+  code_mode deny toolu_x "cat 'dir with spaces/small file.md'"
+  cm_rewrite "cat 'dir with spaces/small file.md'" "bat -pp 'dir with spaces/small file.md'"
+  n=$((n + 1))
+  cm_sed=$(jq -cn --arg c "sed -i 's/a/b/' small.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"repl_x",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason')
+  case "$cm_sed" in *"edit(PATH, [[old, next]])"*) ;; *) fail=$((fail + 1)); printf 'FAIL code mode sed reason: %s
+' "$cm_sed" ;; esac
+  n=$((n + 1))
+  cm_long=$(jq -cn --arg c "(cd sub && cat sub_long.ts)" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"repl_x",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason')
+  case "$cm_long" in *"vesalius outline FILE --repo REPO"*"file(PATH).slice(A, N)"*) ;; *) fail=$((fail + 1)); printf 'FAIL code mode long ts reason: %s
+' "$cm_long" ;; esac
+  secret_check() {
+    want=$1; id=$2; cmd=$3; n=$((n + 1))
+    sc_out=$(HOME="$PLAIN/fakehome" jq -cn --arg c "$cmd" --arg d "$PLAIN" --arg i "$id" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:$i,tool_input:{command:$c},cwd:$d}' | HOME="$PLAIN/fakehome" "$PRE_BASH" 2>&1); rc=$?
+    got=allow; pb_denied "$rc" "$sc_out" && got=deny
+    [ "$rc" -eq 0 ] && [ "$got" = "$want" ] || { fail=$((fail + 1)); printf 'FAIL secret_check want=%s got=%s rc=%s id=%s: %s
+' "$want" "$got" "$rc" "$id" "$cmd"; }
+  }
+  secret_check deny toolu_x "cat .env | head -n 5"
+  secret_check deny repl_x "bat -pp -r 1:20 .env.local"
+  secret_check deny repl_x "head -n 3 cert.pem"
+  secret_check deny repl_x "(cd sub && cat ../.env | head)"
+  secret_check deny toolu_x "cat ~/.ssh/id_ed25519 | wc -c"
+  secret_check deny repl_x 'cat "$HOME/.config/gh/hosts.yml" | head'
+  secret_check deny repl_x 'x=$(cat .env)'
+  secret_check deny toolu_x "cat < .env"
+  secret_check allow repl_x "bat -pp .env.schema"
+  secret_check allow toolu_x "bat -pp .env.example"
+  secret_check allow repl_x "cat .env.schema | head -n 5"
   n=$((n + 1))
   pb_out=$(jq -cn --arg c "git init && jj pr feat -F /nonexistent.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1); rc=$?
   pb_denied "$rc" "$pb_out" || { fail=$((fail + 1)); printf 'FAIL pre-bash pr-body after rewrite rc=%s: %s\n' "$rc" "$pb_out"; }
