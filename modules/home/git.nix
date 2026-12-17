@@ -38,6 +38,7 @@
       ".ryugi/"
       ".stately/"
       ".plannotator/"
+      ".atel/"
     ];
 
     settings = {
