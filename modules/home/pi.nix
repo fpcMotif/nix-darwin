@@ -42,6 +42,10 @@ in
           mcpServers = config.martin.agentSurface.codeSearchMcpServers;
         };
         ".omp/agent/extensions/shell-guard.ts".source = ompShellGuard;
+        ".omp/agent/themes/rose-pine-moon.json" = {
+          source = ./omp-themes/rose-pine-moon.json;
+          force = true;
+        };
       };
     })
     (lib.mkIf (config.martin.piOmp.enable && pkgs.stdenv.hostPlatform.isDarwin) {
