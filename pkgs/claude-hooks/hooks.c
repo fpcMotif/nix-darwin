@@ -171,8 +171,9 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
             "change with edit(PATH, [[old, next]]) or write(PATH, text), outline >300-line files first with "
             "'vesalius outline FILE --repo REPO' (TS/Swift) or 'codedb REPO outline FILE', trace symbols with "
             "'codedb REPO explain|callpath|context --local' or 'vesalius usages TARGET --repo REPO', and locate "
-            "with tools.mcp__fff__grep({repo, query, definitions_only}), tools.mcp__fff__multi_grep({repo, patterns}), "
-            "or tools.mcp__fff__find_files({repo, query}); shell-guard rewrites 'cat FILE' to bat -pp there and denies long files.");
+            "inside the session checkout with tools.mcp__fff__grep({query, path, definitions_only}), "
+            "tools.mcp__fff__multi_grep({patterns, constraints}), or tools.mcp__fff__find_files({query, path}) "
+            "(fff takes no repo argument; search other repos with 'bgrep PAT DIR'); shell-guard rewrites 'cat FILE' to bat -pp there and denies long files.");
   }
   if (subagent) {
     buf_put(&msg,
@@ -631,7 +632,7 @@ static int run_search_guard_cmd(const char *cmd, const char *cwd, bool code_mode
     const char *home = getenv("HOME");
     long max_lines = parse_max_lines();
     const char *span = code_mode ? "file(PATH).slice(A, N)" : "'bat -pp -r A:B FILE' or Read offset/limit";
-    const char *locate = code_mode ? "tools.mcp__fff__grep({repo, query}) or 'codedb REPO outline FILE'" : "'bgrep -n PAT FILE'";
+    const char *locate = code_mode ? "tools.mcp__fff__grep({query, path}) or 'codedb REPO outline FILE'" : "'bgrep -n PAT FILE'";
     char *cur_dir = xstrdup((cwd && cwd[0]) ? cwd : ".");
     char *dir_stack[32];
     size_t dir_depth = 0;
@@ -3098,7 +3099,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       if (rewrite_json && is_code_mode_call(root)) {
         char *cat_dir = get_cwd_fallback(root);
         cat_rewrite_dir = cat_dir;
-        cmd = rewrite_segments(cmd, rewrite_cat_at, "cat FILE -> bat -pp FILE; in REPL scripts read with file(PATH).slice(A, N), locate with tools.mcp__fff__grep({repo, query}) or 'codedb REPO outline FILE'", &rewrites);
+        cmd = rewrite_segments(cmd, rewrite_cat_at, "cat FILE -> bat -pp FILE; in REPL scripts read with file(PATH).slice(A, N), locate with tools.mcp__fff__grep({query, path}) or 'codedb REPO outline FILE'", &rewrites);
         cat_rewrite_dir = NULL;
         free(cat_dir);
       }
@@ -3628,7 +3629,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         char *tgt = plain_cat_target(seg, cmd_no_hd, work_dir);
         if (tgt) {
           if (is_code_mode_call(root)) {
-            buf_put(deny_out, "cat on a file denied. In a REPL script read with file(PATH).slice(A, N) or file(PATH).text(), locate with tools.mcp__fff__grep({repo, query}) or 'codedb REPO outline FILE', or pipe 'cat FILE | CMD'.");
+            buf_put(deny_out, "cat on a file denied. In a REPL script read with file(PATH).slice(A, N) or file(PATH).text(), locate with tools.mcp__fff__grep({query, path}) or 'codedb REPO outline FILE', or pipe 'cat FILE | CMD'.");
           } else if (codex_mode) {
             buf_put(deny_out, "cat on a file denied. Use 'bat -pp FILE' (span: -r A:B) or 'cat FILE | CMD'.");
           } else {

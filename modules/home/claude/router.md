@@ -5,7 +5,7 @@
 - **codedb**: `codedb <repo> tree|file|outline|explain|callpath|context --local`. Fall back to scoped `bgrep`, `bfd`, or Read instead of waiting.
 - **vesalius**: `vesalius usages|feature-map|architecture|outline --repo <repo>`.
 - **spans**: `swarm-run spans --dir <repo> <file:A:B>... [--grep PAT]` packs numbered spans, >300-line outlines, and grep windows in one call.
-- **fff**: `0 exact matches` covers indexed scope only and replies cap (`bgrep -c`/`-l`/`-n` proves completeness). In `REPL`, pass `{ repo, query }` (`definitions_only: true` for declarations) or `{ repo, patterns }` to `tools.mcp__fff__*`. Subagents load `fff` via ToolSearch or use `bgrep`.
+- **fff**: `0 exact matches` covers indexed scope only and replies cap (`bgrep -c`/`-l`/`-n` proves completeness). In `REPL`, pass `{ query, path }` (`definitions_only: true` for declarations) or `{ patterns, constraints }` to `tools.mcp__fff__*`. fff takes no `repo` argument and rejects paths outside the session checkout (`path must be inside the indexed checkout`), so search other repos with `bgrep PAT DIR`. Subagents load `fff` via ToolSearch or use `bgrep`.
 - **Outside checkout**: `~/.claude/plugins`, `~/.agents`, `~/.codex`, `~/.config`, `/nix/store` need scoped `bgrep` or `bfd -L`.
 
 ## bgrep flags
