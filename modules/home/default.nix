@@ -45,6 +45,7 @@
     ./cursor.nix
     ./skill-router.nix
     ./iets.nix
+    ./obelisk.nix
   ];
 
   home = {

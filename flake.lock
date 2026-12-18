@@ -365,6 +365,22 @@
     },
     "nixpkgs_3": {
       "locked": {
+        "lastModified": 1794872590,
+        "narHash": "sha256-E+XLAfnC7+bdr4qlEgRv6cdGmiqTU5oeFNKCha7epqQ=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "f68407657ad294471eb4b2e65d193df26edf729f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.05",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_4": {
+      "locked": {
         "lastModified": 1793977579,
         "narHash": "sha256-WrSODdZFVIs/Hh2NzC0bY+ROByi0bATg8WfePX8dPj8=",
         "owner": "NixOS",
@@ -376,6 +392,24 @@
         "owner": "NixOS",
         "ref": "nixpkgs-unstable",
         "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "obelisk": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_3"
+      },
+      "locked": {
+        "lastModified": 1797408966,
+        "narHash": "sha256-iLAcaWQ5N5y+PvTvh5IRLkEuEFJh5otLPNhFLnFZ2/c=",
+        "owner": "tommy0103",
+        "repo": "obelisk",
+        "rev": "540bb770378e63719cd560cd673fc17265cae4c6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "tommy0103",
+        "repo": "obelisk",
         "type": "github"
       }
     },
@@ -414,6 +448,7 @@
         "interfaces-skills": "interfaces-skills",
         "mattpocock-skills": "mattpocock-skills",
         "nixpkgs": "nixpkgs_2",
+        "obelisk": "obelisk",
         "pstack-claude": "pstack-claude",
         "rust-overlay": "rust-overlay",
         "secure-enclave-key": "secure-enclave-key",
@@ -444,7 +479,7 @@
     "secure-enclave-key": {
       "inputs": {
         "flake-parts": "flake-parts",
-        "nixpkgs": "nixpkgs_3"
+        "nixpkgs": "nixpkgs_4"
       },
       "locked": {
         "lastModified": 1796475797,
