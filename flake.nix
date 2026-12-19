@@ -220,6 +220,7 @@
               pkgs.statix
               pkgs.deadnix
               pkgs.shellcheck
+              pkgs.martin.arbitre-bin
             ];
           };
         });

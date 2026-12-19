@@ -2,6 +2,7 @@
 set -euo pipefail
 
 workflow=$1
+github_dir=$2
 
 # A workflow comment can name a check to explain it without running it.
 code=$(grep -vE '^\s*#' "$workflow")
@@ -21,3 +22,9 @@ for system in x86_64-linux aarch64-darwin; do
     exit 1
   }
 done
+
+project=$(mktemp -d)
+mkdir "$project/.git"
+cp -R "$github_dir" "$project/.github"
+cd "$project"
+arbitre

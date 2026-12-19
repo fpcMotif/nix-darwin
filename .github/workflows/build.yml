@@ -17,14 +17,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   flake-check:
     name: checks (x86_64-linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -36,8 +43,9 @@ jobs:
         run: |
           checks=$(nix eval --raw '.#checks.x86_64-linux' --apply 'cs: toString (builtins.attrNames cs)')
           echo "checks: $checks"
-          nix build --no-link --show-trace --print-build-logs \
-            $(printf '.#checks.x86_64-linux.%s ' $checks)
+          read -ra names <<< "$checks"
+          printf '.#checks.x86_64-linux.%s\n' "${names[@]}" \
+            | xargs nix build --no-link --show-trace --print-build-logs
 
       - name: Build dev shell and dev container (x86_64-linux)
         run: |
@@ -47,12 +55,15 @@ jobs:
 
   darwin:
     name: f (aarch64-darwin)
-    runs-on: macos-14
+    runs-on: macos-26
+    timeout-minutes: 240
     needs: flake-check
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -62,8 +73,9 @@ jobs:
         run: |
           checks=$(nix eval --raw '.#checks.aarch64-darwin' --apply 'cs: toString (builtins.attrNames cs)')
           echo "checks: $checks"
-          nix build --no-link --show-trace --print-build-logs \
-            $(printf '.#checks.aarch64-darwin.%s ' $checks)
+          read -ra names <<< "$checks"
+          printf '.#checks.aarch64-darwin.%s\n' "${names[@]}" \
+            | xargs nix build --no-link --show-trace --print-build-logs
 
       - name: Build dev shell (aarch64-darwin)
         run: |
@@ -90,15 +102,18 @@ jobs:
   nixos:
     name: ${{ matrix.config }} (x86_64-linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 240
     needs: flake-check
     strategy:
       fail-fast: false
       matrix:
         config: [x230]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -113,11 +128,14 @@ jobs:
   nixos-aarch64:
     name: vm-aarch64-utm (aarch64-linux)
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
     needs: flake-check
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes

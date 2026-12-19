@@ -22,6 +22,11 @@ steps {
     exclude = "references/**"
     check = "nix develop --command deadnix --fail {{files}}"
   }
+  ["arbitre"] {
+    glob = List(".github/workflows/*.yml", ".github/workflows/*.yaml")
+    check = "nix develop --command arbitre {{files}}"
+    fix = "nix develop --command arbitre --fix {{files}}"
+  }
   ["comment-lint"] {
     glob = "*.nix"
     exclude = "references/**"
