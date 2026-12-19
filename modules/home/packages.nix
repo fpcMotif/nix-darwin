@@ -66,6 +66,7 @@ let
     gofumpt
     golangci-lint
     martin.uv-bin
+    martin.arbitre-bin
     cmake
     tree-sitter
     wget
