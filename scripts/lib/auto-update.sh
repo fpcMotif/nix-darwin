@@ -136,7 +136,7 @@ au_vendored_drv_names() {
     # Packages imported from flake inputs have no pkgs/*.nix file.
     printf '%s\n' agent-skill agent-skills claude-code crush oh-my-pi pi
     printf '%s\n' codex droid sourcegraph-amp zed-nightly-bin
-    printf '%s\n' direnv skill-router tmux
+    printf '%s\n' direnv obelisk skill-router tmux
   } | sort -u
 }
 

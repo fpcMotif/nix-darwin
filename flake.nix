@@ -108,6 +108,7 @@
     iets.url = "github:numtide/iets";
 
     secure-enclave-key.url = "github:x-ryoppippi/secure-enclave-key";
+    obelisk.url = "github:tommy0103/obelisk";
   };
 
   outputs = inputs@{ self, nixpkgs, ... }:
