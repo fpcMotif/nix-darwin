@@ -605,6 +605,12 @@ in
 
   home.packages = [ pstack.pstackCheckPlaybooks ];
 
+  programs.zsh.initContent = lib.mkAfter ''
+    if [[ -n $CLAUDECODE || ! -t 1 ]]; then
+      unalias ls 2>/dev/null || :
+    fi
+  '';
+
   martin.agentSurface.bundleSkills.includeClaude = !mattpocockPluginEnabled;
   martin.agentSurface.skillsOff.claude = claudeHiddenSkillIds;
 

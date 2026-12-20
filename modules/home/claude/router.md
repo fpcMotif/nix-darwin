@@ -21,5 +21,4 @@ Scope paths/globs explicitly. `-c` counts lines, not matches. `-uu` adds hidden/
 - `fff` `definitions_only` misses `export const x = ({` when the destructured params span lines (fff#1043). On "No matching definitions", run `codedb symbol`.
 - Never pass `bgrep -r` (means `--replace`) or `-E` (means `--encoding`).
 - `vesalius` and `codedb` are CLIs with no MCP server. `mcp__codedb__*` does not exist.
-- `ls` is `eza`, so `ls -t` demands `--time` (use `command ls -t`, or `bfd -x stat`).
 - Check comments near client limits for server constants, then `bgrep -w` them.
