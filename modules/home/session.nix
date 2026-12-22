@@ -61,6 +61,7 @@ in
     BUN_INSTALL = "$HOME/.bun";
 
     CLAUDE_CODE_NO_FLICKER = "1";
+    ARTIFACTS_OPEN = "0";
 
     OBSIDIAN_VAULT = "$HOME/Documents/obsidian";
     TERMINFO = "$HOME/.terminfo";

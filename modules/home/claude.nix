@@ -469,6 +469,7 @@ let
     # Below ~300 lines, a denied read costs more than reading the file.
     RIPGREP_CONFIG_PATH = "${homeDir}/.config/ripgrep/agent-config";
     READ_GUARD_MAX_LINES = "300";
+    ARTIFACTS_OPEN = "0";
   };
 
   claudeHookBins = [ "pre-bash" "read-guard" "browser-file-guard" "context-handoff" "shell-routing" "agent-guard" ];
