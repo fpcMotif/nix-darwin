@@ -16,7 +16,7 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm0755 claude-hooks $out/bin/claude-hooks
-    for name in pre-bash shell-guard search-guard pr-body-guard browser-file-guard context-handoff shell-routing agent-guard agy-guard; do
+    for name in pre-bash shell-guard search-guard pr-body-guard browser-file-guard context-handoff shell-routing agent-guard agy-guard read-guard; do
       ln -s claude-hooks "$out/bin/$name"
     done
     runHook postInstall

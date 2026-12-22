@@ -126,6 +126,39 @@ static long parse_max_lines(void) {
   return n;
 }
 
+static long long parse_max_read_bytes(void) {
+  const char *v = getenv("READ_GUARD_MAX_BYTES");
+  if (!v || !v[0]) return 5242880LL;
+  char *end = NULL;
+  long long n = strtoll(v, &end, 10);
+  if (!end || *end != '\0' || n <= 0) return 5242880LL;
+  return n;
+}
+
+static bool check_oversized_read(const char *path, bool code_mode, bool agy, Buf *reason_out) {
+  if (env_nonempty("SEARCH_GUARD_OFF") || !path || !path[0]) return false;
+  struct stat st;
+  if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+  long long max_bytes = parse_max_read_bytes();
+  if ((long long)st.st_size <= max_bytes) return false;
+  double size_mb = (double)st.st_size / (1024.0 * 1024.0);
+  double limit_mb = (double)max_bytes / (1024.0 * 1024.0);
+  if (agy) {
+    buf_printf(reason_out,
+               "File is %.1f MB (limit %.1f MB). Pass StartLine/EndLine or ByteOffset, or query in run_command with jq, bun -e, or bgrep.",
+               size_mb, limit_mb);
+  } else if (code_mode) {
+    buf_printf(reason_out,
+               "File is %.1f MB (limit %.1f MB). Use file(path).slice(offset, limit) or query in Bash with jq, bun -e, or bgrep.",
+               size_mb, limit_mb);
+  } else {
+    buf_printf(reason_out,
+               "File is %.1f MB (limit %.1f MB). Pass offset/limit to Read or query in Bash with jq, bun -e, or bgrep.",
+               size_mb, limit_mb);
+  }
+  return true;
+}
+
 static char *get_cwd_fallback(const JVal *root) {
   const char *cwd = jobj_str(root, "cwd");
   if (cwd && cwd[0]) return xstrdup(cwd);
@@ -4192,6 +4225,22 @@ static bool arg_is_present(const JVal *args, const char *key) {
   return true;
 }
 
+static int run_read_guard(const JVal *root) {
+  if (!root) return 0;
+  const JVal *ti = jobj_get(root, "tool_input");
+  if (!ti || ti->type != J_OBJ) return 0;
+  if (arg_is_present(ti, "offset") || arg_is_present(ti, "limit")) return 0;
+  const char *path = jobj_str(ti, "file_path");
+  if (!path || !path[0]) return 0;
+  Buf reason;
+  buf_init(&reason);
+  if (check_oversized_read(path, is_code_mode_call(root), false, &reason)) {
+    claude_deny(reason.data);
+  }
+  buf_free(&reason);
+  return 0;
+}
+
 static int run_external_guard(const char *script_path, const char *payload, Buf *reason_out) {
   int in_pipe[2], err_pipe[2];
   if (pipe(in_pipe) != 0) return 0;
@@ -4418,7 +4467,16 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     }
     const char *target = jobj_str(targs, "Path");
     if (!target || !target[0]) target = jobj_str(targs, "AbsolutePath");
-    if (!target || !target[0] || !has_agy_read_ext(target)) return agy_allow();
+    if (!target || !target[0]) return agy_allow();
+    Buf reason;
+    buf_init(&reason);
+    if (check_oversized_read(target, false, true, &reason)) {
+      agy_deny(reason.data);
+      buf_free(&reason);
+      return 0;
+    }
+    buf_free(&reason);
+    if (!has_agy_read_ext(target)) return agy_allow();
     if (count_file_lines(target) > parse_max_lines()) {
       const char *outline = re_match_line(target, "[.](ts|tsx|swift)$", 0)
         ? "vesalius outline FILE" : "codedb DIR outline FILE";
@@ -4580,6 +4638,8 @@ int main(int argc, char **argv) {
     rc = run_context_handoff(root, (arg_idx < argc) ? argv[arg_idx] : NULL);
   } else if (strcmp(cmd, "agent-guard") == 0) {
     rc = run_agent_guard(root);
+  } else if (strcmp(cmd, "read-guard") == 0) {
+    rc = run_read_guard(root);
   } else if (strcmp(cmd, "agy-guard") == 0) {
     rc = run_agy_guard(root, argc - arg_idx, argv + arg_idx);
   } else {
