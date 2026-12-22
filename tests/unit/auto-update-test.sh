@@ -205,6 +205,28 @@ rust_plan='these 10 derivations will be built:
 out=$(printf '%s\n' "$rust_plan" | au_plan_offenders)
 [ "$out" = $'rustc-1.98.1\ncargo-1.98.0' ] || fail "rust toolchain verdict wrong: '$out'"
 
+nix() {
+  case "$3" in
+    *-cocoapods-*) printf '%s' '{"version":4,"derivations":{"a.drv":{"env":{},"structuredAttrs":{"allowSubstitutes":false},"outputs":{"out":{}}}}}' ;;
+    *-cacert-blocklist.txt.drv) printf '%s' '{"a.drv":{"env":{"allowSubstitutes":""},"outputs":{"out":{"path":"/nix/store/x"}}}}' ;;
+    *-launchd-certificate-environment.drv) printf '%s' '{"a.drv":{"env":{"__json":"{\"allowSubstitutes\":false}"},"outputs":{"out":{"path":"/nix/store/x"}}}}' ;;
+    *-yoke-*) printf '%s' '{"a.drv":{"env":{},"outputs":{"out":{"hash":"sha256-x"}}}}' ;;
+    *-vue-*) printf '%s' '{"version":4,"derivations":{"a.drv":{"env":{},"structuredAttrs":{"allowSubstitutes":true},"outputs":{"out":{}}}}}' ;;
+    *) printf '%s' '{"version":4,"derivations":{"a.drv":{"env":{"preferLocalBuild":"1"},"outputs":{"out":{}}}}}' ;;
+  esac
+}
+uncacheable_plan='these 7 derivations will be built:
+  /nix/store/1111aaaa2222bbbb3333cccc4444dddd-cocoapods-1.17.0.drv
+  /nix/store/2222bbbb3333cccc4444dddd5555eeee-cacert-blocklist.txt.drv
+  /nix/store/3333cccc4444dddd5555eeee6666ffff-launchd-certificate-environment.drv
+  /nix/store/4444dddd5555eeee6666ffff7777aaaa-yoke-0.8.4.drv
+  /nix/store/5555eeee6666ffff7777aaaa8888bbbb-nss-cacert-3.131.1.drv
+  /nix/store/6666ffff7777aaaa8888bbbb9999cccc-vue-language-server-3.0.0.drv
+  /nix/store/7777aaaa8888bbbb9999cccc0000dddd-nodejs-slim-26.7.0.drv'
+out=$(printf '%s\n' "$uncacheable_plan" | AU_INSPECT_DRVS=1 au_plan_offenders)
+[ "$out" = $'vue-language-server-3.0.0\nnodejs-slim-26.7.0' ] || fail "uncacheable build verdict wrong: '$out'"
+unset -f nix
+
 if [ -n "$pkgs_dir" ]; then
   vendored=$(au_vendored_drv_names "$pkgs_dir")
   [ -n "$vendored" ] || fail "au_vendored_drv_names found no pnames under pkgs/"
