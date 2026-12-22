@@ -4,22 +4,22 @@
 }:
 
 let
-  version = "0.13.14";
+  version = "0.14.0";
 
   releaseBase = "https://github.com/astral-sh/uv/releases/download/${version}";
 
   sources = {
     aarch64-darwin = {
       asset = "uv-aarch64-apple-darwin.tar.gz";
-      hash = "sha256-aY2qsIkIkduASFtvQAwZUrMixlHwoqAhPOkz2pHmo2g=";
+      hash = "sha256-nymj8ir/dxy1aV614/d+NZF35tCeoCeLCqOSjsa2P7E=";
     };
     aarch64-linux = {
       asset = "uv-aarch64-unknown-linux-musl.tar.gz";
-      hash = "sha256-GrPxWqmri7hW3Bg+3SNI5OD27CZzPYnj69HeT0YRxm8=";
+      hash = "sha256-sub9XJgQx6UQhQwj1TtnPEbDjL34jCDCCk4vL8xsaZw=";
     };
     x86_64-linux = {
       asset = "uv-x86_64-unknown-linux-musl.tar.gz";
-      hash = "sha256-nWQ7nXGV23dJlvnR6vajyp4KSN3tIVcgFMwLJO9VHCY=";
+      hash = "sha256-+upvekS+IIsQigNWqInK0CSR5ViSAnbIYiz4ydLKygg=";
     };
   };
 

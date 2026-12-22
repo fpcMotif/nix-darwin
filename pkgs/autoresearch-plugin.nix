@@ -6,13 +6,13 @@
 
 stdenvNoCC.mkDerivation {
   pname = "autoresearch-plugin";
-  version = "2.2.0-harness.1-unstable-2026-12-03";
+  version = "2.2.0-harness.1-unstable-2026-12-07";
 
   src = fetchFromGitHub {
     owner = "fpcMotif";
     repo = "pi-autoresearch";
-    rev = "c5ca8baf838e15f0137b36c6a6aaa66ed3e45405";
-    hash = "sha256-lirQz0UwhrthayGcncahBNLfwasYmNelFRSyE5+EYdU=";
+    rev = "d5b148252c741c613cc1ec1e647abd16d8156ad0";
+    hash = "sha256-161xyVnk7bBweARGpBY03T2igQBzVJud5Xl3x26jTZM=";
   };
 
   dontBuild = true;

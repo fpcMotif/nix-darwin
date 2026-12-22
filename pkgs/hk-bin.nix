@@ -4,22 +4,22 @@
 }:
 
 let
-  version = "2.16.0";
+  version = "2.18.0";
 
   releaseBase = "https://github.com/jdx/hk/releases/download/v${version}";
 
   sources = {
     aarch64-darwin = {
       asset = "hk-aarch64-apple-darwin.tar.gz";
-      hash = "sha256-SQvy/pdG9QhDBmgl17Pg0M1mt9n4TTvLp0+z1m4nGq8=";
+      hash = "sha256-ib6udF5STCYWBMhZ7uDpDP8HndVkLdidcUIu6lxdqgE=";
     };
     aarch64-linux = {
       asset = "hk-aarch64-unknown-linux-musl.tar.gz";
-      hash = "sha256-cNdD44n4LiNa+Kgs5nE/1HbfLPHofz+SBeN2a8kW4sI=";
+      hash = "sha256-KraO4yevqyReJ9yEGzJVsZlPM8DzCmE8kP65IiB/gUM=";
     };
     x86_64-linux = {
       asset = "hk-x86_64-unknown-linux-musl.tar.gz";
-      hash = "sha256-B8Z4iFaw7awIJWDaeBEE4SNSUhs9Ag5c3lLPQDBszUM=";
+      hash = "sha256-tUGumye9Xf50QcEdGT5u0oRDP6pGiyfBUxIGsYsMDa0=";
     };
   };
 

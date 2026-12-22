@@ -8,7 +8,7 @@ latest=$(au_http_get "https://registry.npmjs.org/@factory%2fcli-darwin-arm64" \
            | jq -r '."dist-tags".latest // ""')
 
 assets=()
-for pkg in cli-darwin-arm64 cli-darwin-x64-baseline cli-linux-arm64 cli-linux-x64-baseline; do
+for pkg in cli-darwin-arm64 cli-linux-arm64; do
   assets+=(--asset "https://registry.npmjs.org/@factory/${pkg}/-/${pkg}-${latest}.tgz" "$pkg")
 done
 

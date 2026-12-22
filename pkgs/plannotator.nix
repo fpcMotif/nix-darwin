@@ -5,24 +5,24 @@
 }:
 
 let
-  version = "0.29.18";
+  version = "0.29.51";
 
   sources = {
     "aarch64-darwin" = {
       url = "https://github.com/backnotprop/plannotator/releases/download/v${version}/plannotator-darwin-arm64";
-      hash = "sha256-SUbFRYtw0/PtBqs+XrKXGcF1QrJ+Mu21bZuGvDNGTgY=";
+      hash = "sha256-O7PbTVXu8CFt+YtAk0LqcRNIaGKcracNDjG8YKjI2c0=";
     };
     "x86_64-darwin" = {
       url = "https://github.com/backnotprop/plannotator/releases/download/v${version}/plannotator-darwin-x64";
-      hash = "sha256-V+X586DQnOZIm+e666NktXrKxQSkA94A768lcnsNZNA=";
+      hash = "sha256-O8yDMLm3t/+YF4rKdPJPSizKBAmEBUCEqPIsCA+PkO4=";
     };
     "aarch64-linux" = {
       url = "https://github.com/backnotprop/plannotator/releases/download/v${version}/plannotator-linux-arm64";
-      hash = "sha256-1fOhYvY3Fa0K3+zLiJmwRGu9cT6/SjBiHiH4e1zCm4c=";
+      hash = "sha256-rs45u7ccxsVV06w2RjDc1DCzPWmLXu2OYhnAhHHWdLU=";
     };
     "x86_64-linux" = {
       url = "https://github.com/backnotprop/plannotator/releases/download/v${version}/plannotator-linux-x64";
-      hash = "sha256-GoAiHRuQ0O5OIwEHZlZzCeTVPxOjqTNfR9MNFDSzM3U=";
+      hash = "sha256-Z8vduaAI2LnvZGZ2MNUn1IgVT0Wpbt+TZPfHPSZFcVA=";
     };
   };
 
