@@ -2412,6 +2412,15 @@ static bool invokes_curl(const char *seg) {
                        0);
 }
 
+static bool invokes_wrangler(const char *seg) {
+  return re_match_line(seg,
+                       "^((sudo|nohup|time|env|xargs|exec)([[:space:]]+(-C[[:space:]]+[^[:space:]]+|-[^[:space:]]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*))*[[:space:]]+"
+                       "|-C[[:space:]]+[^[:space:]]+[[:space:]]+|command[[:space:]]+|timeout[[:space:]]+[0-9.]+[smh]?[[:space:]]+)?"
+                       "((bunx|npx|pnpx|bun[[:space:]]+(x|run)|(pnpm|yarn)([[:space:]]+(exec|dlx|run))?|npm[[:space:]]+exec)([[:space:]]+-[^[:space:]]*)*[[:space:]]+)?"
+                       "([^[:space:]]*/)?wrangler(@[^[:space:]]+)?([[:space:]]|$)",
+                       0);
+}
+
 static bool runs_remote_script(const char *cmd) {
   static const char *const patterns[] = {
     "(^|[;&|([:space:]])(curl|ax)[[:space:]][^|;]*[|][[:space:]]*((sudo|env)[[:space:]]+)?"
@@ -3458,6 +3467,16 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
                 code_mode
                     ? "in-place awk denied. In REPL scripts use edit(PATH, [[old, next]])."
                     : "in-place awk denied. Use Edit.");
+        free(fw);
+        free(work_dir);
+        rc = 2;
+        goto done;
+      }
+      if (invokes_wrangler(seg) && strstr(cmd, "CF_FAILED=1") == NULL) {
+        buf_put(deny_out,
+                "wrangler denied. Use the cf CLI: run 'cf cli search \"TASK\"', then the command it returns "
+                "(deployment history: 'cf workers deployments list --worker NAME'). If cf cannot do it, use "
+                "'CF_FAILED=1 bunx wrangler ...' and say why.");
         free(fw);
         free(work_dir);
         rc = 2;

@@ -616,6 +616,8 @@ in
 
   home.file =
     {
+      ".codedb/no-hooks".text = "";
+
       # Curation lists for scripts/verify-agent-skills.sh, so it never restates
       # them. Covers every picker dir; regenerated every switch.
       ".config/agent-skills/manifest.json".source =
