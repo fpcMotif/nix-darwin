@@ -87,7 +87,7 @@ au_is_glue_drv_name() {
   case "$name" in
     darwin-system-*|nixos-system-*|system-configurations*|\
     user-environment*|activation-*|*-activation-*|etc|etc-*|\
-    system-path*|system-applications*)
+    system-path*|system-applications*|nss-cacert-*)
       return 0 ;;
     home-manager-*|hm_*|options.json|fonts|source|patches)
       return 0 ;;
@@ -113,7 +113,15 @@ au_is_glue_drv_name() {
 au_is_fixed_output_drv() {
   local drv=$1
   nix derivation show "$drv" 2>/dev/null \
-    | jq -e 'any(.derivations[]?.outputs[]?; .hash? != null)' >/dev/null
+    | jq -e 'any((.derivations // .)[].outputs[]?; .hash? != null)' >/dev/null
+}
+
+au_is_uncacheable_drv() {
+  local drv=$1
+  nix derivation show "$drv" 2>/dev/null \
+    | jq -e 'any((.derivations // .)[];
+        .env + (.env.__json // "{}" | fromjson) + (.structuredAttrs // {})
+        | .allowSubstitutes == false or .allowSubstitutes == "")' >/dev/null
 }
 
 # Wrapper derivations extend the pname, as in zed-nightly-bin-wrapped-1.0.
@@ -159,12 +167,13 @@ au_plan_offenders() {
         [[ "$line" =~ (/nix/store/[a-z0-9]{32}-([^[:space:]]+)\.drv) ]] || continue
         drv=${BASH_REMATCH[1]}
         name=${BASH_REMATCH[2]}
-        if [ "${AU_SKIP_FIXED_OUTPUTS:-0}" = 1 ] && au_is_fixed_output_drv "$drv"; then
-          continue
-        fi
         au_is_glue_drv_name "$name" && continue
         au_is_rust_toolchain_drv_name "$name" && continue
         au_is_vendored_drv_name "$name" "$@" && continue
+        if [ "${AU_INSPECT_DRVS:-0}" = 1 ] \
+          && { au_is_fixed_output_drv "$drv" || au_is_uncacheable_drv "$drv"; }; then
+          continue
+        fi
         printf '%s\n' "$name"
         ;;
     esac
@@ -179,7 +188,7 @@ au_guard_source_builds() {
     return 1
   fi
   # shellcheck disable=SC2046  # pnames are single words (validated by unit test)
-  offenders=$(printf '%s\n' "$log" | AU_SKIP_FIXED_OUTPUTS=1 au_plan_offenders $(au_vendored_drv_names))
+  offenders=$(printf '%s\n' "$log" | AU_INSPECT_DRVS=1 au_plan_offenders $(au_vendored_drv_names))
   if [ -n "$offenders" ]; then
     {
       echo "::error::source-build-guard: $attr would BUILD FROM SOURCE:"

@@ -8,7 +8,7 @@
 let
   cfg = config.martin.fonts;
 
-  sfPro = pkgs.runCommand "sf-pro" { } ''
+  sfPro = pkgs.runCommandLocal "sf-pro" { } ''
     fonts="${pkgs.martin.sf-symbols}/share/fonts/truetype"
     mkdir -p "$out/share/fonts/opentype"
     cp "$fonts"/SF-Pro-Text-*.otf "$fonts"/SF-Pro-Display-*.otf "$fonts"/SFSymbolsFallback.otf \
