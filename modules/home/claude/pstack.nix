@@ -56,7 +56,7 @@ let
     if docLock
     then "Comments change only in docs work, per the Docs lock in CLAUDE.md. There, keep a comment only for a non-obvious *why* the code can't show."
     else "Keep a comment only for a non-obvious *why* the code can't show.";
-  pstackModelsIntro = "Role defaults. The Agent tool's `model` parameter takes an alias: `fable` is Fable 5.2, `opus` is Opus 5.5, `sonnet` is Sonnet 5.5, `haiku` is Haiku 5.5. `~/.claude/pstack-models.md` is installed by nix with every role and overrides each line below; change a model there, not here.";
+  pstackModelsIntro = "Role defaults. The Agent tool's `model` parameter takes only the aliases `fable`, `opus`, `sonnet`, and `haiku`, which the CLI version or an `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` pin resolves. A full model id goes in an agent file's `model:` frontmatter, spawned without a `model` parameter. `~/.claude/pstack-models.md` is installed by nix with every role and overrides each line below; change a model there, not here.";
   pstackSlashOnlyIds = [
     "how"
     "why"
@@ -241,6 +241,7 @@ let
           "`/setup-pstack` writes it and lists its path per runtime"
           "(`/setup-pstack` lists its path per runtime)"
           "`/setup-pstack`"
+          "claude-opus-5-6"
           "claude-opus-5-5"
           "claude-opus-5"
           "claude-opus-4-8"
@@ -248,6 +249,7 @@ let
           "claude-fable-5-2"
           "claude-fable-5-1"
           "claude-fable-5"
+          "claude-sonnet-5-6"
           "claude-sonnet-5-5"
           "claude-sonnet-5"
           "claude-sonnet-4-6"
@@ -296,9 +298,11 @@ let
           "opus"
           "opus"
           "opus"
+          "opus"
           "fable"
           "fable"
           "fable"
+          "sonnet"
           "sonnet"
           "sonnet"
           "sonnet"
@@ -380,7 +384,7 @@ let
   pstackModelsSheetText = ''
     # pstack model configuration
 
-    Nix-owned: modules/home/claude/pstack.nix, pstackModelRoles. One line per pstack role; each overrides the default the skill's Models section states. Values are the Agent tool's aliases: fable is Fable 5.2, opus is Opus 5.5, sonnet is Sonnet 5.5, haiku is Haiku 5.5.
+    Nix-owned: modules/home/claude/pstack.nix, pstackModelRoles. One line per pstack role; each overrides the default the skill's Models section states. Values are the Agent tool's aliases, which the CLI version or an `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` pin resolves.
 
   '' + pstackRoleLines + pstackTierTable;
   pstackModelsSheet = pkgs.writeText "pstack-models.md" pstackModelsSheetText;

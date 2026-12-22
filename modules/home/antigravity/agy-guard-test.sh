@@ -157,6 +157,11 @@ if [ -x "$AGENT_GUARD" ]; then
   if [ -n "$ag_exp" ]; then
     fail=$((fail + 1)); printf 'FAIL agent-guard overwrote explicit opus: %s\n' "$ag_exp"
   fi
+  n=$((n + 1))
+  ag_pin=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"subagent_type":"opus-56","prompt":"hard"}}' | "$AGENT_GUARD")
+  if [ -n "$ag_pin" ]; then
+    fail=$((fail + 1)); printf 'FAIL agent-guard overrode agent frontmatter: %s\n' "$ag_pin"
+  fi
 fi
 
 mkdir -p "$tmp/jjws/.jj" "$tmp/bin"
