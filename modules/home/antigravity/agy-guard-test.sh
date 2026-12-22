@@ -136,6 +136,24 @@ check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p}')"
 check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p,StartLine:1,EndLine:80}')"
 check_view allow "$(jq -cn --arg p "$tmp/long.zig" '{AbsolutePath:$p,ContentOffset:100}')"
 
+dd if=/dev/zero of="$tmp/huge.json" bs=1 count=1 seek=5242880 2>/dev/null
+dd if=/dev/zero of="$tmp/huge.ts" bs=1 count=1 seek=5242880 2>/dev/null
+ln -s "$tmp/huge.json" "$tmp/link-huge.json"
+dd if=/dev/zero of="$tmp/med.json" bs=1024 count=20 2>/dev/null
+
+check_read deny "$(jq -cn --arg p "$tmp/huge.json" '{Path:$p}')"
+printf '%s' "$out" | jq -e '.reason | contains("MB") and (contains("ByteOffset") or contains("StartLine"))' >/dev/null || { echo "missing oversized read hint: $out"; fail=$((fail + 1)); }
+n=$((n + 1))
+check_view deny "$(jq -cn --arg p "$tmp/huge.ts" '{AbsolutePath:$p}')"
+check_read deny "$(jq -cn --arg p "$tmp/link-huge.json" '{Path:$p}')"
+check_read allow "$(jq -cn --arg p "$tmp/huge.json" '{Path:$p,StartLine:1,EndLine:20}')"
+check_read allow "$(jq -cn --arg p "$tmp/huge.json" '{Path:$p,ByteOffset:0}')"
+check_read allow "$(jq -cn --arg p "$tmp/med.json" '{Path:$p}')"
+READ_GUARD_MAX_BYTES=10240 check_read deny "$(jq -cn --arg p "$tmp/med.json" '{Path:$p}')"
+SEARCH_GUARD_OFF=1 check_read allow "$(jq -cn --arg p "$tmp/huge.json" '{Path:$p}')"
+check_read allow "$(jq -cn --arg p "$tmp/missing.json" '{Path:$p}')"
+check_read allow "$(jq -cn --arg p "$tmp" '{Path:$p}')"
+
 mkdir -p "$tmp/tools"
 touch "$tmp/package.json" "$tmp/flake.nix" "$tmp/private-name"
 snapshot=$(jq -cn --arg w "$tmp" '{hookEventName:"SessionStart",workspacePaths:[$w]}' | "$HOOK")
@@ -163,6 +181,47 @@ if [ -x "$AGENT_GUARD" ]; then
     fail=$((fail + 1)); printf 'FAIL agent-guard overrode agent frontmatter: %s\n' "$ag_pin"
   fi
 fi
+
+READ_GUARD="$(dirname "$HOOK")/read-guard"
+check_cc_read() {
+  want=$1; payload=$2; n=$((n + 1))
+  if [ ! -x "$READ_GUARD" ]; then
+    fail=$((fail + 1)); printf 'FAIL missing read-guard binary: %s\n' "$READ_GUARD"
+    out=""
+    return
+  fi
+  out=$(printf '%s' "$payload" | "$READ_GUARD"); rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fail=$((fail + 1)); printf 'FAIL read-guard rc=%s payload=%s out=%s\n' "$rc" "$payload" "$out"
+    return
+  fi
+  if [ "$want" = "allow" ]; then
+    if [ -n "$out" ]; then
+      fail=$((fail + 1)); printf 'FAIL read-guard want=allow payload=%s out=%s\n' "$payload" "$out"
+    fi
+  else
+    got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // ""' 2>/dev/null)
+    if [ "$got" != "deny" ]; then
+      fail=$((fail + 1)); printf 'FAIL read-guard want=deny got=%s payload=%s out=%s\n' "$got" "$payload" "$out"
+    fi
+  fi
+}
+
+check_cc_read allow "$(jq -cn --arg p "$tmp/med.json" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
+check_cc_read deny "$(jq -cn --arg p "$tmp/huge.json" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
+printf '%s' "$out" | jq -e '.hookSpecificOutput.permissionDecisionReason | contains("MB") and contains("offset") and (contains("jq") or contains("bun -e"))' >/dev/null || { echo "missing read-guard hint: $out"; fail=$((fail + 1)); }
+n=$((n + 1))
+check_cc_read deny "$(jq -cn --arg p "$tmp/huge.json" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_use_id:"repl_1",tool_input:{file_path:$p}}')"
+printf '%s' "$out" | jq -e '.hookSpecificOutput.permissionDecisionReason | contains("slice")' >/dev/null || { echo "missing repl slice hint: $out"; fail=$((fail + 1)); }
+n=$((n + 1))
+check_cc_read deny "$(jq -cn --arg p "$tmp/huge.ts" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
+check_cc_read deny "$(jq -cn --arg p "$tmp/link-huge.json" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
+check_cc_read allow "$(jq -cn --arg p "$tmp/huge.json" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p,offset:1}}')"
+check_cc_read allow "$(jq -cn --arg p "$tmp/huge.json" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p,limit:50}}')"
+READ_GUARD_MAX_BYTES=10240 check_cc_read deny "$(jq -cn --arg p "$tmp/med.json" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
+SEARCH_GUARD_OFF=1 check_cc_read allow "$(jq -cn --arg p "$tmp/huge.json" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
+check_cc_read allow "$(jq -cn --arg p "$tmp/missing.json" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
+check_cc_read allow "$(jq -cn --arg p "$tmp" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
 
 mkdir -p "$tmp/jjws/.jj" "$tmp/bin"
 printf '#!%s\nprintf '\''%%s\\n'\'' "$2" >> "%s/codedb.calls"\nif [ "$2" = "status" ]; then echo "not indexed"; fi\nif [ "$2" = "reindex" ]; then touch "%s/codedb.reindexed"; fi\n' "$BASH" "$tmp" "$tmp" >"$tmp/bin/codedb"
