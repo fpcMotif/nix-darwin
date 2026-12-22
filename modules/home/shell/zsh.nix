@@ -116,7 +116,7 @@ in
         ks = "tmux kill-server";
         scratch = "nvim -c \"setlocal buftype=nofile\"";
         vimdiff = "nvim -d";
-        wr = "wrangler";
+        wr = "cf";
         lc = "localcode";
         reload = "source ~/.zshrc";
 
