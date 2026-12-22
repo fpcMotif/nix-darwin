@@ -6,26 +6,26 @@
 }:
 
 let
-  version = "0.10.0";
+  version = "0.14.4";
 
   releaseBase = "https://github.com/vercel-labs/zerolang/releases/download/v${version}";
 
   sources = {
     aarch64-darwin = {
       asset = "zero-darwin-arm64";
-      hash = "sha256-R2sfyEHsINLW9koRyUBZdVmY2EltWU07biKFDSf3H44=";
+      hash = "sha256-VypbmXOZzt44QDjriIMNNk19rtBOHyBW/9jxrXmU3f8=";
     };
     x86_64-darwin = {
       asset = "zero-darwin-x64";
-      hash = "sha256-pCBc/8Bz8onvh6e0Bs2AMaHNj6soFAyTehTTQV95nRA=";
+      hash = "sha256-83xyWFoylgKa++Vu4u4UeBRj1DmUE2If672zr0RQMPs=";
     };
     aarch64-linux = {
       asset = "zero-linux-musl-arm64";
-      hash = "sha256-jN6JmBYT4nlevf2sft4IWbI90/p+43QZvkioLsmO87o=";
+      hash = "sha256-QECFxrJ4z7muY7O9DMxrW1P2Z+wuTZjOcbuEyxkoZgo=";
     };
     x86_64-linux = {
       asset = "zero-linux-musl-x64";
-      hash = "sha256-f8fWonQdNc3PlCUm30eNWQwaObeTGpiFvlxJ+VzwQCs=";
+      hash = "sha256-htF0gJFyzVT4CNADYmvMStrfiBjM3ddAg4FjFvtDOuQ=";
     };
   };
 
@@ -36,7 +36,7 @@ let
 
   guestExec = fetchurl {
     url = "${releaseBase}/guest-exec-linux-x64";
-    hash = "sha256-G9SZvtDTJHG/hu8IkA1kAhVuBap35AwV7fW3jXOje0o=";
+    hash = "sha256-5FfUIpyzkv/An0XqofziQDzx1W8ayULLwSC7iRW9I3E=";
   };
 in
 stdenvNoCC.mkDerivation {

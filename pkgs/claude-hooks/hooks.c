@@ -4104,6 +4104,17 @@ static void agy_allow_overwrite(const char *rewritten) {
   buf_free(&out);
 }
 
+static bool agent_guard_defaults(const char *stype) {
+  static const char *const builtin[] = {
+    "general-purpose", "claude", "Explore", "Plan", "web-fetch", "statusline-setup", "claude-code-guide",
+  };
+  if (!stype || !stype[0]) return true;
+  for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++) {
+    if (strcmp(stype, builtin[i]) == 0) return true;
+  }
+  return false;
+}
+
 static int run_agent_guard(const JVal *root) {
   if (!root) return 0;
   const JVal *ti = jobj_get(root, "tool_input");
@@ -4111,6 +4122,7 @@ static int run_agent_guard(const JVal *root) {
   const char *model = jobj_str(ti, "model");
   if (model && model[0]) return 0;
   const char *stype = jobj_str(ti, "subagent_type");
+  if (!agent_guard_defaults(stype)) return 0;
   const char *tier = "sonnet";
   if (stype && (strcmp(stype, "statusline-setup") == 0 || strcmp(stype, "claude-code-guide") == 0)) {
     tier = "haiku";

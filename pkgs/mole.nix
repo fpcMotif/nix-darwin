@@ -8,21 +8,21 @@
 }:
 
 let
-  version = "1.76.0";
+  version = "1.77.0";
 
   src = fetchzip {
     url = "https://github.com/tw93/Mole/archive/refs/tags/V${version}.tar.gz";
-    hash = "sha256-OPfg36qdpInyiFhu73r6furdk24M0hkWIbpuZLKBJdE=";
+    hash = "sha256-aTONxbKVSYCUk75lhWvmLhEXvCnCEtbw6ExGZRb5aY4=";
   };
 
   analyzeBin = fetchurl {
     url = "https://github.com/tw93/Mole/releases/download/V${version}/analyze-darwin-arm64";
-    hash = "sha256-dJ8NqD2ramMOMx75Tm1mbRTAXeD/vBOp5/TqNa/AICQ=";
+    hash = "sha256-KfjYuVKzFoi2c9WoE+BjFT/9cgg2x5rvlk+kGoRWVtw=";
   };
 
   statusBin = fetchurl {
     url = "https://github.com/tw93/Mole/releases/download/V${version}/status-darwin-arm64";
-    hash = "sha256-0RFcLZTDP0uebLO34+jbvkGQZsaPZ1bxXosfef0esdE=";
+    hash = "sha256-0kPE5BnzkMflyMDfnCRoyKLctLBjrfl/Sqow11W7Sls=";
   };
 in
 stdenvNoCC.mkDerivation {

@@ -374,7 +374,7 @@ import { action } from "./_generated/server";
 import { v } from "convex/values";
 
 const chat = new Agent(components.agent, {
-  chat: anthropic("claude-opus-5-5"),
+  chat: anthropic("claude-opus-5-6"),
   instructions: "You are a helpful assistant.",
 });
 

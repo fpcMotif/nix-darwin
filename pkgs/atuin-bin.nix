@@ -4,22 +4,22 @@
 }:
 
 let
-  version = "18.26.0";
+  version = "18.29.0";
 
   releaseBase = "https://github.com/atuinsh/atuin/releases/download/v${version}";
 
   sources = {
     aarch64-darwin = {
       target = "aarch64-apple-darwin";
-      hash = "sha256-0zlRbtYepVCwv9PFN29U0bM6dqrao6+4SFcguavdHJc=";
+      hash = "sha256-IpIj6Gp/omXBaOZEoXRSpjxWqq1b7WaC7UfkOqpZX/0=";
     };
     aarch64-linux = {
       target = "aarch64-unknown-linux-musl";
-      hash = "sha256-AIaWRIOZImdcWrlTOkqYK8AlbWLWJ/hLVerTXrukuRE=";
+      hash = "sha256-G9aO81s5GI0ARmS1pmIn9/4sc7WZ/fW038oFifzNezw=";
     };
     x86_64-linux = {
       target = "x86_64-unknown-linux-musl";
-      hash = "sha256-Ol38bI1ifD4hchxo9HBcbFDFebbfXKfIM9IrcqDkHB8=";
+      hash = "sha256-abGcS07tEdzqQT0bQzZMsLMbZJufyC69FtVbH34D63Q=";
     };
   };
 

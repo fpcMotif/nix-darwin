@@ -6,7 +6,8 @@
 }:
 
 let
-  version = "1.32.3";
+  version = "1.39.0";
+  x64BaselineVersion = "1.34.0";
 
   # Factory publishes per-platform binary-only npm packages. These URLs are pinned to
   # a released build and mapped by system so we install the correct native executable
@@ -14,19 +15,21 @@ let
   sources = {
     "aarch64-darwin" = {
       url = "https://registry.npmjs.org/@factory/cli-darwin-arm64/-/cli-darwin-arm64-${version}.tgz";
-      hash = "sha256-LOm0PmS4nL35i3twbg3H8YgSjmIc96VGp0v7qcVHsmk=";
+      hash = "sha256-3MxtHAeXiia3RSt4pQSq+kX+woB3if5mAE6duUM8y4U=";
     };
     "x86_64-darwin" = {
-      url = "https://registry.npmjs.org/@factory/cli-darwin-x64-baseline/-/cli-darwin-x64-baseline-${version}.tgz";
-      hash = "sha256-CulAcVy4/SXZk/JL5W3DDd11F3dieQdx33ZN61Zpz/E=";
+      url = "https://registry.npmjs.org/@factory/cli-darwin-x64-baseline/-/cli-darwin-x64-baseline-${x64BaselineVersion}.tgz";
+      version = x64BaselineVersion;
+      hash = "sha256-rceBPNsph7hp4ZG6zUeQsVHaK7hU2881IajLVfqheoQ=";
     };
     "aarch64-linux" = {
       url = "https://registry.npmjs.org/@factory/cli-linux-arm64/-/cli-linux-arm64-${version}.tgz";
-      hash = "sha256-bbwDvxJk1TaqVgs+zZom4hv0hlnHuk9zybm0vPkP+aU=";
+      hash = "sha256-I36qUxK1aqHbMNA6kr6Jn93fhXyuUZbCnrCotwRiTZI=";
     };
     "x86_64-linux" = {
-      url = "https://registry.npmjs.org/@factory/cli-linux-x64-baseline/-/cli-linux-x64-baseline-${version}.tgz";
-      hash = "sha256-DI7UjV7LBiA8naELG/RfeNozI9re/SkAiabRl9UxeC4=";
+      url = "https://registry.npmjs.org/@factory/cli-linux-x64-baseline/-/cli-linux-x64-baseline-${x64BaselineVersion}.tgz";
+      version = x64BaselineVersion;
+      hash = "sha256-y009svZQsJfbHVRTT0MmeRWDstZcJM4wXghSP9TBocw=";
     };
   };
 
@@ -35,7 +38,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "droid";
-  inherit version;
+  version = source.version or version;
 
   src = fetchurl {
     inherit (source) url hash;

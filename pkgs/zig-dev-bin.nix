@@ -4,24 +4,24 @@
 }:
 
 let
-  version = "0.18.0-dev.1385+f20d3fbca";
+  version = "0.18.0-dev.1936+475c4cee8";
 
   sources = {
     "aarch64-darwin" = {
       url = "https://ziglang.org/builds/zig-aarch64-macos-${version}.tar.xz";
-      hash = "sha256-ztrcCJUpzYfzxSz6ausnIp+b9ixWdcdBZIfAwqkytO4=";
+      hash = "sha256-pbmTwmphjPoH/0QSw+jvt37QTEnfemAdOdx9/jP9F9U=";
     };
     "x86_64-darwin" = {
       url = "https://ziglang.org/builds/zig-x86_64-macos-${version}.tar.xz";
-      hash = "sha256-JrP1Q+7QJvce+0a5xmntC3wnhir2PlztZQ5LNJ9z8qA=";
+      hash = "sha256-Cg4Iicp+mViFYV+nCQtke+U1TA1trMEKfDqUHfiG0x8=";
     };
     "aarch64-linux" = {
       url = "https://ziglang.org/builds/zig-aarch64-linux-${version}.tar.xz";
-      hash = "sha256-Ivy4p26SvDmltOYNNrPkqkakwlcWGshau5OuCP8F968=";
+      hash = "sha256-9/kCzWhzhBhRtqTJAAiS1vareWIl/MmCnPTlvuDEGVs=";
     };
     "x86_64-linux" = {
       url = "https://ziglang.org/builds/zig-x86_64-linux-${version}.tar.xz";
-      hash = "sha256-DzCcxCCewj0n2ldVoYfXfu6InDw46rnz4wki1x5JTDQ=";
+      hash = "sha256-Fa2OBwNsZ8TGTGr7FJcFcOMRPAT9JU5iu3g3YQJFXfk=";
     };
   };
 

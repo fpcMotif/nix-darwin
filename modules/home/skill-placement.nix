@@ -338,7 +338,7 @@ let
       done
     '';
     skill-creator = ''
-      substituteInPlace "$out/references/schemas.md" --replace-fail claude-sonnet-4-20250514 claude-sonnet-5-5
+      substituteInPlace "$out/references/schemas.md" --replace-fail claude-sonnet-4-20250514 claude-sonnet-5-6
       echo >> "$out/scripts/__init__.py"
       echo >> "$out/scripts/quick_validate.py"
     '';

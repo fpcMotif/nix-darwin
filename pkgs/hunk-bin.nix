@@ -5,12 +5,12 @@
 }:
 
 let
-  version = "0.25.0";
+  version = "0.26.0";
 
   sources = {
     "aarch64-darwin" = {
       url = "https://github.com/modem-dev/hunk/releases/download/v${version}/hunkdiff-darwin-arm64.tar.gz";
-      hash = "sha256-Kld5CbR4JCvHWYK+MLwsXr+aAET8OKrZSxEat+mpkuA=";
+      hash = "sha256-pURE5Nr62+Y+8iIaTZGsrdn/n/Zxcb7IimvS9nuNVUM=";
     };
   };
 

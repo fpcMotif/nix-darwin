@@ -14,8 +14,8 @@ buildGo127Module (finalAttrs: {
   src = fetchFromGitHub {
     owner = "microsoft";
     repo = "typescript";
-    rev = "e2be4a6d4dec8c1cf4de2789d2a1e0f09a605a96";
-    hash = "sha256-Te+BDXzsDLMdz5KFlRS1/7aXZzxPErYiVa0tHt4oNdo=";
+    rev = "fa381208a351c8293d38ea796aed80374e92b87a";
+    hash = "sha256-DszHpDNRxlNWQLUG8eX8b5yQdo3SdZbytQ+bvkqtKBg=";
   };
 
   modRoot = "tsc";

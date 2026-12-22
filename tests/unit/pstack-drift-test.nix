@@ -43,6 +43,8 @@ let
     "claude-fable-5"
     "claude-sonnet-5"
     "claude-haiku-4-5"
+    "opus-6"
+    "sonnet-6"
     "playbooks/prototype.md"
     "**deslop**"
     "**no-comments**"
@@ -77,7 +79,7 @@ let
     "per the Docs lock in CLAUDE.md"
     "## Names used in the playbooks"
     "## Nix install"
-    "`fable` is Fable 5.2"
+    "takes only the aliases `fable`, `opus`, `sonnet`, and `haiku`"
     "the Final report section of CLAUDE.md"
   ];
   missing = builtins.filter (e: !(has poteto e)) expected;

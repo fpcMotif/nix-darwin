@@ -39,11 +39,6 @@ let
   };
 
   rewrites = {
-    code-review = {
-      bucket = "engineering";
-      old = "Under 400 words.";
-      new = "Report every finding, in one or two lines each.";
-    };
     grilling = {
       bucket = "productivity";
       old = "When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent with a fresh context window to find it; don't ask the user for anything you could look up yourself.";

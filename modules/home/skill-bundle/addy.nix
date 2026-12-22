@@ -73,7 +73,7 @@ let
       "interview-me"
       "`/build auto`"
       "| BUILD | `/build` |"
-      "Last reviewed: 2026-08-08 by @addy"
+      "npx depcruise"
       "tsc --noEmit"
       "eslint ."
       "pip install mypy"
@@ -92,7 +92,7 @@ let
       "grilling"
       "an autonomous build loop"
       "| BUILD | local pre-commit / CI |"
-      "Last reviewed: YYYY-MM-DD by @owner"
+      "bunx depcruise"
       "bun check -b"
       "bun lint --type-aware"
       "uv add --dev mypy"
@@ -156,12 +156,10 @@ After implementing security-relevant code. The per-area tables and OWASP quick r
     cuts = [ trailerCut ];
     from = [
       "**Status:** Deprecated as of 2025-03-01"
-      "`npx migrate-check`"
       "Treat each phase as a thin vertical slice — see the `incremental-implementation` skill."
     ];
     to = [
       "**Status:** Deprecated as of YYYY-MM-DD"
-      "`bunx migrate-check`"
       "Treat each phase as a thin vertical slice."
     ];
   };
