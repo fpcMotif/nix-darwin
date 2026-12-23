@@ -30,6 +30,6 @@ steps {
   ["comment-lint"] {
     glob = "*.nix"
     exclude = "references/**"
-    check = "bash scripts/comment-lint.sh {{files}}"
+    check = "nix develop --command doc-lock lint {{files}}"
   }
 }

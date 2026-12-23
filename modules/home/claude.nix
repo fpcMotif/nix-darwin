@@ -554,7 +554,7 @@ let
       { path = [ "permissions" "defaultMode" ]; value = claudePermissions.defaultMode; }
       { path = [ "disableDeepLinkRegistration" ]; value = "disable"; }
       { path = [ "statusLine" "type" ]; value = "command"; }
-      { path = [ "statusLine" "command" ]; value = "bash ${homeDir}/.claude/statusline-command.sh"; }
+      { path = [ "statusLine" "command" ]; value = "${homeDir}/.claude/statusline"; }
       { path = [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ]; value = "1"; }
       { path = [ "env" "BASH_DEFAULT_TIMEOUT_MS" ]; value = "15000"; }
       { path = [ "env" "ANTHROPIC_DEFAULT_OPUS_MODEL" ]; value = "claude-opus-5-6"; }
@@ -641,10 +641,7 @@ in
         });
 
       ".local/bin/claude".source = pkgs.claude-code + "/bin/claude";
-      ".claude/statusline-command.sh" = {
-        source = ./claude/statusline-command.sh;
-        executable = true;
-      };
+      ".claude/statusline".source = "${pkgs.martin.claude-hooks}/bin/statusline";
 
       ".claude/pstack-models.md".source = pstackModelsSheet;
       # The two other roots that read a sheet. Which role binds where, why

@@ -157,6 +157,11 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.gnugrep ];
     args = [ "${pkgs.martin.claude-hooks}/bin/shell-routing" ../modules/home/claude/adapter.md ];
   };
+  unit-statusline = shellTest "unit-statusline" {
+    script = ../modules/home/claude/hooks/statusline-test.sh;
+    inputs = [ pkgs.git pkgs.coreutils ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/statusline" ];
+  };
   unit-agent-checkout = shellTest "unit-agent-checkout" {
     script = ../modules/home/workspace-backend/agent-checkout-test.sh;
     inputs = [ pkgs.jq pkgs.git pkgs.jujutsu pkgs.coreutils pkgs.gawk pkgs.gnugrep ];
@@ -173,14 +178,10 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.git pkgs.jujutsu pkgs.coreutils pkgs.python3 ];
     args = [ (lib.getExe pkgs.martin.doc-lock) ];
   };
-  unit-comment-lint = pkgs.runCommand "unit-comment-lint" { nativeBuildInputs = [ pkgs.bash pkgs.martin.doc-lock pkgs.jq pkgs.findutils pkgs.gnugrep pkgs.coreutils ]; } ''
-    cp -R ${self} src
-    chmod -R u+w src
-    cd src
-    export HOME=$TMPDIR
-    patchShebangs scripts tests/unit
-    bash ./tests/unit/comment-lint-test.sh ./scripts/comment-lint.sh
-    bash ./scripts/comment-lint.sh
+  unit-comment-lint = pkgs.runCommand "unit-comment-lint" { nativeBuildInputs = [ pkgs.martin.doc-lock ]; } ''
+    cd ${self}
+    bash tests/unit/comment-lint-test.sh
+    doc-lock lint
     touch $out
   '';
   unit-jj-pr = shellTest "unit-jj-pr" {

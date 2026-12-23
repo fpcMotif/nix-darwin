@@ -3974,6 +3974,400 @@ static void cmd_parse(int count, char **paths) {
   }
 }
 
+typedef struct {
+  char **items;
+  size_t len;
+  size_t cap;
+} TextList;
+
+static void text_push(TextList *l, char *s) {
+  if (l->len == l->cap) {
+    l->cap = l->cap ? l->cap * 2 : 16;
+    l->items = xrealloc(l->items, l->cap * sizeof(char *));
+  }
+  l->items[l->len++] = s;
+}
+
+static void text_free(TextList *l) {
+  for (size_t i = 0; i < l->len; i++) free(l->items[i]);
+  free(l->items);
+  memset(l, 0, sizeof(*l));
+}
+
+static bool text_has(const TextList *l, const char *s) {
+  for (size_t i = 0; i < l->len; i++) {
+    if (strcmp(l->items[i], s) == 0) return true;
+  }
+  return false;
+}
+
+static int cmp_text(const void *a, const void *b) {
+  return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+typedef struct {
+  const char *s;
+  size_t len;
+} Span;
+
+static size_t space_at(Span t, size_t i) {
+  if (i >= t.len) return 0;
+  uint32_t cp = 0;
+  size_t n = utf8_decode(t.s + i, t.len - i, &cp);
+  bool space = (cp >= 0x09u && cp <= 0x0Du) || cp == 0x20u || cp == 0x85u || cp == 0xA0u || cp == 0x1680u ||
+               (cp >= 0x2000u && cp <= 0x200Au) || cp == 0x2028u || cp == 0x2029u || cp == 0x202Fu ||
+               cp == 0x205Fu || cp == 0x3000u;
+  return space ? n : 0;
+}
+
+static size_t skip_spaces(Span t, size_t i) {
+  for (size_t n = space_at(t, i); n > 0; n = space_at(t, i)) i += n;
+  return i;
+}
+
+static size_t skip_ink(Span t, size_t i) {
+  uint32_t cp = 0;
+  while (i < t.len && space_at(t, i) == 0) i += utf8_decode(t.s + i, t.len - i, &cp);
+  return i;
+}
+
+static Span trim_span(Span t) {
+  size_t from = skip_spaces(t, 0);
+  size_t to = from;
+  for (size_t i = from; i < t.len; i = skip_spaces(t, i)) {
+    i = skip_ink(t, i);
+    to = i;
+  }
+  return (Span){ t.s + from, to - from };
+}
+
+static size_t column_offset(Span line, uint32_t column) {
+  size_t i = 0;
+  uint32_t cp = 0;
+  while (column-- > 0 && i < line.len) i += utf8_decode(line.s + i, line.len - i, &cp);
+  return i;
+}
+
+static size_t comment_marker(Span t, size_t i) {
+  if (i >= t.len) return 0;
+  if (t.s[i] == '#') return 1;
+  size_t slash = t.s[i] == '/' ? 1 : 0;
+  if (slash && i + 1 < t.len && t.s[i + 1] == '/') return 2;
+  size_t stars = 0;
+  while (i + slash + stars < t.len && t.s[i + slash + stars] == '*') stars++;
+  if (stars == 0) return 0;
+  if (slash) return 1 + stars;
+  return i + stars < t.len && t.s[i + stars] == '/' ? stars + 1 : 1;
+}
+
+static char *comment_prose(const char *text) {
+  Span t = { text, strlen(text) };
+  Buf bare;
+  buf_init(&bare);
+  for (size_t i = 0; i < t.len;) {
+    if (i == 0 || t.s[i] == '\n') {
+      size_t head = skip_spaces(t, i);
+      size_t mark = comment_marker(t, head);
+      if (mark > 0) {
+        buf_putc(&bare, ' ');
+        i = head + mark;
+        i += space_at(t, i);
+        continue;
+      }
+    }
+    buf_putc(&bare, t.s[i++]);
+  }
+  Span b = { bare.data ? bare.data : "", bare.len };
+  Buf out;
+  buf_init(&out);
+  for (size_t i = skip_spaces(b, 0); i < b.len; i = skip_spaces(b, i)) {
+    size_t end = skip_ink(b, i);
+    if (out.len > 0) buf_putc(&out, ' ');
+    buf_put_n(&out, b.s + i, end - i);
+    i = end;
+  }
+  buf_free(&bare);
+  return buf_take(&out);
+}
+
+static void push_stem(TextList *words, const char *s, size_t len) {
+  static const char *const stopwords[] = {
+    "the", "and", "for", "with", "from", "that", "this", "not", "are", "was", "were", "have", "has", "had",
+    "into", "only", "when", "all", "use", "uses", "used", "via", "per", "let", "rec", "true", "false", "null",
+    "pkgs", "lib", "config", "options", "types", "mkif", "mkoption", "mkforce", "mkdefault", "mkmerge",
+    "inherit", "import",
+  };
+  if (len < 3) return;
+  char *word = xstrdup_n(s, len);
+  for (char *p = word; *p; p++) *p = (char)tolower((unsigned char)*p);
+  if (len >= 4 && word[len - 1] == 's') word[len - 1] = '\0';
+  bool skip = text_has(words, word);
+  for (size_t i = 0; !skip && i < sizeof(stopwords) / sizeof(stopwords[0]); i++) skip = strcmp(word, stopwords[i]) == 0;
+  if (skip) {
+    free(word);
+  } else {
+    text_push(words, word);
+  }
+}
+
+static bool is_upper_ascii(char c) { return c >= 'A' && c <= 'Z'; }
+static bool is_lower_ascii(char c) { return c >= 'a' && c <= 'z'; }
+static bool is_digit_ascii(char c) { return c >= '0' && c <= '9'; }
+
+static TextList word_stems(Span t) {
+  TextList words = { 0 };
+  size_t from = 0;
+  for (size_t i = 0; i < t.len; i++) {
+    char c = t.s[i];
+    if (!is_upper_ascii(c) && !is_lower_ascii(c)) {
+      push_stem(&words, t.s + from, i - from);
+      from = i + 1;
+      continue;
+    }
+    if (!is_upper_ascii(c) || i == from) continue;
+    char prev = t.s[i - 1];
+    if (is_lower_ascii(prev) || (is_upper_ascii(prev) && i + 1 < t.len && is_lower_ascii(t.s[i + 1]))) {
+      push_stem(&words, t.s + from, i - from);
+      from = i;
+    }
+  }
+  if (from < t.len) push_stem(&words, t.s + from, t.len - from);
+  if (words.len > 1) qsort(words.items, words.len, sizeof(char *), cmp_text);
+  return words;
+}
+
+static size_t binding_name_len(Span code, bool quotes, char mark) {
+  size_t i = 0;
+  while (i < code.len && (is_upper_ascii(code.s[i]) || is_lower_ascii(code.s[i]) || is_digit_ascii(code.s[i]) ||
+                          memchr("_.-", code.s[i], 3) || (quotes && code.s[i] == '"'))) i++;
+  size_t after = skip_spaces(code, i);
+  return after < code.len && code.s[after] == mark ? i : 0;
+}
+
+static TextList binding_stems(Span line) {
+  const char *hash = line.len > 0 ? memchr(line.s, '#', line.len) : NULL;
+  if (hash) line.len = (size_t)(hash - line.s);
+  Span code = trim_span(line);
+  size_t len = binding_name_len(code, true, '=');
+  if (len == 0) len = binding_name_len(code, false, ':');
+  return word_stems((Span){ code.s, len });
+}
+
+static bool has_date_stamp(const char *s) {
+  size_t len = strlen(s);
+  for (size_t i = 0; i + 7 <= len; i++) {
+    const char *p = s + i;
+    if (p[0] == '2' && p[1] == '0' && is_digit_ascii(p[2]) && is_digit_ascii(p[3]) && p[4] == '-' &&
+        (p[5] == '0' || p[5] == '1') && is_digit_ascii(p[6]) && !prev_is_word(s, i) && !next_is_word(s, len, i + 7)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool has_history_words(const char *s) {
+  static const char *const phrases[] = {
+    "retired", "used to", "no longer", "re-enabled", "previously", "formerly", "(was",
+  };
+  size_t len = strlen(s);
+  for (size_t i = 0; i < len; i++) {
+    for (size_t k = 0; k < sizeof(phrases) / sizeof(phrases[0]); k++) {
+      size_t n = strlen(phrases[k]);
+      if (i + n > len || !ascii_ieq_n(s + i, phrases[k], n) || next_is_word(s, len, i + n)) continue;
+      if (phrases[k][0] == '(' || !prev_is_word(s, i)) return true;
+    }
+  }
+  return false;
+}
+
+typedef struct {
+  uint32_t start;
+  uint32_t end;
+  bool inline_code;
+  Buf text;
+} CommentBlock;
+
+typedef struct {
+  Span *items;
+  size_t len;
+} LineList;
+
+static LineList split_lines(const char *src, size_t len) {
+  LineList lines = { NULL, 1 };
+  for (size_t i = 0; i < len; i++) lines.len += src[i] == '\n';
+  lines.items = xmalloc(lines.len * sizeof(Span));
+  size_t from = 0;
+  for (size_t k = 0; k < lines.len; k++) {
+    const char *nl = from < len ? memchr(src + from, '\n', len - from) : NULL;
+    size_t end = nl ? (size_t)(nl - src) : len;
+    lines.items[k] = (Span){ src + from, end - from };
+    from = end + 1;
+  }
+  return lines;
+}
+
+static Span line_at(const LineList *lines, size_t i) {
+  return i < lines->len ? lines->items[i] : (Span){ "", 0 };
+}
+
+static void add_reason(Buf *reasons, const char *sep, const char *reason) {
+  if (reasons->len > 0) buf_put(reasons, sep);
+  buf_put(reasons, reason);
+}
+
+static void judge_block(const char *path, const LineList *lines, const CommentBlock *b, TextList *hard, TextList *candidates) {
+  Span next = trim_span(line_at(lines, (size_t)b->end + 1));
+  char *prose = comment_prose(b->text.data);
+  uint32_t count = b->end - b->start + 1;
+  Buf fails, hints;
+  buf_init(&fails);
+  buf_init(&hints);
+  if (count > 3) buf_printf(&fails, "over 3 lines (%u)", count);
+  if (has_date_stamp(b->text.data)) add_reason(&fails, ", ", "date stamp");
+  size_t closers = 0;
+  while (closers < next.len && memchr("})];", next.s[closers], 4)) closers++;
+  if (!b->inline_code && closers == next.len) add_reason(&fails, ", ", "orphan comment");
+  if (has_history_words(b->text.data)) add_reason(&hints, "; ", "history words");
+  if (!b->inline_code) {
+    TextList named = binding_stems(next);
+    TextList said = word_stems((Span){ prose, strlen(prose) });
+    Buf shared;
+    buf_init(&shared);
+    for (size_t i = 0; i < said.len; i++) {
+      if (text_has(&named, said.items[i])) add_reason(&shared, ", ", said.items[i]);
+    }
+    if (shared.len > 0) {
+      add_reason(&hints, "; ", "shares words with next line (");
+      buf_printf(&hints, "%s)", shared.data);
+    }
+    buf_free(&shared);
+    text_free(&named);
+    text_free(&said);
+  }
+  if (fails.len > 0) {
+    Buf row;
+    buf_init(&row);
+    buf_printf(&row, "%s:%u-%u\t%s\t%s", path, b->start + 1, b->end + 1, fails.data, prose);
+    text_push(hard, buf_take(&row));
+  }
+  if (hints.len > 0) {
+    Buf row;
+    buf_init(&row);
+    buf_printf(&row, "%s:%u-%u\t%s\tcode: %.*s\tcomment: %s", path, b->start + 1, b->end + 1, hints.data,
+               (int)next.len, next.s, prose);
+    text_push(candidates, buf_take(&row));
+  }
+  buf_free(&fails);
+  buf_free(&hints);
+  free(prose);
+}
+
+static void lint_file(const char *path, const char *shown, TextList *hard, TextList *candidates) {
+  Lang lang = language_for_path(path);
+  if (lang == LANG_NONE || !is_file(path)) return;
+  size_t len = 0;
+  char *source = read_file_all(path, &len);
+  if (!source) return;
+  CommentList raw, code;
+  scan_comments(lang, source, len, &raw);
+  filter_code_comments(&raw, &code);
+  clist_free(&raw);
+  LineList lines = split_lines(source, len);
+  CommentBlock block = { 0 };
+  bool open = false;
+  for (size_t i = 0; i < code.len; i++) {
+    const Comment *c = &code.items[i];
+    Span first = line_at(&lines, c->start_line);
+    Span last = line_at(&lines, c->end_line);
+    size_t before = column_offset(first, c->start_col);
+    size_t after = column_offset(last, c->end_col);
+    bool inline_code = trim_span((Span){ first.s, before }).len > 0 ||
+                       trim_span((Span){ last.s + after, last.len - after }).len > 0;
+    if (open && !block.inline_code && !inline_code && c->start_line == block.end + 1) {
+      block.end = c->end_line;
+      buf_putc(&block.text, '\n');
+      buf_put(&block.text, c->text);
+      continue;
+    }
+    if (open) judge_block(shown, &lines, &block, hard, candidates);
+    buf_free(&block.text);
+    block.start = c->start_line;
+    block.end = c->end_line;
+    block.inline_code = inline_code;
+    buf_put(&block.text, c->text);
+    open = true;
+  }
+  if (open) judge_block(shown, &lines, &block, hard, candidates);
+  buf_free(&block.text);
+  free(lines.items);
+  clist_free(&code);
+  free(source);
+}
+
+static void find_nix_files(const char *dir, TextList *out) {
+  static const char *const pruned[] = { ".", "..", ".git", ".jj", "node_modules", "references", ".claude" };
+  DIR *d = opendir(dir);
+  if (!d) return;
+  for (struct dirent *e = readdir(d); e; e = readdir(d)) {
+    bool skip = strncmp(e->d_name, "result", 6) == 0;
+    for (size_t i = 0; !skip && i < sizeof(pruned) / sizeof(pruned[0]); i++) skip = strcmp(e->d_name, pruned[i]) == 0;
+    if (skip) continue;
+    Buf path;
+    buf_init(&path);
+    if (strcmp(dir, ".") != 0) buf_printf(&path, "%s/", dir);
+    buf_put(&path, e->d_name);
+    struct stat st;
+    if (lstat(path.data, &st) != 0) {
+      buf_free(&path);
+    } else if (S_ISDIR(st.st_mode)) {
+      find_nix_files(path.data, out);
+      buf_free(&path);
+    } else if (S_ISREG(st.st_mode) && ends_with(path.data, ".nix")) {
+      text_push(out, buf_take(&path));
+    } else {
+      buf_free(&path);
+    }
+  }
+  closedir(d);
+}
+
+static void print_section(const char *title, const TextList *rows) {
+  puts(title);
+  for (size_t i = 0; i < rows->len; i++) printf("  %s\n", rows->items[i]);
+  if (rows->len == 0) puts("  none");
+}
+
+static int cmd_lint(int count, char **args) {
+  bool only_candidates = count > 0 && strcmp(args[0], "--candidates") == 0;
+  TextList files = { 0 };
+  for (int i = only_candidates ? 1 : 0; i < count; i++) text_push(&files, xstrdup(args[i]));
+  if (files.len == 0) {
+    find_nix_files(".", &files);
+    if (files.len > 1) qsort(files.items, files.len, sizeof(char *), cmp_text);
+  }
+  char cwd[PATH_MAX];
+  size_t cwd_len = getcwd(cwd, sizeof(cwd)) ? strlen(cwd) : 0;
+  TextList hard = { 0 };
+  TextList candidates = { 0 };
+  for (size_t i = 0; i < files.len; i++) {
+    const char *path = files.items[i];
+    bool below = cwd_len > 0 && strncmp(path, cwd, cwd_len) == 0 && path[cwd_len] == '/';
+    lint_file(path, below ? path + cwd_len + 1 : path, &hard, &candidates);
+  }
+  int rc = 0;
+  if (only_candidates) {
+    for (size_t i = 0; i < candidates.len; i++) puts(candidates.items[i]);
+  } else {
+    print_section("Hard fail:", &hard);
+    print_section("Candidate list:", &candidates);
+    rc = hard.len > 0 ? 1 : 0;
+  }
+  text_free(&files);
+  text_free(&hard);
+  text_free(&candidates);
+  return rc;
+}
+
 static void usage(const char *msg) {
   fprintf(stderr, "%s\n", msg);
   exit(64);
@@ -3981,6 +4375,7 @@ static void usage(const char *msg) {
 
 int main(int argc, char **argv) {
   const char *mode = argc >= 2 ? argv[1] : "";
+  if (strcmp(mode, "lint") == 0) return cmd_lint(argc - 2, argv + 2);
   if (env_nonempty("DOC_LOCK_OFF") && strcmp(mode, "parse") != 0) return 0;
   if ((strcmp(mode, "grant") == 0 || strcmp(mode, "edit") == 0) && isatty(STDIN_FILENO)) {
     fprintf(stderr, "doc-lock %s is a hook that reads JSON on standard input. Ask for docs work in chat to open the lock.\n", mode);
@@ -4001,7 +4396,7 @@ int main(int argc, char **argv) {
   } else if (strcmp(mode, "strip") == 0) {
     cmd_strip(argc - 2, argv + 2);
   } else {
-    usage("usage: doc-lock grant|edit|staged|range FROM TO|strip|parse FILE...");
+    usage("usage: doc-lock grant|edit|staged|range FROM TO|strip|parse FILE...|lint [--candidates] [FILE...]");
   }
   return 0;
 }

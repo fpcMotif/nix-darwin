@@ -43,6 +43,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-agy-guard`                    | The Antigravity shell guard applies the Claude shell-guard rules to agent shell commands. |
 | `unit-browser-file-guard`           | The browser file guard hook blocks `file://` URLs sent to the built-in browser pane and passes other URLs. |
 | `unit-pr-body-guard`                | The PR body guard hook blocks `jj pr` and `gh pr create` or `edit` when the body lacks the `pr` skill's Summary, Evidence, and Merge Danger headings. |
+| `unit-statusline`                   | The statusline prints the git branch, context bar, and cost, and gives git's own name for detached, ambiguous, and worktree checkouts. |
 | `unit-context-handoff`              | The context-handoff hook passes the previous transcript path to the next session. |
 | `unit-shell-routing`                | The shell-routing hook adds the shell routes as session-start context, and CLAUDE.md does not repeat them. |
 | `unit-agent-checkout`               | `agent-checkout` makes a fresh JJ workspace or Git worktree for a host agent, lands its commits under `@`, and removes it. |

@@ -221,6 +221,7 @@
               pkgs.deadnix
               pkgs.shellcheck
               pkgs.martin.arbitre-bin
+              pkgs.martin.doc-lock
             ];
           };
         });

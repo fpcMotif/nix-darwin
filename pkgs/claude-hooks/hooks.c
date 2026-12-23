@@ -4710,6 +4710,115 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
   return agy_allow();
 }
 
+static char *git_head_name(const char *cwd) {
+  int pipefd[2];
+  if (pipe(pipefd) != 0) return NULL;
+  pid_t pid = fork();
+  if (pid < 0) {
+    close(pipefd[0]);
+    close(pipefd[1]);
+    return NULL;
+  }
+  if (pid == 0) {
+    close(pipefd[0]);
+    dup2(pipefd[1], STDOUT_FILENO);
+    close(pipefd[1]);
+    int devnull = open("/dev/null", O_RDWR);
+    if (devnull >= 0) dup2(devnull, STDERR_FILENO);
+    execlp("git", "git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", (char *)NULL);
+    _exit(127);
+  }
+  close(pipefd[1]);
+  size_t len = 0;
+  char *out = read_fd_all(pipefd[0], &len);
+  close(pipefd[0]);
+  int status = 0;
+  waitpid(pid, &status, 0);
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    free(out);
+    return NULL;
+  }
+  while (len > 0 && out[len - 1] == '\n') out[--len] = '\0';
+  return out;
+}
+
+static const JVal *jobj_given(const JVal *obj, const char *key) {
+  const JVal *v = jobj_get(obj, key);
+  if (!v || v->type == J_NULL || (v->type == J_BOOL && !v->u.b)) return NULL;
+  return v;
+}
+
+static const char *scalar_text(const JVal *v) {
+  return v && (v->type == J_STR || v->type == J_NUM) ? v->u.s : "";
+}
+
+#define SGR_RESET "\033[0m"
+#define SGR_DIM "\033[2m"
+#define SGR_GREEN "\033[32m"
+#define SGR_YELLOW "\033[33m"
+#define SGR_RED "\033[31m"
+#define SGR_MAGENTA "\033[35m"
+
+static bool put_context_bar(Buf *out, const char *used) {
+  const int cells = 10;
+  if (!used[0]) {
+    buf_put(out, SGR_DIM);
+    for (int i = 0; i < cells; i++) buf_put(out, "░");
+    buf_put(out, SGR_RESET " " SGR_DIM "–%" SGR_RESET);
+    return true;
+  }
+  int whole = (int)strcspn(used, ".");
+  char *end = NULL;
+  errno = 0;
+  long pct = strtol(used, &end, 10);
+  if (end == used || end != used + whole || errno != 0) return false;
+  if (pct > 100) pct = 100;
+  if (pct < 0) pct = 0;
+  long filled = (pct * cells + 50) / 100;
+  const char *color = filled >= 8 ? SGR_RED : filled >= 6 ? SGR_YELLOW : SGR_GREEN;
+  buf_put(out, color);
+  for (long i = 0; i < filled; i++) buf_put(out, "█");
+  buf_put(out, SGR_DIM);
+  for (long i = filled; i < cells; i++) buf_put(out, "░");
+  buf_printf(out, SGR_RESET " %s%.*s%%" SGR_RESET, color, whole, used);
+  return true;
+}
+
+static void put_cost(Buf *out, const char *cost) {
+  if (!cost[0] || strcmp(cost, "0") == 0) return;
+  double usd = strtod(cost, NULL);
+  buf_put(out, " " SGR_DIM "|" SGR_RESET " " SGR_DIM);
+  if (usd < 0.01) {
+    buf_put(out, "<$0.01");
+  } else {
+    buf_printf(out, "$%.2f", usd);
+  }
+  buf_put(out, SGR_RESET);
+}
+
+static int run_statusline(const JVal *root) {
+  if (!root) return 1;
+  const JVal *dir = jobj_given(jobj_get(root, "workspace"), "current_dir");
+  if (!dir) dir = jobj_given(root, "cwd");
+  const char *cwd = scalar_text(dir);
+  const char *used = scalar_text(jobj_given(jobj_get(root, "context_window"), "used_percentage"));
+  const char *cost = scalar_text(jobj_given(jobj_get(root, "cost"), "total_cost_usd"));
+
+  char *branch = cwd[0] ? git_head_name(cwd) : NULL;
+  Buf out;
+  buf_init(&out);
+  if (branch) buf_printf(&out, SGR_MAGENTA "%s" SGR_RESET, branch);
+  free(branch);
+  buf_put(&out, "  ");
+  bool ok = put_context_bar(&out, used);
+  if (ok) {
+    put_cost(&out, cost);
+    puts(out.data);
+  }
+  buf_free(&out);
+  return ok ? 0 : 1;
+}
+
 static const char *base_name(const char *p) {
   const char *s = strrchr(p, '/');
   return s ? s + 1 : p;
@@ -4754,6 +4863,8 @@ int main(int argc, char **argv) {
     rc = run_agent_guard(root);
   } else if (strcmp(cmd, "read-guard") == 0) {
     rc = run_read_guard(root);
+  } else if (strcmp(cmd, "statusline") == 0) {
+    rc = run_statusline(root);
   } else if (strcmp(cmd, "agy-guard") == 0) {
     rc = run_agy_guard(root, argc - arg_idx, argv + arg_idx);
   } else {
