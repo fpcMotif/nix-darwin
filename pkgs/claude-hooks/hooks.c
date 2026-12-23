@@ -178,14 +178,14 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
     if (subagent && agent && (strcmp(agent, "web-fetch") == 0 || strcmp(agent, "statusline-setup") == 0)) return 0;
   }
   const char *route = codex_mode
-      ? "apply_patch for file edits (scratchpad writes allowed); uv run for Python; "
+      ? "apply_patch for file edits (scratchpad writes allowed); uv run for Python, bun for JS scripts; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for reads (avoid bare cat on files). "
         "Bash starts in the session directory: write each command bare, with relative paths. "
         "shell-guard denies du (except du -sh, rewritten to bdu -sh; else use bdu -d 1 DIR) and bare cat->bat -pp, naming the command to rerun; it "
         "rewrites cd->z, grep -r->bgrep, curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, fd->bfd, find DIR -name PAT->bfd, "
         "zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra flags are denied: "
         "run jj git init --colocate or jj workspace add). It denies sed -i (use apply_patch)."
-      : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python; "
+      : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python, bun for JS scripts; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
         "Bash starts in the session directory: write each command bare, with relative paths. "
         "shell-guard rewrites and runs cd->z, grep -r->bgrep (skips ignored files), "
@@ -2454,6 +2454,15 @@ static bool invokes_wrangler(const char *seg) {
                        0);
 }
 
+static bool runs_node_script(const char *seg) {
+  regmatch_t m[1];
+  return re_match_whole(seg,
+                        "^((do|then|else|if|elif|while|until|!|-C[[:space:]]+[^[:space:]]+|-[^CvV[:space:]][^[:space:]]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|timeout[[:space:]]+[0-9.]+[smh]?)[[:space:]]+)*"
+                        "([^[:space:]]*/)?node([[:space:]]+|$)",
+                        0, m, 1) &&
+         !match_exact_re(seg + m[0].rm_eo, "^(-v|--version|-h|--help|-c|--check)([[:space:]]|$)");
+}
+
 static bool runs_remote_script(const char *cmd) {
   static const char *const patterns[] = {
     "(^|[;&|([:space:]])(curl|ax)[[:space:]][^|;]*[|][[:space:]]*((sudo|env)[[:space:]]+)?"
@@ -3510,6 +3519,15 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
                 "wrangler denied. Use the cf CLI: run 'cf cli search \"TASK\"', then the command it returns "
                 "(deployment history: 'cf workers deployments list --worker NAME'). If cf cannot do it, use "
                 "'CF_FAILED=1 bunx wrangler ...' and say why.");
+        free(fw);
+        free(work_dir);
+        rc = 2;
+        goto done;
+      }
+      if (runs_node_script(seg) && strstr(cmd, "BUN_FAILED=1") == NULL) {
+        buf_put(deny_out,
+                "node denied. Use 'bun FILE', 'bun -e CODE', 'bun - <<JS', or 'bun test' for node --test. "
+                "If bun fails or a tool needs real Node: 'BUN_FAILED=1 node ...' and say why.");
         free(fw);
         free(work_dir);
         rc = 2;
