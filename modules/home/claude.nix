@@ -517,10 +517,6 @@ let
     disableBundledSkills = true;
     disableWorkflows = true;
     disableArtifact = true;
-    statusLine = {
-      type = "command";
-      command = "bash ${homeDir}/.claude/statusline-command.sh";
-    };
     enabledPlugins = {
       "swift-lsp@claude-plugins-official" = true;
       "code-simplifier@claude-plugins-official" = false;
@@ -557,6 +553,8 @@ let
       { path = [ "permissions" "ask" ]; value = claudePermissions.ask; }
       { path = [ "permissions" "defaultMode" ]; value = claudePermissions.defaultMode; }
       { path = [ "disableDeepLinkRegistration" ]; value = "disable"; }
+      { path = [ "statusLine" "type" ]; value = "command"; }
+      { path = [ "statusLine" "command" ]; value = "bash ${homeDir}/.claude/statusline-command.sh"; }
       { path = [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ]; value = "1"; }
       { path = [ "env" "BASH_DEFAULT_TIMEOUT_MS" ]; value = "15000"; }
       { path = [ "env" "ANTHROPIC_DEFAULT_OPUS_MODEL" ]; value = "claude-opus-5-6"; }

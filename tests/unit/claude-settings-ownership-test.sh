@@ -80,6 +80,7 @@ assert_json '
   and .autoMemoryEnabled == false
   and .autoDreamEnabled == false
   and .worktree.symlinkDirectories == ["node_modules", ".cache"]
+  and .statusLine == {"type":"command","command":"$HOME/.claude/statusline"}
   and any(.hooks.PreToolUse[]; any(.hooks[]; .command == "$HOME/.claude/hooks/shell-guard.sh"))
 ' "$fresh_settings" "fresh seed and owned policy were not reconciled"
 assert_json '
@@ -133,7 +134,8 @@ cat > "$settings" <<'JSON'
   },
   "autoMemoryEnabled": true,
   "autoDreamEnabled": true,
-  "worktree": {"symlinkDirectories":["vendor"],"baseRef":"user-main"}
+  "worktree": {"symlinkDirectories":["vendor"],"baseRef":"user-main"},
+  "statusLine": {"type":"command","command":"bash $HOME/.claude/statusline-command.sh","padding":2}
 }
 JSON
 "$current" "$home"
@@ -160,6 +162,7 @@ assert_json '
   and .autoMemoryEnabled == false and .autoDreamEnabled == false
   and .worktree.symlinkDirectories == ["node_modules", ".cache"]
   and .worktree.baseRef == "user-main"
+  and .statusLine == {"type":"command","command":"$HOME/.claude/statusline","padding":2}
 ' "$settings" "owned/default values or preserved siblings are wrong"
 assert_json '
   ([.hooks.PreToolUse[] | .hooks[] | select(.command == "$HOME/.claude/hooks/shell-guard.sh")] | length) == 1

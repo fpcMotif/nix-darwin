@@ -36,6 +36,8 @@ let
       { path = [ "autoMemoryEnabled" ]; value = false; }
       { path = [ "autoDreamEnabled" ]; value = false; }
       { path = [ "worktree" "symlinkDirectories" ]; value = [ "node_modules" ".cache" ]; }
+      { path = [ "statusLine" "type" ]; value = "command"; }
+      { path = [ "statusLine" "command" ]; value = "$HOME/.claude/statusline"; }
     ];
     default = [
       { path = [ "env" "API_TIMEOUT_MS" ]; value = "3000000"; }
