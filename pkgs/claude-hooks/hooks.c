@@ -4355,6 +4355,147 @@ static int run_read_guard(const JVal *root) {
   return 0;
 }
 
+static size_t utf8_len(const char *s) {
+  size_t n = 0;
+  for (; *s; s++) {
+    if (((unsigned char)*s & 0xC0) != 0x80) n++;
+  }
+  return n;
+}
+
+static size_t utf8_offset(const char *s, size_t chars) {
+  size_t i = 0;
+  while (s[i]) {
+    if (((unsigned char)s[i] & 0xC0) != 0x80) {
+      if (chars == 0) break;
+      chars--;
+    }
+    i++;
+  }
+  return i;
+}
+
+static size_t parse_repl_max_chars(void) {
+  const char *v = getenv("REPL_MAX_CHARS");
+  if (!v || !v[0]) return 20000;
+  char *end = NULL;
+  errno = 0;
+  long n = strtol(v, &end, 10);
+  if (errno != 0 || !end || *end != '\0' || n <= 0) return 20000;
+  return (size_t)n;
+}
+
+#define REPL_FIELDS 3
+static const char *const repl_fields[REPL_FIELDS] = { "result", "stdout", "stderr" };
+
+static char *save_repl_output(const JVal *root, const char *const *texts) {
+  const char *transcript = jobj_str(root, "transcript_path");
+  const char *id = jobj_str(root, "tool_use_id");
+  if (!transcript || transcript[0] != '/' || !id || !id[0]) return NULL;
+  for (const char *p = id; *p; p++) {
+    if (!isalnum((unsigned char)*p) && *p != '_' && *p != '-') return NULL;
+  }
+  size_t tlen = strlen(transcript);
+  if (tlen <= 6 || strcmp(transcript + tlen - 6, ".jsonl") != 0) return NULL;
+  Buf path;
+  buf_init(&path);
+  buf_put_n(&path, transcript, tlen - 6);
+  buf_put(&path, "/tool-results");
+  if (!mkdir_p(path.data)) {
+    buf_free(&path);
+    return NULL;
+  }
+  buf_printf(&path, "/repl-%s.txt", id);
+  int fd = open(path.data, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+  FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
+  if (!f) {
+    if (fd >= 0) close(fd);
+    buf_free(&path);
+    return NULL;
+  }
+  for (size_t i = 0; i < REPL_FIELDS; i++) {
+    if (texts[i][0]) fprintf(f, "== %s ==\n%s\n", repl_fields[i], texts[i]);
+  }
+  bool failed = ferror(f) != 0;
+  if (fclose(f) != 0) failed = true;
+  if (failed) {
+    unlink(path.data);
+    buf_free(&path);
+    return NULL;
+  }
+  return buf_take(&path);
+}
+
+static void put_capped(Buf *out, const char *text, size_t len, size_t keep, const char *path) {
+  size_t head = keep - keep / 3;
+  size_t tail = keep - head;
+  Buf cut;
+  buf_init(&cut);
+  buf_put_n(&cut, text, utf8_offset(text, head));
+  buf_printf(&cut,
+             "\n[repl-cap: %zu of %zu characters shown, middle cut. Read the rest with file('%s').slice(A, N), or return only the fields you need.]\n",
+             keep, len, path);
+  buf_put(&cut, text + utf8_offset(text, len - tail));
+  jwrite_str(out, cut.data);
+  buf_free(&cut);
+}
+
+static int run_repl_cap(const JVal *root) {
+  if (!root || env_nonempty("REPL_CAP_OFF")) return 0;
+  const char *event = jobj_str(root, "hook_event_name");
+  const char *tool = jobj_str(root, "tool_name");
+  if (!event || strcmp(event, "PostToolUse") != 0 || !tool || strcmp(tool, "REPL") != 0) return 0;
+  const JVal *resp = jobj_get(root, "tool_response");
+  if (!resp || resp->type != J_OBJ) return 0;
+  const char *texts[REPL_FIELDS];
+  size_t lens[REPL_FIELDS];
+  size_t keep[REPL_FIELDS];
+  size_t total = 0;
+  for (size_t i = 0; i < REPL_FIELDS; i++) {
+    const char *s = jobj_str(resp, repl_fields[i]);
+    texts[i] = s ? s : "";
+    lens[i] = utf8_len(texts[i]);
+    keep[i] = 0;
+    total += lens[i];
+  }
+  size_t left = parse_repl_max_chars();
+  if (total <= left) return 0;
+  bool done[REPL_FIELDS] = { false };
+  for (size_t n = REPL_FIELDS; n > 0; n--) {
+    size_t min = REPL_FIELDS;
+    for (size_t i = 0; i < REPL_FIELDS; i++) {
+      if (!done[i] && (min == REPL_FIELDS || lens[i] < lens[min])) min = i;
+    }
+    size_t share = left / n;
+    keep[min] = lens[min] < share ? lens[min] : share;
+    left -= keep[min];
+    done[min] = true;
+  }
+  char *path = save_repl_output(root, texts);
+  if (!path) return 0;
+  Buf out;
+  buf_init(&out);
+  buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"updatedToolOutput\":{");
+  for (size_t e = 0; e < resp->u.obj.len; e++) {
+    const JKV *kv = &resp->u.obj.entries[e];
+    if (e) buf_putc(&out, ',');
+    jwrite_str(&out, kv->key);
+    buf_putc(&out, ':');
+    size_t i = 0;
+    while (i < REPL_FIELDS && strcmp(kv->key, repl_fields[i]) != 0) i++;
+    if (i < REPL_FIELDS && kv->val->type == J_STR && keep[i] < lens[i]) {
+      put_capped(&out, texts[i], lens[i], keep[i], path);
+    } else {
+      jwrite_val(&out, kv->val);
+    }
+  }
+  buf_put(&out, "}}}\n");
+  fwrite(out.data, 1, out.len, stdout);
+  buf_free(&out);
+  free(path);
+  return 0;
+}
+
 static int run_external_guard(const char *script_path, const char *payload, Buf *reason_out) {
   int in_pipe[2], err_pipe[2];
   if (pipe(in_pipe) != 0) return 0;
@@ -4863,6 +5004,8 @@ int main(int argc, char **argv) {
     rc = run_agent_guard(root);
   } else if (strcmp(cmd, "read-guard") == 0) {
     rc = run_read_guard(root);
+  } else if (strcmp(cmd, "repl-cap") == 0) {
+    rc = run_repl_cap(root);
   } else if (strcmp(cmd, "statusline") == 0) {
     rc = run_statusline(root);
   } else if (strcmp(cmd, "agy-guard") == 0) {

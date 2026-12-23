@@ -142,6 +142,11 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.gnugrep ];
     args = [ "${pkgs.martin.claude-hooks}/bin/browser-file-guard" ];
   };
+  unit-repl-cap = shellTest "unit-repl-cap" {
+    script = ../modules/home/claude/hooks/repl-cap-test.sh;
+    inputs = [ pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.findutils ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/repl-cap" ];
+  };
   unit-pr-body-guard = shellTest "unit-pr-body-guard" {
     script = ../modules/home/claude/hooks/pr-body-guard-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.coreutils ];
