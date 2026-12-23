@@ -193,6 +193,11 @@ lib.fix (checks: {
     inputs = [ pkgs.git pkgs.gnugrep pkgs.jujutsu pkgs.coreutils ];
     args = [ (lib.getExe pkgs.martin.jj-pr) ];
   };
+  unit-gh-repo-facts = shellTest "unit-gh-repo-facts" {
+    script = ../modules/home/gh-repo-facts/gh-repo-facts-test.sh;
+    inputs = [ pkgs.jq pkgs.coreutils ];
+    args = [ (lib.getExe pkgs.martin.gh-repo-facts) ];
+  };
   unit-doc-lock-extension = pkgs.runCommand "unit-doc-lock-extension" { nativeBuildInputs = [ pkgs.bun pkgs.git ]; } ''
     export HOME=$TMPDIR
     bun ${../modules/home/doc-lock/agent-extension-test.ts} ${pkgs.martin.doc-lock-extension}

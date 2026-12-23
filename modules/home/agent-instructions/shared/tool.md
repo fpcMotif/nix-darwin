@@ -13,6 +13,7 @@ Use purpose-built tools when exposed, else fallback.
 | Disk/procs/sys | `bdu`, `procs`, `btm` |
 | JSON/fields | `bjq`, `bawk` |
 | HTTP/diff/bench | `ax URL`, `delta`, `hyperfine` |
+| GitHub repo facts, new branch | `gh-repo-facts OWNER/REPO...`, `gh-repo-facts create-branch OWNER/REPO BRANCH` |
 | AST search | `sg -p 'PAT' --lang LANG` |
 | Parallel checks | `swarm-run cmd --named a="CMD1" b="CMD2"` |
 

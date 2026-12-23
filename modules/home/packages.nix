@@ -26,6 +26,7 @@ let
     jujutsu
     martin.agent-trace
     martin.calldiff
+    martin.gh-repo-facts
     martin.plannotator
     martin.swarm-run
     starship

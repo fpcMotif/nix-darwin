@@ -75,6 +75,7 @@ final: _prev:
     dojjo-bin = final.callPackage ./dojjo-bin.nix { };
     drafts-mcp-server = final.callPackage ./drafts-mcp-server.nix { };
     fff-mcp = final.callPackage ./fff-mcp.nix { };
+    gh-repo-facts = final.callPackage ./gh-repo-facts.nix { };
     hk-bin = final.callPackage ./hk-bin.nix { };
     hunk-bin = final.callPackage ./hunk-bin.nix { };
     jj-pr = final.callPackage ./jj-pr.nix { };
