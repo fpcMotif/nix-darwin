@@ -109,7 +109,7 @@ let
       description = "Install and fixture-prove the layered oxlint baseline for TypeScript and React.";
       claudeSlashOnly = true;
     };
-    prompt-coach = { description = "Coach recurring thinking gaps behind weak prompts and track progress with recall."; };
+    prompt-coach = { description = "Coach recurring thinking gaps behind weak prompts and track progress with Atuin."; };
     qa = {
       description = "Run a conversational QA session and file GitHub issues in repo domain terms.";
       claudeSlashOnly = true;
