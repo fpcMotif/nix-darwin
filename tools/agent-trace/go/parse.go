@@ -5,15 +5,21 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
+	"syscall"
 )
 
-const maxScanTokenSize = 512 * 1024 * 1024
+const (
+	maxScanTokenSize = 512 * 1024 * 1024
+	mapWindow        = 4 * 1024 * 1024
+)
 
 type ParseContext struct {
 	Path    string
@@ -30,6 +36,13 @@ type FileParseStats struct {
 
 type RecordVisitor func(*Record, ParseContext) error
 
+type lineScan struct {
+	path   string
+	visit  func(lineNo int, line []byte) error
+	lineNo int
+	used   int
+}
+
 func scanLines(path string, visit func(lineNo int, line []byte) error) error {
 	file, err := os.Open(path)
 	if err != nil {
@@ -37,28 +50,123 @@ func scanLines(path string, visit func(lineNo int, line []byte) error) error {
 	}
 	defer file.Close()
 
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 1024*1024), maxScanTokenSize)
-	for lineNo := 1; scanner.Scan(); lineNo++ {
-		line := scanner.Bytes()
-		if len(bytes.TrimSpace(line)) == 0 {
+	scan := lineScan{path: path, visit: visit}
+	at, done, err := scan.mapped(file, mapWindow)
+	if err != nil || done {
+		return err
+	}
+	if _, err := file.Seek(at, io.SeekStart); err != nil {
+		return fmt.Errorf("scan %s: %w", path, err)
+	}
+	return scan.stream(file)
+}
+
+func (s *lineScan) mapped(file *os.File, window int64) (at int64, done bool, err error) {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, false, nil
+	}
+	size := info.Size()
+	page := int64(os.Getpagesize())
+	span := window
+	for at < size {
+		base := at - at%page
+		length := min(size-base, span)
+		data, err := syscall.Mmap(int(file.Fd()), base, int(length), syscall.PROT_READ, syscall.MAP_SHARED)
+		if err != nil {
+			return at, false, nil
+		}
+		chunk := data[at-base:]
+		intact, err := s.window(chunk, base+length == size)
+		used := s.used
+		_ = syscall.Munmap(data)
+		if err != nil {
+			return at, false, err
+		}
+		if !intact {
+			return at + int64(used), false, nil
+		}
+		if used == 0 {
+			if len(chunk) >= maxScanTokenSize {
+				return at, false, fmt.Errorf("scan %s: %w", s.path, bufio.ErrTooLong)
+			}
+			span *= 2
 			continue
 		}
-		if err := visit(lineNo, line); err != nil {
-			return err
-		}
+		at += int64(used)
+		span = window
 	}
-	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("scan %s: %w", path, err)
+	return at, true, nil
+}
+
+func (s *lineScan) window(chunk []byte, last bool) (intact bool, err error) {
+	s.used = 0
+	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+	defer func() {
+		fault := recover()
+		if fault == nil {
+			return
+		}
+		if _, moved := fault.(interface{ Addr() uintptr }); !moved {
+			panic(fault)
+		}
+		intact, err = false, nil
+	}()
+	if !last {
+		chunk = chunk[:bytes.LastIndexByte(chunk, '\n')+1]
+	}
+	return true, s.lines(chunk)
+}
+
+func (s *lineScan) lines(chunk []byte) error {
+	for s.used < len(chunk) {
+		line := chunk[s.used:]
+		next := len(chunk)
+		if cut := bytes.IndexByte(line, '\n'); cut >= 0 {
+			line, next = line[:cut], s.used+cut+1
+		}
+		if len(line) >= maxScanTokenSize {
+			return fmt.Errorf("scan %s: %w", s.path, bufio.ErrTooLong)
+		}
+		if n := len(line); n > 0 && line[n-1] == '\r' {
+			line = line[:n-1]
+		}
+		if len(bytes.TrimSpace(line)) > 0 {
+			if err := s.visit(s.lineNo+1, line); err != nil {
+				return err
+			}
+		}
+		s.lineNo++
+		s.used = next
 	}
 	return nil
 }
 
-func ParseFile(path, project string, visit RecordVisitor) (FileParseStats, error) {
+func (s *lineScan) stream(file io.Reader) error {
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 1024*1024), maxScanTokenSize)
+	for scanner.Scan() {
+		s.lineNo++
+		line := scanner.Bytes()
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		if err := s.visit(s.lineNo, line); err != nil {
+			return err
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("scan %s: %w", s.path, err)
+	}
+	return nil
+}
+
+func ParseFile(path, project string, keys readKeys, visit RecordVisitor) (FileParseStats, error) {
 	stats := FileParseStats{Path: path, Project: project}
+	long := blanker{keys: keys}
 	err := scanLines(path, func(lineNo int, line []byte) error {
 		record := &Record{}
-		if err := json.Unmarshal(line, record); err != nil {
+		if err := json.Unmarshal(long.cut(line), record); err != nil {
 			stats.Malformed++
 			return nil
 		}

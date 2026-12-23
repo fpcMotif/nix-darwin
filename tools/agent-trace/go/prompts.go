@@ -82,9 +82,11 @@ func RunPrompts(root, format string, opts PromptOptions) error {
 	return printPromptsTable(rows)
 }
 
+var promptKeys = readKeys{"type", "sessionid", "timestamp", "operation", "content"}
+
 func firstPrompts(file Transcript) (map[string]promptCandidates, error) {
 	found := make(map[string]promptCandidates)
-	_, err := ParseFile(file.Path, file.Project, func(record *Record, ctx ParseContext) error {
+	_, err := ParseFile(file.Path, file.Project, promptKeys, func(record *Record, ctx ParseContext) error {
 		sessionID := sessionIDFor(record, ctx.Path)
 		first := found[sessionID]
 		if text, ok := record.QueuePrompt(); ok && first.queue == nil {
