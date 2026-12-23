@@ -102,6 +102,14 @@ let
       add = basePolicy.add ++ surface.martin.agentSurface.claudeHooks.add;
       inherit (surface.martin.agentSurface.claudeHooks) remove;
     };
+  rexSurface = import ../lib/agent-surface-eval.nix { inherit lib; } {
+    inherit pkgs;
+    modules = [ ../../modules/home/rex ];
+  };
+  rexPolicy = basePolicy // {
+    add = basePolicy.add ++ rexSurface.martin.agentSurface.claudeHooks.add;
+    inherit (rexSurface.martin.agentSurface.claudeHooks) remove;
+  };
   mkOwnership = policy:
     import ../../modules/home/claude/settings-ownership.nix {
       inherit pkgs policy seed;
@@ -114,6 +122,7 @@ let
   hooksOld = mkOwnership hooksOldPolicy;
   hooksNew = mkOwnership hooksNewPolicy;
   hooksAsync = mkOwnership hooksAsyncPolicy;
+  rex = mkOwnership rexPolicy;
   aiCliZshInit = pkgs.writeText "ai-cli-zsh-init.zsh"
     (import ../../modules/home/ai-cli.nix {
       inherit lib pkgs;
@@ -133,6 +142,9 @@ pkgs.runCommand "unit-claude-settings-ownership"
       ${hooksOld.command}/bin/claude-settings-ownership \
       ${hooksNew.command}/bin/claude-settings-ownership \
       ${hooksAsync.command}/bin/claude-settings-ownership
+    ${pkgs.bash}/bin/bash ${./rex-agent-context-test.sh} \
+      ${rex.command}/bin/claude-settings-ownership \
+      ${../../modules/home/rex/agent-context.sh}
     ${pkgs.bash}/bin/bash ${./claude-feature-env-test.sh} ${aiCliZshInit}
     touch $out
   ''
