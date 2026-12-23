@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,7 +18,6 @@ type PromptRow struct {
 	Source    string `json:"source"`
 	Length    int    `json:"length"`
 	Prompt    string `json:"prompt"`
-	order     int
 	sortTime  time.Time
 	hasTime   bool
 }
@@ -37,32 +37,19 @@ func RunPrompts(root, format string, opts PromptOptions) error {
 		matcher = compiled
 	}
 
-	candidates := make(map[string]*promptCandidates)
-	order := 0
-	err := WalkTranscripts(root, func(path, project string) error {
-		_, err := ParseFile(path, project, func(record *Record, ctx ParseContext) error {
-			order++
-			sessionID := sessionIDFor(record, ctx.Path)
-			candidate := candidates[sessionID]
-			if candidate == nil {
-				candidate = &promptCandidates{}
-				candidates[sessionID] = candidate
-			}
-			if text, ok := record.QueuePrompt(); ok {
-				row := makePromptRow(record, ctx.Project, sessionID, "queue", text, order)
-				if candidate.queue == nil || row.order < candidate.queue.order {
-					candidate.queue = row
-				}
-			}
-			if text, ok := record.HumanPrompt(); ok {
-				row := makePromptRow(record, ctx.Project, sessionID, "user", text, order)
-				if candidate.user == nil || row.order < candidate.user.order {
-					candidate.user = row
-				}
-			}
-			return nil
-		})
+	files, err := ListTranscripts(root)
+	if err != nil {
 		return err
+	}
+	candidates := make(map[string]promptCandidates)
+	err = parseInOrder(files, firstPrompts, func(later map[string]promptCandidates) {
+		for sessionID, prompts := range later {
+			first := candidates[sessionID]
+			candidates[sessionID] = promptCandidates{
+				queue: cmp.Or(first.queue, prompts.queue),
+				user:  cmp.Or(first.user, prompts.user),
+			}
+		}
 	})
 	if err != nil {
 		return err
@@ -95,7 +82,24 @@ func RunPrompts(root, format string, opts PromptOptions) error {
 	return printPromptsTable(rows)
 }
 
-func makePromptRow(record *Record, project, sessionID, source, text string, order int) *PromptRow {
+func firstPrompts(file Transcript) (map[string]promptCandidates, error) {
+	found := make(map[string]promptCandidates)
+	_, err := ParseFile(file.Path, file.Project, func(record *Record, ctx ParseContext) error {
+		sessionID := sessionIDFor(record, ctx.Path)
+		first := found[sessionID]
+		if text, ok := record.QueuePrompt(); ok && first.queue == nil {
+			first.queue = makePromptRow(record, ctx.Project, sessionID, "queue", text)
+		}
+		if text, ok := record.HumanPrompt(); ok && first.user == nil {
+			first.user = makePromptRow(record, ctx.Project, sessionID, "user", text)
+		}
+		found[sessionID] = first
+		return nil
+	})
+	return found, err
+}
+
+func makePromptRow(record *Record, project, sessionID, source, text string) *PromptRow {
 	parsed, hasTime := parseTimestamp(record.Timestamp)
 	return &PromptRow{
 		Timestamp: record.Timestamp,
@@ -104,7 +108,6 @@ func makePromptRow(record *Record, project, sessionID, source, text string, orde
 		Source:    source,
 		Length:    len(text),
 		Prompt:    text,
-		order:     order,
 		sortTime:  parsed,
 		hasTime:   hasTime,
 	}

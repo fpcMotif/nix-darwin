@@ -26,11 +26,9 @@ func (b BoolValue) Bool() bool {
 type JSONString struct {
 	Set   bool
 	Value string
-	Raw   json.RawMessage
 }
 
 func (s *JSONString) UnmarshalJSON(data []byte) error {
-	s.Raw = append(s.Raw[:0], data...)
 	var value string
 	if err := json.Unmarshal(data, &value); err == nil {
 		s.Set = true
@@ -39,20 +37,18 @@ func (s *JSONString) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type MessageContent struct {
-	Raw    json.RawMessage
+type Content[B any] struct {
 	Text   *string
-	Blocks []ContentBlock
+	Blocks []B
 }
 
-func (c *MessageContent) UnmarshalJSON(data []byte) error {
-	c.Raw = append(c.Raw[:0], data...)
+func (c *Content[B]) UnmarshalJSON(data []byte) error {
 	var text string
 	if err := json.Unmarshal(data, &text); err == nil {
 		c.Text = &text
 		return nil
 	}
-	var blocks []ContentBlock
+	var blocks []B
 	if err := json.Unmarshal(data, &blocks); err == nil {
 		c.Blocks = blocks
 	}
@@ -60,37 +56,33 @@ func (c *MessageContent) UnmarshalJSON(data []byte) error {
 }
 
 type ContentBlock struct {
-	Type      string          `json:"type"`
-	Name      string          `json:"name,omitempty"`
-	ID        string          `json:"id,omitempty"`
-	ToolUseID string          `json:"tool_use_id,omitempty"`
-	IsError   BoolValue       `json:"is_error,omitempty"`
-	Content   json.RawMessage `json:"content,omitempty"`
-	Input     json.RawMessage `json:"input,omitempty"`
+	Type      string    `json:"type"`
+	Name      string    `json:"name"`
+	ID        string    `json:"id"`
+	ToolUseID string    `json:"tool_use_id"`
+	IsError   BoolValue `json:"is_error"`
 }
 
 type Usage struct {
-	InputTokens              *int64 `json:"input_tokens"`
-	OutputTokens             *int64 `json:"output_tokens"`
-	CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     *int64 `json:"cache_read_input_tokens"`
+	InputTokens              int64 `json:"input_tokens"`
+	OutputTokens             int64 `json:"output_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
 }
 
 type Message struct {
-	ID      string         `json:"id"`
-	Model   string         `json:"model"`
-	Role    string         `json:"role"`
-	Content MessageContent `json:"content"`
-	Usage   *Usage         `json:"usage"`
+	ID      string                `json:"id"`
+	Model   string                `json:"model"`
+	Role    string                `json:"role"`
+	Content Content[ContentBlock] `json:"content"`
+	Usage   *Usage                `json:"usage"`
 }
 
 type ToolUseResult struct {
-	Raw     json.RawMessage `json:"-"`
-	IsError BoolValue       `json:"is_error"`
+	IsError BoolValue `json:"is_error"`
 }
 
 func (t *ToolUseResult) UnmarshalJSON(data []byte) error {
-	t.Raw = append(t.Raw[:0], data...)
 	var probe struct {
 		IsError BoolValue `json:"is_error"`
 	}

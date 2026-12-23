@@ -1,10 +1,13 @@
 package main
 
 import (
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Options struct {
@@ -57,6 +60,12 @@ func run(args []string) error {
 			return fmt.Errorf("flow requires exactly one session.jsonl path")
 		}
 		return RunFlow(expandPath(cmdArgs[0]), opts.Format)
+	case "hook-census":
+		censusOpts, err := parseCensusFlags(cmdArgs)
+		if err != nil {
+			return err
+		}
+		return RunHookCensus(expandPath(opts.Root), censusOpts)
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}
@@ -126,10 +135,29 @@ func parsePromptFlags(args []string) (PromptOptions, error) {
 	return opts, nil
 }
 
+func parseCensusFlags(args []string) (CensusOptions, error) {
+	var opts CensusOptions
+	flags := flag.NewFlagSet("hook-census", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.Usage = printUsage
+	flags.StringVar(&opts.Since, "since", "2026-09-28", "")
+	flags.StringVar(&opts.Until, "until", time.Now().UTC().Format(time.DateOnly), "")
+	flags.StringVar(&opts.Out, "out", "", "")
+	flags.StringVar(&opts.Compare, "compare", "", "")
+	if err := flags.Parse(args); err != nil {
+		return opts, err
+	}
+	if flags.NArg() > 0 {
+		return opts, fmt.Errorf("unknown hook-census argument %q", flags.Arg(0))
+	}
+	return opts, nil
+}
+
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "usage: agent-trace [--root PATH] [--format json|table] <stats|prompts|flow> [args]")
+	fmt.Fprintln(os.Stderr, "usage: agent-trace [--root PATH] [--format json|table] <stats|prompts|flow|hook-census> [args]")
 	fmt.Fprintln(os.Stderr, "commands:")
 	fmt.Fprintln(os.Stderr, "  stats                 aggregate transcript metrics")
 	fmt.Fprintln(os.Stderr, "  prompts [--grep PAT] [--min-len N]")
 	fmt.Fprintln(os.Stderr, "  flow <session.jsonl>  render uuid/parentUuid tree")
+	fmt.Fprintln(os.Stderr, "  hook-census [--since DATE] [--until DATE] [--out DIR] [--compare BASELINE.json]")
 }

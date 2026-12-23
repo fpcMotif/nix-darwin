@@ -1,0 +1,4 @@
+{"rule":"doclock.markdown","scope":"main","model":"model-a","tool":"Edit","input":"~/README.md","message":"README.md is Markdown"}
+{"rule":"search.umbrella","scope":"subagent","model":"model-b","tool":"Bash","input":"xargs rg TODO","message":"name an umbrella folder"}
+{"rule":"shell.cat","scope":"main","model":"model-a","tool":"Bash","input":"FOO=1 cat ~/build.sh","message":"cat is denied on ~/build.sh"}
+{"rule":"shell.sed_inplace","scope":"main","model":"model-a","tool":"Bash","input":"sudo sed -i s/a/b/ build.sh","message":"in-place sed; use Edit"}

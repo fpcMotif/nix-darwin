@@ -1,0 +1,105 @@
+{
+ "window": {
+  "since": "2026-11-10",
+  "until": "2026-11-11",
+  "files": 3
+ },
+ "populations": {
+  "all": {
+   "bash": 106,
+   "tool_calls": 109
+  },
+  "subagent": {
+   "tool_calls": 1,
+   "bash": 1
+  },
+  "main": {
+   "tool_calls": 108,
+   "bash": 105
+  }
+ },
+ "denials": {
+  "total": 4,
+  "per_1k_bash": 37.7,
+  "by_hook": {
+   "search-guard": 1,
+   "shell-guard": 1,
+   "pre-bash": 1,
+   "doc-lock": 1
+  },
+  "by_rule": {
+   "search-guard": {
+    "search.umbrella": 1
+   },
+   "shell-guard": {
+    "shell.cat": 1
+   },
+   "pre-bash": {
+    "shell.sed_inplace": 1
+   },
+   "doc-lock": {
+    "doclock.markdown": 1
+   }
+  },
+  "by_scope": {
+   "subagent": 1,
+   "main": 3
+  },
+  "reconciled": true
+ },
+ "loops": {
+  "sequential": 1,
+  "parallel_siblings": 1
+ },
+ "avoidable": {
+  "retired_rules": 1,
+  "loops": 1,
+  "per_1k_bash": 18.9
+ },
+ "deny_to_next": {
+  "n": 3,
+  "median_s": 4.5,
+  "total_min": 0.2
+ },
+ "first_choice": {
+  "bash_first_word": {
+   "git": 51,
+   "jj": 51,
+   "rg": 1,
+   "cat": 1,
+   "sed": 1,
+   "build.sh": 1
+  },
+  "native_tools": {
+   "Edit": 1,
+   "Write": 1,
+   "mcp__docs__search": 1
+  }
+ },
+ "models": {
+  "model-a": {
+   "bash": 105,
+   "denials": 3
+  }
+ },
+ "tasks": {
+  "main": {
+   "n": 3,
+   "completed_share": 0.333,
+   "interrupted_share": 0.333,
+   "median_min": 1.67,
+   "median_min_with_denial": 1.67,
+   "median_min_without_denial": 1138.58,
+   "share_with_denial": 0.333
+  },
+  "subagent": {
+   "n": 1,
+   "completed_share": 1.0,
+   "interrupted_share": 0.0,
+   "median_min": 0.1,
+   "median_min_with_denial": 0.1,
+   "median_min_without_denial": 0.0,
+   "share_with_denial": 1.0
+  }
+ }
+}

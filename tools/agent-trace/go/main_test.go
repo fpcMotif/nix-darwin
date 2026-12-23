@@ -3,10 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"testing"
+	"time"
 )
 
 func captureStdout(t *testing.T, fn func() error) string {
@@ -74,6 +78,100 @@ func TestStatsDeduplicatesCallUsageAndPreservesRecordTypes(t *testing.T) {
 	projStats := got.Projects["-Users-test-proj"]
 	if projStats == nil || projStats.Calls != 2 || projStats.Tokens != got.Tokens {
 		t.Fatalf("unexpected project stats: %+v", projStats)
+	}
+}
+
+func writeProject(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(root, "-p", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func TestStatsMergeCallsSharedBetweenFiles(t *testing.T) {
+	call := func(model, usage string) string {
+		return `{"type":"assistant","sessionId":"s1","message":{"id":"m1","model":"` + model + `","usage":` + usage + `}}` + "\n"
+	}
+	root := writeProject(t, map[string]string{
+		"a.jsonl": call("first", `{"input_tokens":5,"output_tokens":1}`),
+		"b.jsonl": call("second", `{"input_tokens":3,"output_tokens":9}`) + "{broken\n",
+	})
+	var got StatsAggregate
+	out := captureStdout(t, func() error { return RunStats(root, "json") })
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Files != 2 || got.Sessions != 1 || got.Calls != 1 || got.Malformed != 1 {
+		t.Fatalf("unexpected totals: %+v", got)
+	}
+	if got.Tokens != (TokenTotals{Input: 5, Output: 9}) {
+		t.Fatalf("unexpected tokens: %+v", got.Tokens)
+	}
+	if len(got.Models) != 1 || got.Models["first"] != 1 {
+		t.Fatalf("the first file should name the model, got %+v", got.Models)
+	}
+}
+
+func TestPromptsKeepTheEarliestFile(t *testing.T) {
+	typed := func(text string) string {
+		return `{"type":"user","sessionId":"typed","message":{"content":"` + text + `"}}` + "\n"
+	}
+	queued := func(text string) string {
+		return `{"type":"queue-operation","operation":"enqueue","sessionId":"queued","content":"` + text + `"}` + "\n"
+	}
+	root := writeProject(t, map[string]string{
+		"a.jsonl": typed("typed in a") + typed("later in a") + queued("queued in a") + queued("later in a"),
+		"b.jsonl": typed("typed in b") + queued("queued in b"),
+	})
+	var rows []PromptRow
+	out := captureStdout(t, func() error { return RunPrompts(root, "json", PromptOptions{}) })
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Prompt != "queued in a" || rows[1].Prompt != "typed in a" {
+		t.Fatalf("unexpected prompts: %+v", rows)
+	}
+}
+
+func TestParseInOrderMergesInFileOrder(t *testing.T) {
+	files := make([]Transcript, 40)
+	for i := range files {
+		files[i].Path = strconv.Itoa(i)
+	}
+	parse := func(file Transcript) (string, error) {
+		if file.Path == "0" {
+			time.Sleep(50 * time.Millisecond)
+		}
+		return file.Path, nil
+	}
+	var merged []Transcript
+	err := parseInOrder(files, parse, func(path string) { merged = append(merged, Transcript{Path: path}) })
+	if err != nil || !slices.Equal(merged, files) {
+		t.Fatalf("got %v, error %v", merged, err)
+	}
+}
+
+func TestParseInOrderStopsAtTheFirstFailedFile(t *testing.T) {
+	files := []Transcript{{Path: "a"}, {Path: "bad"}, {Path: "c"}}
+	failure := errors.New("unreadable")
+	parse := func(file Transcript) (string, error) {
+		if file.Path == "bad" {
+			return "", failure
+		}
+		return file.Path, nil
+	}
+	var merged []string
+	err := parseInOrder(files, parse, func(path string) { merged = append(merged, path) })
+	if !errors.Is(err, failure) || !slices.Equal(merged, []string{"a"}) {
+		t.Fatalf("got %v, error %v", merged, err)
 	}
 }
 
