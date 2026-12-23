@@ -113,6 +113,10 @@ in
         codedb = {
           command = "${homeDir}/bin/codedb";
           args = [ "mcp" ];
+          env = {
+            CODEDB_NO_AUTO_UPDATE = "1";
+            CODEDB_INSTALL_DEEPWIKI = "0";
+          };
           description = "Indexed repo outlines, symbol definitions (codedb_explain), call paths (codedb_callpath), and task context (codedb_context).";
         };
       } // lib.optionalAttrs hasVesalius {

@@ -323,6 +323,8 @@ ENABLE_LSP_TOOL = "1"
 CLAUDE_CODE_MAX_OUTPUT_TOKENS = "64000"
 ENABLE_PROMPT_CACHING_1H = "1"
 NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S = "9230e2bd8b24b7ac7a0ba6774c64bf0d78ecdabbdd91d0ed627b02a587bae2df"
+CODEDB_NO_AUTO_UPDATE = "1"
+CODEDB_INSTALL_DEEPWIKI = "0"
 
 [tui]
 notification_condition = "always"
@@ -400,3 +402,7 @@ enabled = false
 command = "/Users/martinfan/bin/codedb"
 args = ["mcp"]
 startup_timeout_sec = 30
+
+[mcp_servers.codedb.env]
+CODEDB_NO_AUTO_UPDATE = "1"
+CODEDB_INSTALL_DEEPWIKI = "0"

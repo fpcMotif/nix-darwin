@@ -57,6 +57,32 @@ in
       tmp=$(mktemp)
       ${pkgs.jq}/bin/jq "del(.mcpServers.codedbpro)" "$HOME/.mcp.json" > "$tmp" && mv -- "$tmp" "$HOME/.mcp.json"
     fi
+    for mcp_cfg in \
+      "$HOME/.gemini/settings.json" \
+      "$HOME/.gemini/antigravity/mcp_config.json" \
+      "$HOME/.omp/agent/mcp.json" \
+      "$HOME/.cursor/mcp.json" \
+      "$HOME/.codeium/windsurf/mcp_config.json" \
+      "$HOME/.config/devin/config.json" \
+      "$HOME/.qwen/settings.json" \
+      "$HOME/.trae/mcp.json" \
+      "$HOME/.cline/data/settings/cline_mcp_settings.json" \
+      "$HOME/.copilot/mcp-config.json" \
+      "$HOME/.kiro/settings/mcp.json" \
+      "$HOME/.mcp.json"; do
+      if [ -f "$mcp_cfg" ] && [ ! -L "$mcp_cfg" ] && ${pkgs.jq}/bin/jq -e '.mcpServers.deepwiki != null' "$mcp_cfg" >/dev/null 2>&1; then
+        tmp=$(mktemp)
+        ${pkgs.jq}/bin/jq 'del(.mcpServers.deepwiki)' "$mcp_cfg" > "$tmp" && mv -- "$tmp" "$mcp_cfg"
+      fi
+    done
+    if [ -f "$HOME/.codex/config.toml" ] && [ ! -L "$HOME/.codex/config.toml" ] && ${pkgs.gnugrep}/bin/grep -q '^\[mcp_servers\.deepwiki\]' "$HOME/.codex/config.toml" 2>/dev/null; then
+      tmp=$(mktemp)
+      ${pkgs.gawk}/bin/awk '
+        /^\[mcp_servers\.deepwiki\]/ { skip = 1; next }
+        skip && /^\[/ { skip = 0 }
+        !skip { print }
+      ' "$HOME/.codex/config.toml" > "$tmp" && mv -- "$tmp" "$HOME/.codex/config.toml"
+    fi
     # aily-md is a per-project skill (Feishu aily docs); it leaves the global pickers.
     for d in ${skillTargetDirs}; do
       if [ -L "$HOME/$d/aily-md" ]; then remove_path "$HOME/$d/aily-md"; fi
