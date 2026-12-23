@@ -2267,8 +2267,34 @@ done:
 
 typedef char *(*SegRewriter)(const char *cmd, size_t start, size_t *end);
 
+static bool bgrep_prints(const char *seg) {
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  bool prints = split_tokens_q(seg, strlen(seg), &raws, &vals);
+  bool after_prog = false;
+  for (size_t i = 0; prints && i < raws.len; i++) {
+    const char *raw = raws.items[i];
+    if (after_prog && raw[0] == '-' && raw[1] != '-' && strchr(raw, 'q')) prints = false;
+    if (raw[0] == '>' || strncmp(raw, "1>", 2) == 0) prints = false;
+    after_prog = strcmp(vals.items[i], "bgrep") == 0;
+  }
+  strlist_free(&raws);
+  strlist_free(&vals);
+  return prints;
+}
+
+static bool grep_keeps_no_match = false;
+
 static char *rewrite_grep_at(const char *cmd, size_t start, size_t *end) {
-  return grep_seg_to_bgrep(cmd + start, *end - start, NULL);
+  char *repl = grep_seg_to_bgrep(cmd + start, *end - start, NULL);
+  if (!repl || !grep_keeps_no_match) return repl;
+  if (cmd[*end + strspn(cmd + *end, " \t\r\n")] != '\0' || !bgrep_prints(repl)) return repl;
+  Buf out;
+  buf_init(&out);
+  buf_printf(&out, "%s | grep -a ''", repl);
+  free(repl);
+  return buf_take(&out);
 }
 
 static size_t segment_end(const char *cmd, size_t start) {
@@ -3237,7 +3263,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
       regfree(&sed_re);
 
+      grep_keeps_no_match = rewrite_json && !codex_mode;
       cmd = rewrite_segments(cmd, rewrite_grep_at, "grep -r -> bgrep", &rewrites);
+      grep_keeps_no_match = false;
       if (rewrite_json && is_code_mode_call(root)) {
         char *cat_dir = get_cwd_fallback(root);
         cat_rewrite_dir = cat_dir;
