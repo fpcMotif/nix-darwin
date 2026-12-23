@@ -1,6 +1,6 @@
 ---
 name: prompt-coach
-description: Coach recurring thinking or concept gaps behind weak prompts, or review prompting progress with recall.
+description: Coach recurring thinking or concept gaps behind weak prompts, or review prompting progress with Atuin threads.
 ---
 
 # Prompt coach
@@ -25,10 +25,11 @@ Each gap has a tag, a coaching move, and a self-check question the user can ask 
 1. **Count**. Count earlier cards with the same tag in this folder:
 
    ```bash
-   recall grep 'Sharper ask\*\* \(TAG\)' | rg -c 'Sharper ask'
+   folder_threads() { atuin threads list --workspace "$PWD" --exclude-subagents --style ndjson | bjq -r .atuin_id | while read -r id; do atuin threads show "$id" --style ndjson; done; }
+   folder_threads | rg -o 'Sharper ask\*\* \(TAG\)' | wc -l
    ```
 
-   The count is a floor: `recall` caps its hits and reads one folder. Done when you hold a number.
+   The count is a floor: Atuin holds only the threads it captured, and files each under the folder it last worked in. Done when you hold a number.
 
 2. **Write the card** as the report's last lines, above any What I need from you section.
 
@@ -57,7 +58,7 @@ Each gap has a tag, a coaching move, and a self-check question the user can ask 
 A `concept` or `assumption` gap is missing knowledge, and a picture teaches a model faster than a sentence. The two other tags are about the shape of the request, so they get no picture. An inline picture is enough for most ideas, so the picture stays in the reply. Count earlier lessons on the idea:
 
 ```bash
-recall grep 'Learn\*\*: \*\*IDEA' | rg -c 'Learn'
+folder_threads | rg -o 'Learn\*\*: \*\*IDEA' | wc -l
 ```
 
 | Rung | When | Delivery |
@@ -80,11 +81,11 @@ Done when the user has rewritten all three and seen the comparison.
 
 ## Progress review
 
-When the user asks how their asking has improved, run both commands in each project folder they name:
+When the user asks how their asking has improved, run both commands in each project folder they name, with `folder_threads` from step 1:
 
 ```bash
-recall grep 'Sharper ask\*\* \((outcome|framing|assumption|concept)\)'
-recall grep 'Nice ask\*\* \((outcome|framing|assumption|concept)\)'
+folder_threads | rg -o 'Sharper ask\*\* \((outcome|framing|assumption|concept)\)' | sort | uniq -c
+folder_threads | rg -o 'Nice ask\*\* \((outcome|framing|assumption|concept)\)' | sort | uniq -c
 ```
 
 Report a table with each tag's gaps and wins, name the tag with the most gaps, and give one habit for it.

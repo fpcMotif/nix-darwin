@@ -157,11 +157,6 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.gnugrep ];
     args = [ "${pkgs.martin.claude-hooks}/bin/shell-routing" ../modules/home/claude/adapter.md ];
   };
-  unit-recall = shellTest "unit-recall" {
-    script = ../modules/home/recall/recall-test.sh;
-    inputs = [ pkgs.jq pkgs.coreutils ];
-    args = [ (lib.getExe pkgs.martin.recall) ];
-  };
   unit-agent-checkout = shellTest "unit-agent-checkout" {
     script = ../modules/home/workspace-backend/agent-checkout-test.sh;
     inputs = [ pkgs.jq pkgs.git pkgs.jujutsu pkgs.coreutils pkgs.gawk pkgs.gnugrep ];

@@ -85,7 +85,6 @@ final: _prev:
     pi-coding-agent = final.callPackage ./pi-coding-agent.nix { };
     plannotator = final.callPackage ./plannotator.nix { };
     agent-checkout = final.callPackage ./agent-checkout.nix { };
-    recall = final.callPackage ./recall.nix { };
     sourcegraph-amp = final.callPackage ./sourcegraph-amp.nix { };
     droid = final.callPackage ./droid.nix { };
     uv-bin = final.callPackage ./uv-bin.nix { };

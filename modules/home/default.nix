@@ -25,7 +25,7 @@
     ./doc-lock
     ./atel
     ./signpost
-    ./recall
+    ./history
     ./jujutsu.nix
     ./workspace-backend
     ./ghostty.nix

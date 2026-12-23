@@ -45,7 +45,6 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-pr-body-guard`                | The PR body guard hook blocks `jj pr` and `gh pr create` or `edit` when the body lacks the `pr` skill's Summary, Evidence, and Merge Danger headings. |
 | `unit-context-handoff`              | The context-handoff hook passes the previous transcript path to the next session. |
 | `unit-shell-routing`                | The shell-routing hook adds the shell routes as session-start context, and CLAUDE.md does not repeat them. |
-| `unit-recall`                       | `recall` reads earlier agent sessions for the current folder. |
 | `unit-agent-checkout`               | `agent-checkout` makes a fresh JJ workspace or Git worktree for a host agent, lands its commits under `@`, and removes it. |
 | `unit-worktrunk-marker`             | `worktrunk-marker` sets Worktrunk markers only on active Git branches and skips `wt` in `.jj` repos and non-git folders with empty stdout. |
 | `unit-fast-home-files`              | The C `home-files-builder` produces the same `home-manager-files` tree as Home Manager's own bash builder: same paths, types, modes, link targets, and file contents. |
