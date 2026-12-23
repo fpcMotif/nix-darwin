@@ -62,6 +62,8 @@ in
 
     CLAUDE_CODE_NO_FLICKER = "1";
     ARTIFACTS_OPEN = "0";
+    CODEDB_NO_AUTO_UPDATE = "1";
+    CODEDB_INSTALL_DEEPWIKI = "0";
 
     OBSIDIAN_VAULT = "$HOME/Documents/obsidian";
     TERMINFO = "$HOME/.terminfo";

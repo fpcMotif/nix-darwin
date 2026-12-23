@@ -78,6 +78,7 @@ let
     "interfaces@interfaces"
     "stately@stately"
     "semguard@semguard"
+    "claude-platform@builtin"
     autoresearchPluginId
     convexPluginId
     mattpocockPluginId
@@ -470,6 +471,8 @@ let
     RIPGREP_CONFIG_PATH = "${homeDir}/.config/ripgrep/agent-config";
     READ_GUARD_MAX_LINES = "300";
     ARTIFACTS_OPEN = "0";
+    CODEDB_NO_AUTO_UPDATE = "1";
+    CODEDB_INSTALL_DEEPWIKI = "0";
   };
 
   claudeHookBins = [ "pre-bash" "read-guard" "browser-file-guard" "context-handoff" "shell-routing" "agent-guard" ];
