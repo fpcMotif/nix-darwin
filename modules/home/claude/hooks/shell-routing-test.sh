@@ -7,7 +7,7 @@ expect() { if [ "$2" != "$3" ]; then fail=$((fail + 1)); printf 'FAIL %s\n  got:
 out=$(printf '{}' | "$HOOK")
 expect "event name" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.hookEventName)" "SessionStart"
 expect "context carries surviving routes" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Edit/Write") and contains("uv run") and contains("jj/jj pr") and contains("PIPESTATUS")')" true
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Edit/Write") and contains("uv run") and contains("bun for JS scripts") and contains("jj/jj pr") and contains("PIPESTATUS")')" true
 expect "context names the command rewrites" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("cd->z") and contains("cp->fcp") and contains("sed -n->bat") and contains("grep -r->bgrep") and contains("fd->bfd")')" true
 expect "context says cd and grep -r are rewritten, not denied" \

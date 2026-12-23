@@ -4,7 +4,7 @@
 - In `.jj`, use `jj`, offer "Land it" (`wrap_up`), run `jj pr` (`jj`/`pr` skills, `Co-Authored-By` in `-m`, `"Generated with"` in `-F`).
 - Act on "can you"/"help me" directly. Read before overwrite/delete/push. Report denied commands. Secrets via `process.env`/`.env`. Batch repo checks, multi-span reads, and pipelines via `swarm-run verify`, `swarm-run spans`, `swarm-run cmd`, or `dag -`; for wave-parallel background subagents (<=12), pack briefs via `swarm-run recon` and pass `swarm-run gate -` before `agent-checkout land` (see the `fast-orchestration` skill). Test assumption after 2 failed fixes. `commit`/`push`/`land` run no tests; `jj pr` runs `hk check` itself.
 - In `REPL`, `$` without `.timeout(ms)` backgrounds after 15s, whatever the tool description says. Set `.timeout(ms)` above the expected runtime for builds, tests, and benchmarks (`120000` for compiles, `600000` for Nix builds). If `.running` is set, wait with `Poll`, then read its output file.
-- `bun`/`bunx` JS (`pnpm` if needed, no `npm`/`npx`/`yarn`), `uv run` Py, `mbx build` Rust.
+- `bun`/`bunx` JS (`bun FILE` for scripts, `pnpm` if needed, no `node`/`npm`/`npx`/`yarn`), `uv run` Py, `mbx build` Rust.
 - Quick mid-conversation flows use ASCII in `text` (final report figures use Mermaid).
 ```text
 ┌─┐ ┌─┐
