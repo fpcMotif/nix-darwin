@@ -54,6 +54,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-signpost`                     | The C `signpost` binary, run against a local mock of the Gemini endpoint, keeps at most three skills over the threshold, adds a search hint only when code is needed, names Vesalius in TS/Swift repos and CodeDB elsewhere, sorts skills as `localeCompare` does, rounds as `toFixed` does, and stays silent for slash commands, short prompts, a missing key, or an API error. |
 | `unit-swarm-run`                    | Exercises `swarm-run` `dag`, `--resume`, `fanout` schema validation/retries, artifact completeness enforcement, and `bench` speedup inside the Nix sandbox. |
 | `unit-comment-lint`                 | Runs the comment-lint fixtures, then lints the comments in every flake `.nix` file. |
+| `unit-gh-repo-facts`                | Drives `gh-repo-facts` against a stub `gh`: missing repos, disabled issues, read retries, and branch creation after lost replies. |
 | `unit-jj-pr`                        | Drives `jj pr` against a stub `gh` and a bare remote: open, stack, update, retarget, path-limited commits, and `--land` keeping edits in `@`. |
 | `unit-workspace-backend-lifecycle`  | Drives `wt` and `djo` through create, switch, list, remove, hooks, and a backend switch in disposable repositories, with host "f"'s shipped config. |
 | `unit-tests-readme`                 | This table names every registered check, and no check that is not registered. |
