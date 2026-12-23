@@ -33,7 +33,7 @@ func RunFlow(path, format string) error {
 	project := ""
 	nodesByID := make(map[string]*FlowEntry)
 	ordered := make([]*FlowEntry, 0)
-	fileStats, err := ParseFile(path, project, func(record *Record, ctx ParseContext) error {
+	fileStats, err := ParseFile(path, project, nil, func(record *Record, ctx ParseContext) error {
 		id := record.UUID
 		if id == "" {
 			id = fmt.Sprintf("line:%d", ctx.Line)

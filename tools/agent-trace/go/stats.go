@@ -100,10 +100,12 @@ func RunStats(root, format string) error {
 	return stats.PrintTable()
 }
 
+var statsKeys = readKeys{"type", "sessionid", "requestid", "id", "model", "name"}
+
 func fileStats(file Transcript) (*StatsAggregate, error) {
 	stats := NewStats("")
 	project := stats.project(file.Project)
-	parsed, err := ParseFile(file.Path, file.Project, func(record *Record, ctx ParseContext) error {
+	parsed, err := ParseFile(file.Path, file.Project, statsKeys, func(record *Record, ctx ParseContext) error {
 		stats.AddRecord(record, ctx)
 		return nil
 	})

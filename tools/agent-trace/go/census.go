@@ -130,6 +130,8 @@ type censusReader struct {
 	model    string
 }
 
+var censusKeys = readKeys{"type", "timestamp", "id", "model", "content", "text", "name", "tool_use_id", "command", "file_path"}
+
 var refusalPattern = regexp.MustCompile(`(?s)^(?:PreToolUse|PostToolUse):?[\w|]* hook error: (?:\[([^\]]+)\]: ?)?(.*)`)
 
 func readCensus(path, home string, window censusWindow) (*fileCensus, error) {
@@ -144,10 +146,11 @@ func readCensus(path, home string, window censusWindow) (*fileCensus, error) {
 		uses:     make(map[string]toolUse),
 		position: make(map[string]int),
 	}
+	long := blanker{keys: censusKeys}
 	err := scanLines(path, func(_ int, line []byte) error {
 		var row censusRow
 		var mismatch *json.UnmarshalTypeError
-		if err := json.Unmarshal(line, &row); err != nil && !errors.As(err, &mismatch) {
+		if err := json.Unmarshal(long.cut(line), &row); err != nil && !errors.As(err, &mismatch) {
 			return nil
 		}
 		r.addRow(&row)
