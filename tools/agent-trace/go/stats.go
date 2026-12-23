@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"sort"
 	"text/tabwriter"
@@ -37,7 +38,7 @@ type StatsAggregate struct {
 	sessions         map[string]struct{}      `json:"-"`
 	calls            map[callUsageKey]*TokenTotals
 	unkeyedTokens    TokenTotals
-	seenModels       map[callUsageKey]struct{}
+	callModels       map[callUsageKey]string
 }
 
 type ProjectStats struct {
@@ -64,7 +65,7 @@ func NewStats(root string) *StatsAggregate {
 		Projects:      make(map[string]*ProjectStats),
 		sessions:      make(map[string]struct{}),
 		calls:         make(map[callUsageKey]*TokenTotals),
-		seenModels:    make(map[callUsageKey]struct{}),
+		callModels:    make(map[callUsageKey]string),
 	}
 }
 
@@ -82,20 +83,12 @@ func (s *StatsAggregate) project(name string) *ProjectStats {
 }
 
 func RunStats(root, format string) error {
-	stats := NewStats(root)
-	err := WalkTranscripts(root, func(path, project string) error {
-		stats.Files++
-		projectStats := stats.project(project)
-		projectStats.Files++
-		fileStats, err := ParseFile(path, project, func(record *Record, ctx ParseContext) error {
-			stats.AddRecord(record, ctx)
-			return nil
-		})
-		stats.Malformed += fileStats.Malformed
-		projectStats.Malformed += fileStats.Malformed
-		return err
-	})
+	files, err := ListTranscripts(root)
 	if err != nil {
+		return err
+	}
+	stats := NewStats(root)
+	if err := parseInOrder(files, fileStats, stats.Merge); err != nil {
 		return err
 	}
 	stats.Finish()
@@ -105,6 +98,68 @@ func RunStats(root, format string) error {
 		return encoder.Encode(stats)
 	}
 	return stats.PrintTable()
+}
+
+func fileStats(file Transcript) (*StatsAggregate, error) {
+	stats := NewStats("")
+	project := stats.project(file.Project)
+	parsed, err := ParseFile(file.Path, file.Project, func(record *Record, ctx ParseContext) error {
+		stats.AddRecord(record, ctx)
+		return nil
+	})
+	stats.Files, project.Files = 1, 1
+	stats.Malformed, project.Malformed = parsed.Malformed, parsed.Malformed
+	return stats, err
+}
+
+func (s *StatsAggregate) Merge(later *StatsAggregate) {
+	s.Files += later.Files
+	s.Records += later.Records
+	s.Malformed += later.Malformed
+	s.APIErrors += later.APIErrors
+	s.ToolResultErrors += later.ToolResultErrors
+	addCounts(s.RecordsByType, later.RecordsByType)
+	addCounts(s.ToolUses, later.ToolUses)
+	addCounts(s.Models, later.Models)
+	maps.Copy(s.sessions, later.sessions)
+	mergeCalls(s.calls, later.calls)
+	s.unkeyedTokens.add(later.unkeyedTokens)
+	for key, model := range later.callModels {
+		if _, seen := s.callModels[key]; !seen {
+			s.callModels[key] = model
+		}
+	}
+	for name, project := range later.Projects {
+		s.project(name).merge(project)
+	}
+}
+
+func (p *ProjectStats) merge(later *ProjectStats) {
+	p.Files += later.Files
+	p.Records += later.Records
+	p.Malformed += later.Malformed
+	p.APIErrors += later.APIErrors
+	p.ToolResultErrors += later.ToolResultErrors
+	addCounts(p.RecordsByType, later.RecordsByType)
+	maps.Copy(p.sessions, later.sessions)
+	mergeCalls(p.calls, later.calls)
+	p.unkeyedTokens.add(later.unkeyedTokens)
+}
+
+func addCounts(counts, more map[string]int) {
+	for key, value := range more {
+		counts[key] += value
+	}
+}
+
+func mergeCalls(calls, later map[callUsageKey]*TokenTotals) {
+	for key, tokens := range later {
+		if entry := calls[key]; entry != nil {
+			entry.raise(*tokens)
+		} else {
+			calls[key] = tokens
+		}
+	}
 }
 
 func (s *StatsAggregate) AddRecord(record *Record, ctx ParseContext) {
@@ -127,9 +182,8 @@ func (s *StatsAggregate) AddRecord(record *Record, ctx ParseContext) {
 				s.Models[record.Message.Model]++
 			} else {
 				mk := callUsageKey{sessionID: sessionID, callID: callKey}
-				if _, seen := s.seenModels[mk]; !seen {
-					s.seenModels[mk] = struct{}{}
-					s.Models[record.Message.Model]++
+				if _, seen := s.callModels[mk]; !seen {
+					s.callModels[mk] = record.Message.Model
 				}
 			}
 		}
@@ -153,6 +207,9 @@ func (s *StatsAggregate) Finish() {
 	s.Sessions = len(s.sessions)
 	s.Calls = len(s.calls)
 	s.Tokens = sumTokens(s.unkeyedTokens, s.calls)
+	for _, model := range s.callModels {
+		s.Models[model]++
+	}
 	for _, project := range s.Projects {
 		project.Sessions = len(project.sessions)
 		project.Calls = len(project.calls)
@@ -165,7 +222,7 @@ func recordUsage(calls map[callUsageKey]*TokenTotals, unkeyed *TokenTotals, sess
 		return
 	}
 	if callID == "" {
-		addUsage(unkeyed, usage)
+		unkeyed.add(usage.totals())
 		return
 	}
 	key := callUsageKey{sessionID: sessionID, callID: callID}
@@ -174,51 +231,38 @@ func recordUsage(calls map[callUsageKey]*TokenTotals, unkeyed *TokenTotals, sess
 		entry = &TokenTotals{}
 		calls[key] = entry
 	}
-	mergeMaxUsage(entry, usage)
+	entry.raise(usage.totals())
 }
 
-func mergeMaxUsage(tokens *TokenTotals, usage *Usage) {
-	if usage.InputTokens != nil && *usage.InputTokens > tokens.Input {
-		tokens.Input = *usage.InputTokens
+func (u *Usage) totals() TokenTotals {
+	return TokenTotals{
+		Input:         u.InputTokens,
+		Output:        u.OutputTokens,
+		CacheRead:     u.CacheReadInputTokens,
+		CacheCreation: u.CacheCreationInputTokens,
 	}
-	if usage.OutputTokens != nil && *usage.OutputTokens > tokens.Output {
-		tokens.Output = *usage.OutputTokens
-	}
-	if usage.CacheReadInputTokens != nil && *usage.CacheReadInputTokens > tokens.CacheRead {
-		tokens.CacheRead = *usage.CacheReadInputTokens
-	}
-	if usage.CacheCreationInputTokens != nil && *usage.CacheCreationInputTokens > tokens.CacheCreation {
-		tokens.CacheCreation = *usage.CacheCreationInputTokens
-	}
+}
+
+func (t *TokenTotals) raise(other TokenTotals) {
+	t.Input = max(t.Input, other.Input)
+	t.Output = max(t.Output, other.Output)
+	t.CacheRead = max(t.CacheRead, other.CacheRead)
+	t.CacheCreation = max(t.CacheCreation, other.CacheCreation)
+}
+
+func (t *TokenTotals) add(other TokenTotals) {
+	t.Input += other.Input
+	t.Output += other.Output
+	t.CacheRead += other.CacheRead
+	t.CacheCreation += other.CacheCreation
 }
 
 func sumTokens(base TokenTotals, calls map[callUsageKey]*TokenTotals) TokenTotals {
 	total := base
 	for _, entry := range calls {
-		total.Input += entry.Input
-		total.Output += entry.Output
-		total.CacheRead += entry.CacheRead
-		total.CacheCreation += entry.CacheCreation
+		total.add(*entry)
 	}
 	return total
-}
-
-func addUsage(tokens *TokenTotals, usage *Usage) {
-	if usage == nil {
-		return
-	}
-	if usage.InputTokens != nil {
-		tokens.Input += *usage.InputTokens
-	}
-	if usage.OutputTokens != nil {
-		tokens.Output += *usage.OutputTokens
-	}
-	if usage.CacheReadInputTokens != nil {
-		tokens.CacheRead += *usage.CacheReadInputTokens
-	}
-	if usage.CacheCreationInputTokens != nil {
-		tokens.CacheCreation += *usage.CacheCreationInputTokens
-	}
 }
 
 func (s *StatsAggregate) PrintTable() error {

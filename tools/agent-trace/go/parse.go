@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 )
 
 const maxScanTokenSize = 512 * 1024 * 1024
@@ -28,57 +30,98 @@ type FileParseStats struct {
 
 type RecordVisitor func(*Record, ParseContext) error
 
-func ParseFile(path, project string, visit RecordVisitor) (FileParseStats, error) {
-	stats := FileParseStats{Path: path, Project: project}
+func scanLines(path string, visit func(lineNo int, line []byte) error) error {
 	file, err := os.Open(path)
 	if err != nil {
-		return stats, err
+		return err
 	}
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 1024*1024), maxScanTokenSize)
-	lineNo := 0
-	for scanner.Scan() {
-		lineNo++
+	for lineNo := 1; scanner.Scan(); lineNo++ {
 		line := scanner.Bytes()
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		record := &Record{}
-		if err := json.Unmarshal(line, record); err != nil {
-			stats.Malformed++
-			continue
-		}
-		stats.Records++
-		if visit != nil {
-			if err := visit(record, ParseContext{Path: path, Project: project, Line: lineNo}); err != nil {
-				return stats, err
-			}
+		if err := visit(lineNo, line); err != nil {
+			return err
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return stats, fmt.Errorf("scan %s: %w", path, err)
+		return fmt.Errorf("scan %s: %w", path, err)
 	}
-	return stats, nil
+	return nil
 }
 
-func WalkTranscripts(root string, visit func(path, project string) error) error {
+func ParseFile(path, project string, visit RecordVisitor) (FileParseStats, error) {
+	stats := FileParseStats{Path: path, Project: project}
+	err := scanLines(path, func(lineNo int, line []byte) error {
+		record := &Record{}
+		if err := json.Unmarshal(line, record); err != nil {
+			stats.Malformed++
+			return nil
+		}
+		stats.Records++
+		return visit(record, ParseContext{Path: path, Project: project, Line: lineNo})
+	})
+	return stats, err
+}
+
+type Transcript struct {
+	Path    string
+	Project string
+}
+
+func parseInOrder[T any](files []Transcript, parse func(Transcript) (T, error), merge func(T)) error {
+	type result struct {
+		value T
+		err   error
+	}
+	results := make([]chan result, len(files))
+	for i := range results {
+		results[i] = make(chan result, 1)
+	}
+	var next atomic.Int64
+	for range min(runtime.GOMAXPROCS(0), len(files)) {
+		go func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(files) {
+					return
+				}
+				value, err := parse(files[i])
+				results[i] <- result{value, err}
+			}
+		}()
+	}
+	for _, ready := range results {
+		parsed := <-ready
+		if parsed.err != nil {
+			return parsed.err
+		}
+		merge(parsed.value)
+	}
+	return nil
+}
+
+func ListTranscripts(root string) ([]Transcript, error) {
 	root = expandPath(root)
 	info, err := os.Stat(root)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !info.IsDir() {
 		if strings.HasSuffix(info.Name(), ".jsonl") {
-			return visit(root, filepath.Base(filepath.Dir(root)))
+			return []Transcript{{Path: root, Project: filepath.Base(filepath.Dir(root))}}, nil
 		}
-		return nil
+		return nil, nil
 	}
 
 	root = filepath.Clean(root)
 	rootIsProject := hasDirectJSONL(root)
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+	var files []Transcript
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -100,8 +143,10 @@ func WalkTranscripts(root string, visit func(path, project string) error) error 
 		if !rootIsProject && depth >= 2 {
 			project = strings.Split(rel, string(os.PathSeparator))[0]
 		}
-		return visit(path, project)
+		files = append(files, Transcript{Path: path, Project: project})
+		return nil
 	})
+	return files, err
 }
 
 func hasDirectJSONL(root string) bool {

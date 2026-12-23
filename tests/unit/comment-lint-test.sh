@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-LINT=$(realpath "${1:-$(dirname "$0")/../../scripts/comment-lint.sh}")
+DOC_LOCK=${1:-doc-lock}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail=0 n=0
@@ -17,7 +17,7 @@ report() {
 check_case() {
   local want_rc=$1 want_pattern=$2 name=$3 src=$4 file="$tmp/case.nix" out rc got=ok
   printf '%s' "$src" >"$file"
-  out=$("$LINT" "$file" 2>&1)
+  out=$("$DOC_LOCK" lint "$file" 2>&1)
   rc=$?
   if [ "$rc" -ne "$want_rc" ]; then
     got="rc($rc)"
@@ -35,7 +35,7 @@ check_case 1 'orphan comment' "hard fail on orphan before closing brace" $'{\n  
 check_case 0 'history words' "candidate on history words" $'{\n  # The old hotkey daemon was retired after the conflict.\n  enable = false;\n}\n'
 check_case 0 'shares words with next line \(model, subagent\)' "candidate on repeated identifier words" $'{\n  # Default model for subagents\n  CLAUDE_CODE_SUBAGENT_MODEL = "haiku";\n}\n'
 
-cand_only=$("$LINT" --candidates "$tmp/case.nix")
+cand_only=$("$DOC_LOCK" lint --candidates "$tmp/case.nix")
 report "--candidates flag emits candidate lines only" 1 "$(grep -c 'shares words with next line (model, subagent)' <<<"$cand_only")" "$cand_only"
 
 echo "comment-lint-test: $((n - fail))/$n passed"
