@@ -1266,6 +1266,94 @@ static void collect_write_targets(const StrList *segs, const char *filter_pat, b
   regfree(&pref_re);
 }
 
+static bool offset_in_quotes(const char *s, size_t pos);
+
+static char *cd_operand(const char *p, const char **end) {
+  Buf b;
+  buf_init(&b);
+  char quote = 0;
+  for (; *p; p++) {
+    if (quote) {
+      if (*p == quote) {
+        quote = 0;
+        continue;
+      }
+    } else if (*p == '\'' || *p == '"') {
+      quote = *p;
+      continue;
+    } else if (strchr(" \t\n;&|()<>", *p)) {
+      break;
+    }
+    buf_putc(&b, *p);
+  }
+  *end = p;
+  return buf_take(&b);
+}
+
+static size_t and_chain_end(const char *cmd, size_t from) {
+  size_t i = from;
+  for (; cmd[i]; i++) {
+    char c = cmd[i];
+    char next = cmd[i + 1];
+    if (c != ';' && c != '\n' && c != '&' && c != '|') continue;
+    if (offset_in_quotes(cmd, i)) continue;
+    if (c == '&' && next == '&') {
+      i++;
+      continue;
+    }
+    if (c == '&' && (next == '>' || (i > 0 && cmd[i - 1] == '>'))) continue;
+    if (c == '|' && next != '|') continue;
+    break;
+  }
+  return i;
+}
+
+static bool relative_writes_in_scratch(const char *cmd, const regex_t *scratch_re) {
+  regex_t cd_re, redir_re;
+  regcomp(&cd_re, "(^|[;&|({[:space:]])(cd|z|pushd|popd)([[:space:]]|$)", REG_EXTENDED);
+  regcomp(&redir_re, ">>?[[:space:]]*[^&[:space:]>/]|(^|[;&|[:space:]])tee[[:space:]]+(-a[[:space:]]+)?[^-[:space:]/<]", REG_EXTENDED | REG_NOSUB);
+  size_t pos = 0;
+  size_t stop = strlen(cmd);
+  bool entered = false;
+  bool ok = true;
+  regmatch_t m[3];
+
+  while (ok && pos < stop && regexec(&cd_re, cmd + pos, 3, m, pos ? REG_NOTBOL : 0) == 0) {
+    size_t at = pos + (size_t)m[2].rm_so;
+    size_t after = pos + (size_t)m[2].rm_eo;
+    pos = after;
+    if (at >= stop) break;
+    if (offset_in_quotes(cmd, at)) continue;
+
+    size_t p = at;
+    while (p > 0 && (cmd[p - 1] == ' ' || cmd[p - 1] == '\t')) p--;
+    bool chained = p >= 2 && cmd[p - 1] == '&' && cmd[p - 2] == '&';
+    bool starts = p == 0 || cmd[p - 1] == ';' || cmd[p - 1] == '\n';
+
+    const char *end;
+    char *dir = cd_operand(cmd + after + strspn(cmd + after, " \t"), &end);
+    end += strspn(end, " \t");
+    bool plain = dir && dir[0] && !strpbrk(dir, "$`\\") && !strstr(dir, "..");
+    bool inside = plain && (dir[0] == '/' ? regexec(scratch_re, dir, 0, NULL, 0) == 0
+                                          : entered && cmd[at] == 'c' && !strchr("-~", dir[0]));
+    free(dir);
+    ok = inside && cmd[at] != 'p' && (chained || (!entered && starts)) && strncmp(end, "&&", 2) == 0;
+
+    if (ok && !entered) {
+      entered = true;
+      stop = and_chain_end(cmd, after);
+      char *head = xstrdup_n(cmd, at);
+      ok = regexec(&redir_re, head, 0, NULL, 0) != 0;
+      free(head);
+    }
+  }
+
+  ok = ok && entered && regexec(&redir_re, cmd + stop, 0, NULL, 0) != 0;
+  regfree(&cd_re);
+  regfree(&redir_re);
+  return ok;
+}
+
 static bool writes_only_scratch(const StrList *targets, const char *cmd) {
   regex_t var_re, scratch_re;
   regcomp(&var_re, "^\\$\\{?([A-Za-z_][A-Za-z0-9_]*)\\}?(/.*)?$", REG_EXTENDED);
@@ -1303,7 +1391,10 @@ static bool writes_only_scratch(const StrList *targets, const char *cmd) {
       free(target);
       target = buf_take(&combined);
     }
-    if (strstr(target, "..") != NULL || regexec(&scratch_re, target, 0, NULL, 0) != 0) {
+    bool relative = target[0] && !strchr("/~-", target[0]) && !strpbrk(target, "$`");
+    bool in_scratch = regexec(&scratch_re, target, 0, NULL, 0) == 0 ||
+                      (relative && relative_writes_in_scratch(cmd, &scratch_re));
+    if (strstr(target, "..") != NULL || !in_scratch) {
       free(target);
       ok = false;
       break;
@@ -3279,18 +3370,23 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
     if (!enforce_cosmetic && strstr(cmd, "/nix/store") == NULL) {
       regex_t cp_re;
-      regcomp(&cp_re, "(^|[;&|][[:space:]]*)cp([[:space:]]+-[rRpa]+)*[[:space:]]+([^-[:space:]])", REG_EXTENDED);
-      while (regexec(&cp_re, cmd, 4, m, 0) == 0) {
-        Buf r;
-        buf_init(&r);
-        buf_put_n(&r, cmd + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-        buf_put(&r, "fcp ");
-        buf_put_n(&r, cmd + m[3].rm_so, (size_t)(m[3].rm_eo - m[3].rm_so));
-        char *next = replace_span(cmd, m[0].rm_so, m[0].rm_eo, r.data);
-        buf_free(&r);
+      regcomp(&cp_re,
+              "(^|[;&|][[:space:]]*)(cp([[:space:]]+-[rRpa]+)*|fcp([[:space:]]+-[rRpaf]+)+)[[:space:]]+([^-[:space:]])",
+              REG_EXTENDED);
+      size_t cp_off = 0;
+      while (cp_off < strlen(cmd) && regexec(&cp_re, cmd + cp_off, 6, m, cp_off ? REG_NOTBOL : 0) == 0) {
+        size_t so = cp_off + (size_t)m[2].rm_so;
+        size_t eo = cp_off + (size_t)m[5].rm_so;
+        if (offset_in_quotes(cmd, so)) {
+          cp_off = eo;
+          continue;
+        }
+        bool was_fcp = cmd[so] == 'f';
+        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, "fcp ");
+        cp_off = so + strlen("fcp ");
         free(cmd);
         cmd = next;
-        strlist_push_unique(&rewrites, "cp [-rRpa] -> fcp");
+        strlist_push_unique(&rewrites, was_fcp ? "fcp -R -> fcp (it takes no flags)" : "cp [-rRpa] -> fcp");
       }
       regfree(&cp_re);
     }
