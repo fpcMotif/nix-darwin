@@ -1287,12 +1287,17 @@ static void scan_nix(const char *s, size_t len, CommentList *cl) {
     int brace_depth;
     int return_mode;
   } NixInterp;
+  static const unsigned char mode_stops[256] = {
+    ['#'] = 1, ['/'] = 1, ['{'] = 1, ['}'] = 1, ['"'] = 1 | 2, ['\\'] = 2, ['$'] = 2 | 4, ['\''] = 1 | 4,
+  };
   NixInterp stack[64];
   int top = 0;
   int mode = 0;
   size_t i = 0;
 
   while (i < len) {
+    while (i < len && !(mode_stops[(unsigned char)s[i]] & (1 << mode))) i++;
+    if (i == len) break;
     if (mode == 1) {
       if (s[i] == '\\') {
         i += (i + 1 < len) ? 2 : 1;
@@ -4060,48 +4065,63 @@ static char *comment_prose(const char *text) {
   return buf_take(&out);
 }
 
-static void push_stem(TextList *words, const char *s, size_t len) {
+static bool is_upper_ascii(char c) { return c >= 'A' && c <= 'Z'; }
+static bool is_lower_ascii(char c) { return c >= 'a' && c <= 'z'; }
+static bool is_digit_ascii(char c) { return c >= '0' && c <= '9'; }
+
+static bool starts_word(Span t, size_t i) {
+  if (!is_upper_ascii(t.s[i])) return false;
+  char prev = t.s[i - 1];
+  return is_lower_ascii(prev) || (is_upper_ascii(prev) && i + 1 < t.len && is_lower_ascii(t.s[i + 1]));
+}
+
+static bool next_word(Span t, size_t *at, Span *word) {
+  while (*at < t.len) {
+    size_t from = *at, end = from;
+    while (end < t.len && (is_upper_ascii(t.s[end]) || is_lower_ascii(t.s[end])) &&
+           !(end > from && starts_word(t, end))) end++;
+    *at = end > from ? end : from + 1;
+    *word = (Span){ t.s + from, end - from };
+    if (word->len >= 3) return true;
+  }
+  return false;
+}
+
+static size_t stem_len(Span word) {
+  char last = word.s[word.len - 1];
+  return word.len >= 4 && (last == 's' || last == 'S') ? word.len - 1 : word.len;
+}
+
+static bool mentions_stem(Span t, const char *stem) {
+  size_t len = strlen(stem), at = 0;
+  for (Span word; next_word(t, &at, &word);) {
+    if (stem_len(word) == len && ascii_ieq_n(word.s, stem, len)) return true;
+  }
+  return false;
+}
+
+static void push_stem(TextList *words, Span word) {
   static const char *const stopwords[] = {
     "the", "and", "for", "with", "from", "that", "this", "not", "are", "was", "were", "have", "has", "had",
     "into", "only", "when", "all", "use", "uses", "used", "via", "per", "let", "rec", "true", "false", "null",
     "pkgs", "lib", "config", "options", "types", "mkif", "mkoption", "mkforce", "mkdefault", "mkmerge",
     "inherit", "import",
   };
-  if (len < 3) return;
-  char *word = xstrdup_n(s, len);
-  for (char *p = word; *p; p++) *p = (char)tolower((unsigned char)*p);
-  if (len >= 4 && word[len - 1] == 's') word[len - 1] = '\0';
-  bool skip = text_has(words, word);
-  for (size_t i = 0; !skip && i < sizeof(stopwords) / sizeof(stopwords[0]); i++) skip = strcmp(word, stopwords[i]) == 0;
+  char *stem = xstrdup_n(word.s, stem_len(word));
+  for (char *p = stem; *p; p++) *p = (char)tolower((unsigned char)*p);
+  bool skip = text_has(words, stem);
+  for (size_t i = 0; !skip && i < sizeof(stopwords) / sizeof(stopwords[0]); i++) skip = strcmp(stem, stopwords[i]) == 0;
   if (skip) {
-    free(word);
+    free(stem);
   } else {
-    text_push(words, word);
+    text_push(words, stem);
   }
 }
 
-static bool is_upper_ascii(char c) { return c >= 'A' && c <= 'Z'; }
-static bool is_lower_ascii(char c) { return c >= 'a' && c <= 'z'; }
-static bool is_digit_ascii(char c) { return c >= '0' && c <= '9'; }
-
 static TextList word_stems(Span t) {
   TextList words = { 0 };
-  size_t from = 0;
-  for (size_t i = 0; i < t.len; i++) {
-    char c = t.s[i];
-    if (!is_upper_ascii(c) && !is_lower_ascii(c)) {
-      push_stem(&words, t.s + from, i - from);
-      from = i + 1;
-      continue;
-    }
-    if (!is_upper_ascii(c) || i == from) continue;
-    char prev = t.s[i - 1];
-    if (is_lower_ascii(prev) || (is_upper_ascii(prev) && i + 1 < t.len && is_lower_ascii(t.s[i + 1]))) {
-      push_stem(&words, t.s + from, i - from);
-      from = i;
-    }
-  }
-  if (from < t.len) push_stem(&words, t.s + from, t.len - from);
+  size_t at = 0;
+  for (Span word; next_word(t, &at, &word);) push_stem(&words, word);
   if (words.len > 1) qsort(words.items, words.len, sizeof(char *), cmp_text);
   return words;
 }
@@ -4141,7 +4161,9 @@ static bool has_history_words(const char *s) {
   };
   size_t len = strlen(s);
   for (size_t i = 0; i < len; i++) {
+    char lead = (char)tolower((unsigned char)s[i]);
     for (size_t k = 0; k < sizeof(phrases) / sizeof(phrases[0]); k++) {
+      if (phrases[k][0] != lead) continue;
       size_t n = strlen(phrases[k]);
       if (i + n > len || !ascii_ieq_n(s + i, phrases[k], n) || next_is_word(s, len, i + n)) continue;
       if (phrases[k][0] == '(' || !prev_is_word(s, i)) return true;
@@ -4153,31 +4175,22 @@ static bool has_history_words(const char *s) {
 typedef struct {
   uint32_t start;
   uint32_t end;
+  size_t tail;
   bool inline_code;
   Buf text;
 } CommentBlock;
 
-typedef struct {
-  Span *items;
-  size_t len;
-} LineList;
-
-static LineList split_lines(const char *src, size_t len) {
-  LineList lines = { NULL, 1 };
-  for (size_t i = 0; i < len; i++) lines.len += src[i] == '\n';
-  lines.items = xmalloc(lines.len * sizeof(Span));
-  size_t from = 0;
-  for (size_t k = 0; k < lines.len; k++) {
-    const char *nl = from < len ? memchr(src + from, '\n', len - from) : NULL;
-    size_t end = nl ? (size_t)(nl - src) : len;
-    lines.items[k] = (Span){ src + from, end - from };
-    from = end + 1;
-  }
-  return lines;
+static Span line_around(Span src, size_t pos) {
+  size_t from = pos;
+  while (from > 0 && src.s[from - 1] != '\n') from--;
+  const char *nl = memchr(src.s + pos, '\n', src.len - pos);
+  size_t end = nl ? (size_t)(nl - src.s) : src.len;
+  return (Span){ src.s + from, end - from };
 }
 
-static Span line_at(const LineList *lines, size_t i) {
-  return i < lines->len ? lines->items[i] : (Span){ "", 0 };
+static Span line_after(Span src, size_t pos) {
+  const char *nl = memchr(src.s + pos, '\n', src.len - pos);
+  return nl ? line_around(src, (size_t)(nl - src.s) + 1) : (Span){ "", 0 };
 }
 
 static void add_reason(Buf *reasons, const char *sep, const char *reason) {
@@ -4185,8 +4198,8 @@ static void add_reason(Buf *reasons, const char *sep, const char *reason) {
   buf_put(reasons, reason);
 }
 
-static void judge_block(const char *path, const LineList *lines, const CommentBlock *b, TextList *hard, TextList *candidates) {
-  Span next = trim_span(line_at(lines, (size_t)b->end + 1));
+static void judge_block(const char *path, Span src, const CommentBlock *b, TextList *hard, TextList *candidates) {
+  Span next = trim_span(line_after(src, b->tail));
   char *prose = comment_prose(b->text.data);
   uint32_t count = b->end - b->start + 1;
   Buf fails, hints;
@@ -4200,11 +4213,10 @@ static void judge_block(const char *path, const LineList *lines, const CommentBl
   if (has_history_words(b->text.data)) add_reason(&hints, "; ", "history words");
   if (!b->inline_code) {
     TextList named = binding_stems(next);
-    TextList said = word_stems((Span){ prose, strlen(prose) });
     Buf shared;
     buf_init(&shared);
-    for (size_t i = 0; i < said.len; i++) {
-      if (text_has(&named, said.items[i])) add_reason(&shared, ", ", said.items[i]);
+    for (size_t i = 0; i < named.len; i++) {
+      if (mentions_stem((Span){ prose, strlen(prose) }, named.items[i])) add_reason(&shared, ", ", named.items[i]);
     }
     if (shared.len > 0) {
       add_reason(&hints, "; ", "shares words with next line (");
@@ -4212,7 +4224,6 @@ static void judge_block(const char *path, const LineList *lines, const CommentBl
     }
     buf_free(&shared);
     text_free(&named);
-    text_free(&said);
   }
   if (fails.len > 0) {
     Buf row;
@@ -4232,46 +4243,43 @@ static void judge_block(const char *path, const LineList *lines, const CommentBl
   free(prose);
 }
 
-static void lint_file(const char *path, const char *shown, TextList *hard, TextList *candidates) {
+static void lint_file(const char *path, const char *shown, Buf *file, TextList *hard, TextList *candidates) {
   Lang lang = language_for_path(path);
-  if (lang == LANG_NONE || !is_file(path)) return;
-  size_t len = 0;
-  char *source = read_file_all(path, &len);
-  if (!source) return;
+  if (lang == LANG_NONE || !read_regular(path, file)) return;
+  Span src = { file->data, file->len };
   CommentList raw, code;
-  scan_comments(lang, source, len, &raw);
+  scan_comments(lang, src.s, src.len, &raw);
   filter_code_comments(&raw, &code);
   clist_free(&raw);
-  LineList lines = split_lines(source, len);
   CommentBlock block = { 0 };
   bool open = false;
   for (size_t i = 0; i < code.len; i++) {
     const Comment *c = &code.items[i];
-    Span first = line_at(&lines, c->start_line);
-    Span last = line_at(&lines, c->end_line);
+    Span first = line_around(src, c->start);
+    Span last = line_around(src, c->end);
     size_t before = column_offset(first, c->start_col);
     size_t after = column_offset(last, c->end_col);
     bool inline_code = trim_span((Span){ first.s, before }).len > 0 ||
                        trim_span((Span){ last.s + after, last.len - after }).len > 0;
     if (open && !block.inline_code && !inline_code && c->start_line == block.end + 1) {
       block.end = c->end_line;
+      block.tail = c->end;
       buf_putc(&block.text, '\n');
       buf_put(&block.text, c->text);
       continue;
     }
-    if (open) judge_block(shown, &lines, &block, hard, candidates);
+    if (open) judge_block(shown, src, &block, hard, candidates);
     buf_free(&block.text);
     block.start = c->start_line;
     block.end = c->end_line;
+    block.tail = c->end;
     block.inline_code = inline_code;
     buf_put(&block.text, c->text);
     open = true;
   }
-  if (open) judge_block(shown, &lines, &block, hard, candidates);
+  if (open) judge_block(shown, src, &block, hard, candidates);
   buf_free(&block.text);
-  free(lines.items);
   clist_free(&code);
-  free(source);
 }
 
 static void find_nix_files(const char *dir, TextList *out) {
@@ -4282,20 +4290,17 @@ static void find_nix_files(const char *dir, TextList *out) {
     bool skip = strncmp(e->d_name, "result", 6) == 0;
     for (size_t i = 0; !skip && i < sizeof(pruned) / sizeof(pruned[0]); i++) skip = strcmp(e->d_name, pruned[i]) == 0;
     if (skip) continue;
+    unsigned char type = entry_type(d, e);
+    if (type != DT_DIR && !(type == DT_REG && ends_with(e->d_name, ".nix"))) continue;
     Buf path;
     buf_init(&path);
     if (strcmp(dir, ".") != 0) buf_printf(&path, "%s/", dir);
     buf_put(&path, e->d_name);
-    struct stat st;
-    if (lstat(path.data, &st) != 0) {
-      buf_free(&path);
-    } else if (S_ISDIR(st.st_mode)) {
+    if (type == DT_DIR) {
       find_nix_files(path.data, out);
       buf_free(&path);
-    } else if (S_ISREG(st.st_mode) && ends_with(path.data, ".nix")) {
-      text_push(out, buf_take(&path));
     } else {
-      buf_free(&path);
+      text_push(out, buf_take(&path));
     }
   }
   closedir(d);
@@ -4319,11 +4324,14 @@ static int cmd_lint(int count, char **args) {
   size_t cwd_len = getcwd(cwd, sizeof(cwd)) ? strlen(cwd) : 0;
   TextList hard = { 0 };
   TextList candidates = { 0 };
+  Buf file;
+  buf_init(&file);
   for (size_t i = 0; i < files.len; i++) {
     const char *path = files.items[i];
     bool below = cwd_len > 0 && strncmp(path, cwd, cwd_len) == 0 && path[cwd_len] == '/';
-    lint_file(path, below ? path + cwd_len + 1 : path, &hard, &candidates);
+    lint_file(path, below ? path + cwd_len + 1 : path, &file, &hard, &candidates);
   }
+  buf_free(&file);
   int rc = 0;
   if (only_candidates) {
     for (size_t i = 0; i < candidates.len; i++) puts(candidates.items[i]);
