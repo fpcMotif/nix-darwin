@@ -22,11 +22,11 @@ let
       ## Guides
 
       - **Develop**: Read `~/${toolingTarget}` for shell, env, VCS, hooks, subagent waves, JJ workspaces.
-      - **Languages**: Read `${languagesDir}/typescript.md`, python.md, go.md, rust.md, zig.md (TypeScript, Python, Go, Rust, Zig).
+      - **Languages**: Read `${languagesDir}/typescript.md`, python.md, go.md, rust.md, zig.md, c.md (TypeScript, Python, Go, Rust, Zig, C).
     '' + lib.optionalString (documentsTarget != null) ''
       - **Documents**: Read `~/${documentsTarget}` for issues, specs, PRDs, ADRs, `GLOSSARY.md`.
     '');
-  languageNames = [ "typescript" "python" "go" "rust" "zig" ];
+  languageNames = [ "typescript" "python" "go" "rust" "zig" "c" ];
   languageGuide = guidanceDir: language:
     let
       source = ./shared/languages + "/${language}.md";
