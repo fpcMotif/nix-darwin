@@ -122,11 +122,14 @@ lib.fix (checks: {
     args = [ ./unit/adr-files-test.sh ./unit/adr-numbers-test.sh ./unit/doc-links-test.sh ];
   };
   unit-agent-guides = callTest ./unit/agent-guides-test.nix { };
-  unit-shell-guard = shellTest "unit-shell-guard" {
-    script = ../modules/home/claude/hooks/shell-guard-test.sh;
-    inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.zoxide ];
-    args = [ "${pkgs.martin.claude-hooks}/bin/shell-guard" ];
-  };
+  unit-shell-guard = pkgs.runCommand "unit-shell-guard"
+    {
+      nativeBuildInputs = [ pkgs.bash pkgs.zsh pkgs.bun pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.zoxide ];
+    } ''
+    bash ${../modules/home/claude/hooks/shell-guard-test.sh} ${pkgs.martin.claude-hooks}/bin/shell-guard
+    bun ${./unit/shell-guard-oracle.js} ${pkgs.martin.claude-hooks}/bin/shell-guard
+    touch $out
+  '';
   unit-search-guard = shellTest "unit-search-guard" {
     script = ../modules/home/claude/hooks/search-guard-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.coreutils ];
