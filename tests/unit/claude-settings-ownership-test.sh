@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -ne 9 ]; then
-  echo "usage: claude-settings-ownership-test.sh CURRENT OLD NEW RETIRED-SEED-NEW WORKTRUNK DOJJO HOOKS-OLD HOOKS-NEW HOOKS-ASYNC" >&2
+if [ "$#" -ne 10 ]; then
+  echo "usage: claude-settings-ownership-test.sh CURRENT OLD NEW RETIRED-SEED-NEW WORKTRUNK DOJJO HOOKS-OLD HOOKS-NEW HOOKS-ASYNC HOOKS-DIRECT" >&2
   exit 2
 fi
 current=$1
@@ -14,6 +14,7 @@ dojjo=$6
 hooks_old=$7
 hooks_new=$8
 hooks_async=$9
+hooks_direct=${10}
 work=$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-ownership.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
@@ -419,5 +420,61 @@ async_home="$work/async-hooks-home"
 assert_json '
   [.hooks.PostToolUse[] | .hooks[] | select(.command == "$HOME/.claude/hooks/record.sh") | .async] == [true]
 ' "$(settings_in "$async_home")" "a fresh settings.json did not get the async hook"
+
+"$hooks_direct" "$owned_home"
+assert_json "
+  [.hooks.PostToolUse[] | select(.matcher == \"Bash\") | .hooks[] | select(.args)]
+  == [{type:\"command\",command:\"$owned_home/.claude/hooks/record.sh\",args:[\"--flag\"],async:true}]
+  and [.hooks.PostToolUse[] | select(.matcher == \"Edit|Write\") | .hooks[]]
+  == [{type:\"command\",command:\"$owned_home/.claude/hooks/moved.sh\",args:[]}]
+" "$owned_settings" "a hook with args did not replace its shell form with an absolute path"
+assert_json "
+  any(.hooks[]; .command == \"$owned_home/.claude/hooks/record.sh\" and .args == [\"--flag\"] and .async == true)
+  and any(.hooks[]; .command == \"$owned_home/.claude/hooks/moved.sh\" and .args == [])
+" "$owned_state" "ownership state did not record hook args"
+assert_json '
+  [.hooks[][] | .hooks[] | select(.command | contains("/history ") or contains("/quiet.sh "))] | sort_by(.command)
+  == [{"type":"command","command":"$HOME/.claude/hooks/quiet.sh 2>/dev/null"},
+      {"type":"command","command":"/opt/bin/history hook claude-code","async":true}]
+' "$owned_settings" "a program outside HOME or a command that needs a shell lost its shell"
+cp "$owned_settings" "$work/direct.before-repeat"
+cp "$owned_state" "$work/direct-state.before-repeat"
+"$hooks_direct" "$owned_home"
+cmp -s "$work/direct.before-repeat" "$owned_settings" \
+  || fail "repeated activation rewrote a hook with args"
+cmp -s "$work/direct-state.before-repeat" "$owned_state" \
+  || fail "repeated activation rewrote the state of a hook with args"
+"$hooks_new" "$owned_home"
+assert_json '
+  [.hooks.PostToolUse[] | .hooks[] | select(.command | endswith("/record.sh") or endswith("/moved.sh"))]
+  == [{"type":"command","command":"$HOME/.claude/hooks/moved.sh"},{"type":"command","command":"$HOME/.claude/hooks/record.sh"}]
+' "$owned_settings" "rollback did not restore the shell form of a hook with args"
+
+variant_home="$work/direct-variant-home"
+mkdir -p "$variant_home/.claude"
+cat > "$(settings_in "$variant_home")" <<'JSON'
+{"hooks":{"PostToolUse":[{"matcher":"Write","hooks":[{"type":"command","command":"$HOME/.claude/hooks/record.sh --mine"}]}]}}
+JSON
+"$hooks_direct" "$variant_home"
+assert_json '
+  [.hooks.PostToolUse[] | .hooks[] | .command | select(contains("/record.sh"))] == ["$HOME/.claude/hooks/record.sh --mine"]
+' "$(settings_in "$variant_home")" "a user hook on the same path did not suppress the hook with args"
+
+absolute_home="$work/direct-absolute-home"
+mkdir -p "$absolute_home/.claude"
+cat > "$(settings_in "$absolute_home")" <<JSON
+{"hooks":{"PostToolUse":[{"matcher":"Write","hooks":[{"type":"command","command":"$absolute_home/.claude/hooks/record.sh --mine"}]}]}}
+JSON
+"$hooks_direct" "$absolute_home"
+assert_json '
+  [.hooks.PostToolUse[] | select(any(.hooks[]; .command | contains("/record.sh"))) | .matcher] == ["Write", "Bash"]
+' "$(settings_in "$absolute_home")" "a user hook spelled with the absolute path removed the hook with args"
+
+spaced_direct_home="$work/direct home with spaces"
+"$hooks_direct" "$spaced_direct_home"
+assert_json "
+  [.hooks.PostToolUse[] | .hooks[] | select(.args) | .command]
+  == [\"$spaced_direct_home/.claude/hooks/moved.sh\", \"$spaced_direct_home/.claude/hooks/record.sh\"]
+" "$(settings_in "$spaced_direct_home")" "a home with spaces lost a hook with args"
 
 printf 'PASS unit-claude-settings-ownership\n'

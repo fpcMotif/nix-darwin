@@ -1,6 +1,4 @@
-{ lib
-, stdenv
-, makeBinaryWrapper
+{ stdenv
 , git
 }:
 
@@ -11,19 +9,17 @@ stdenv.mkDerivation {
 
   dontConfigure = true;
 
-  nativeBuildInputs = [ makeBinaryWrapper ];
-
   buildPhase = ''
     runHook preBuild
-    $CC -O2 -Wall -Wextra -Werror -std=c11 -o doc-lock doc-lock.c
+    $CC -O2 -Wall -Wextra -Werror -std=c11 \
+      -DGIT_BIN_DIR="\"${git}/bin\"" \
+      -o doc-lock doc-lock.c -lpthread
     runHook postBuild
   '';
 
   installPhase = ''
     runHook preInstall
-    install -Dm0755 doc-lock $out/libexec/doc-lock
-    makeWrapper $out/libexec/doc-lock $out/bin/doc-lock \
-      --prefix PATH : ${lib.makeBinPath [ git ]}
+    install -Dm0755 doc-lock $out/bin/doc-lock
     runHook postInstall
   '';
 

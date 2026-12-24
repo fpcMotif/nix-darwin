@@ -90,18 +90,28 @@ static inline void buf_putc(Buf *b, char c) {
   b->data[b->len] = '\0';
 }
 
-static inline void buf_printf(Buf *b, const char *fmt, ...) {
-  va_list ap, ap2;
-  va_start(ap, fmt);
-  va_copy(ap2, ap);
-  int n = vsnprintf(NULL, 0, fmt, ap);
-  va_end(ap);
-  if (n >= 0) {
+__attribute__((format(printf, 2, 0)))
+static inline void buf_vprintf(Buf *b, const char *fmt, va_list ap) {
+  va_list again;
+  va_copy(again, ap);
+  buf_reserve(b, 0);
+  size_t room = b->cap - b->len;
+  int n = vsnprintf(b->data + b->len, room, fmt, ap);
+  if (n >= 0 && (size_t)n >= room) {
     buf_reserve(b, (size_t)n);
-    vsnprintf(b->data + b->len, (size_t)n + 1, fmt, ap2);
-    b->len += (size_t)n;
+    vsnprintf(b->data + b->len, (size_t)n + 1, fmt, again);
   }
-  va_end(ap2);
+  va_end(again);
+  if (n > 0) b->len += (size_t)n;
+  b->data[b->len] = '\0';
+}
+
+__attribute__((format(printf, 2, 3)))
+static inline void buf_printf(Buf *b, const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  buf_vprintf(b, fmt, ap);
+  va_end(ap);
 }
 
 static inline char *buf_take(Buf *b) {
@@ -118,47 +128,63 @@ static inline bool env_nonempty(const char *name) {
   return v && v[0] != '\0';
 }
 
+static inline bool read_into(int fd, Buf *b) {
+  for (;;) {
+    buf_reserve(b, 16384);
+    ssize_t r = read(fd, b->data + b->len, 16384);
+    if (r > 0) b->len += (size_t)r;
+    b->data[b->len] = '\0';
+    if (r == 0) return true;
+    if (r < 0 && errno != EINTR) return false;
+  }
+}
+
 static inline char *read_fd_all(int fd, size_t *out_len) {
   Buf b;
   buf_init(&b);
-  char tmp[8192];
-  for (;;) {
-    ssize_t r = read(fd, tmp, sizeof(tmp));
-    if (r > 0) {
-      buf_put_n(&b, tmp, (size_t)r);
-    } else if (r == 0) {
-      break;
-    } else if (errno != EINTR) {
-      break;
-    }
-  }
+  read_into(fd, &b);
   if (out_len) *out_len = b.len;
   return buf_take(&b);
 }
 
 static inline char *read_file_all(const char *path, size_t *out_len) {
-  struct stat st;
-  if (stat(path, &st) != 0 || S_ISDIR(st.st_mode)) return NULL;
-  FILE *f = fopen(path, "rb");
-  if (!f) return NULL;
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return NULL;
   Buf b;
   buf_init(&b);
-  char tmp[16384];
-  for (;;) {
-    size_t r = fread(tmp, 1, sizeof(tmp), f);
-    if (r > 0) buf_put_n(&b, tmp, r);
-    if (r < sizeof(tmp)) {
-      if (ferror(f)) {
-        fclose(f);
-        buf_free(&b);
-        return NULL;
-      }
-      break;
-    }
+  bool ok = read_into(fd, &b);
+  close(fd);
+  if (!ok) {
+    buf_free(&b);
+    return NULL;
   }
-  fclose(f);
   if (out_len) *out_len = b.len;
   return buf_take(&b);
+}
+
+static inline bool write_all(int fd, const char *s, size_t n) {
+  while (n > 0) {
+    ssize_t w = write(fd, s, n);
+    if (w > 0) {
+      s += w;
+      n -= (size_t)w;
+    } else if (w == 0 || errno != EINTR) {
+      return false;
+    }
+  }
+  return true;
+}
+
+__attribute__((format(printf, 2, 3)))
+static inline void fd_printf(int fd, const char *fmt, ...) {
+  Buf b;
+  buf_init(&b);
+  va_list ap;
+  va_start(ap, fmt);
+  buf_vprintf(&b, fmt, ap);
+  va_end(ap);
+  write_all(fd, b.data, b.len);
+  buf_free(&b);
 }
 
 typedef enum {
@@ -320,8 +346,9 @@ static inline char *jparse_raw_str(JParser *jp) {
           return NULL;
       }
     } else {
-      buf_putc(&b, (char)ch);
-      jp->p++;
+      const char *run = jp->p;
+      while ((unsigned char)*jp->p >= 0x20 && *jp->p != '"' && *jp->p != '\\') jp->p++;
+      buf_put_n(&b, run, (size_t)(jp->p - run));
     }
   }
   if (*jp->p != '"') {
@@ -507,8 +534,12 @@ static inline const char *jobj_str(const JVal *obj, const char *key) {
 
 static inline void jwrite_str(Buf *b, const char *s) {
   buf_putc(b, '"');
-  for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-    unsigned char c = *p;
+  for (const char *run = s;; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (c >= 0x20 && c != '"' && c != '\\') continue;
+    buf_put_n(b, run, (size_t)(s - run));
+    if (!c) break;
+    run = s + 1;
     switch (c) {
       case '"': buf_put(b, "\\\""); break;
       case '\\': buf_put(b, "\\\\"); break;
@@ -517,13 +548,7 @@ static inline void jwrite_str(Buf *b, const char *s) {
       case '\n': buf_put(b, "\\n"); break;
       case '\r': buf_put(b, "\\r"); break;
       case '\t': buf_put(b, "\\t"); break;
-      default:
-        if (c < 0x20) {
-          buf_printf(b, "\\u%04x", c);
-        } else {
-          buf_putc(b, (char)c);
-        }
-        break;
+      default: buf_printf(b, "\\u%04x", c); break;
     }
   }
   buf_putc(b, '"');
@@ -596,7 +621,7 @@ static inline void claude_deny(const char *reason) {
   buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":");
   jwrite_str(&out, reason);
   buf_put(&out, "}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
 }
 
