@@ -2759,12 +2759,31 @@ static bool bfd_takes(const char *cmd, size_t start) {
   return !unsupported;
 }
 
+static bool is_du_summary(const char *s) {
+  if (strncmp(s, "du", 2) != 0 || !is_blank_char(s[2])) return false;
+  s += 2;
+  while (is_blank_char(*s)) s++;
+  if (*s++ != '-') return false;
+  int units = 0;
+  bool summary = false;
+  for (; *s && strchr("csxhkm", *s); s++) {
+    if (strchr("hkm", *s)) units++;
+    if (*s == 's') summary = true;
+  }
+  if (units != 1 || !summary) return false;
+  while (*s && *s != '\n') {
+    if (!is_blank_char(*s)) return false;
+    while (is_blank_char(*s)) s++;
+    if (!*s || *s == '\n' || *s == '-') return false;
+    s += strcspn(s, SPACES);
+  }
+  return true;
+}
+
 static char *rewrite_du_at(const char *cmd, size_t start, size_t *end) {
   char *seg = xstrdup_n(cmd + start, *end - start);
-  bool summary = re_match_line(
-      seg, "^du[[:space:]]+-([csx]*s[csx]*[hkm][csx]*|[csx]*[hkm][csx]*s[csx]*)([[:space:]]+[^-[:space:]][^[:space:]]*)*$", 0);
   char *repl = NULL;
-  if (summary) {
+  if (is_du_summary(seg)) {
     Buf out;
     buf_init(&out);
     buf_printf(&out, "b%s", seg);
