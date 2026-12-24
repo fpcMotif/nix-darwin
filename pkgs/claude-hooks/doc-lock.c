@@ -565,6 +565,21 @@ static void init_globals(void) {
   }
 }
 
+static void init_path(void) {
+#ifdef GIT_BIN_DIR
+  const char *cur = getenv("PATH");
+  Buf path;
+  buf_init(&path);
+  buf_put(&path, GIT_BIN_DIR);
+  if (cur) {
+    buf_putc(&path, ':');
+    buf_put(&path, cur);
+  }
+  setenv("PATH", path.data, 1);
+  buf_free(&path);
+#endif
+}
+
 static char *absolute_path(const char *path) {
   if (path[0] == '/') return xstrdup(path);
   Buf b;
@@ -4382,6 +4397,7 @@ int main(int argc, char **argv) {
     return 64;
   }
   init_globals();
+  init_path();
   if (strcmp(mode, "grant") == 0) {
     cmd_grant();
   } else if (strcmp(mode, "edit") == 0) {
