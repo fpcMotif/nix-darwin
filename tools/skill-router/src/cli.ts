@@ -160,8 +160,11 @@ async function main() {
         ctx,
       });
       for (const result of results) {
-        console.log(`${result.agent}: linked=${result.linked.length} skipped=${result.skipped.length}`);
+        console.log(
+          `${result.agent}: linked=${result.linked.length} skipped=${result.skipped.length} refused=${result.refused.length}`,
+        );
         if (result.linked.length) console.log(`  linked: ${result.linked.join(", ")}`);
+        if (result.refused.length) console.log(`  refused: ${result.refused.join(", ")}`);
       }
       break;
     }
