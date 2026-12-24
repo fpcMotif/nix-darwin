@@ -97,9 +97,28 @@ const readAsData = () =>
   "cat <<" + pick(["Z", "Z", "-Z", "'Z'"]) + pick(["", " >/dev/null", " | cat"]) + "\n" +
   pick(["it's ", 'a "b" ', "", " # "]) + pick([substitution, substitution, () => "$(echo '" + RM + "')"])() + " tail\n" + (random(2) ? substitution() + "\n" : "") + "Z\n";
 
+const printed = () =>
+  pick(["echo '" + RM + "'", 'echo "' + RM + '"', "printf '%s\\n' true '" + RM + "'", "printf 'RMX -%s HOMEX\\n' rf", "cat <<<'" + RM + "'"]);
+
+const grouped = () => {
+  const print = printed();
+  const inner = pick([print, "true; " + print, print + "; true", print + " | cat", "x=\"$(" + printed() + ")\"; true"]);
+  const group = pick([
+    print,
+    "(" + inner + ")",
+    "{ " + inner + "; }",
+    "for i in 1; do " + inner + "; done",
+    "if true; then " + inner + "; fi",
+    "case x in x) " + inner + ";; esac",
+    "( (" + inner + "); true)",
+    "(case x in x) " + inner + ";; esac; true)",
+  ]);
+  return group + pick([" | SHX", " | SHX", " 2>&1 | cat | SHX -s", " | (SHX)", " | cat", " | SHX /dev/null", "; true | SHX", " || SHX /dev/null", " | wc -l | SHX"]) + "\n";
+};
+
 const script = () => {
   let text = "";
-  for (let k = 1 + random(4); k > 0; k--) text += pick([fedToShell, fedToShell, readAsData, readAsData, plain])();
+  for (let k = 1 + random(4); k > 0; k--) text += pick([fedToShell, fedToShell, readAsData, readAsData, grouped, grouped, plain])();
   return text.replaceAll("SHX", pick(["bash", "sh", "zsh"]));
 };
 
