@@ -1,3 +1,5 @@
+#define _DARWIN_C_SOURCE
+#define _DEFAULT_SOURCE
 #include "hooklib.h"
 #include <dirent.h>
 #include <time.h>
@@ -412,6 +414,13 @@ static bool is_file(const char *path) {
 static bool is_dir(const char *path) {
   struct stat st;
   return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static unsigned char entry_type(DIR *dir, const struct dirent *ent) {
+  if (ent->d_type != DT_UNKNOWN) return ent->d_type;
+  struct stat st;
+  if (fstatat(dirfd(dir), ent->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) return DT_UNKNOWN;
+  return S_ISDIR(st.st_mode) ? DT_DIR : S_ISREG(st.st_mode) ? DT_REG : DT_UNKNOWN;
 }
 
 static bool read_regular(const char *path, Buf *b) {
@@ -3018,64 +3027,30 @@ static JVal *read_input_json(void) {
   return v;
 }
 
-static void prune_old(const char *dir, int64_t now_ms) {
-  DIR *dp = opendir(dir);
-  if (!dp) return;
-  struct dirent *ent;
-  while ((ent = readdir(dp)) != NULL) {
-    if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
-    Buf p;
-    buf_init(&p);
-    buf_printf(&p, "%s/%s", dir, ent->d_name);
-    struct stat st;
-    if (lstat(p.data, &st) == 0) {
-      if (S_ISDIR(st.st_mode)) {
-        prune_old(p.data, now_ms);
-      } else if (S_ISREG(st.st_mode)) {
-        int64_t mtime_ms = (int64_t)st.st_mtime * 1000LL;
-        int64_t diff = now_ms - mtime_ms;
-        if (diff >= 0 && (diff / 86400000LL) > 7) {
-          unlink(p.data);
-        }
-      }
-    }
-    buf_free(&p);
+static bool prune_old(int fd, int64_t now_ms) {
+  DIR *dp = fd < 0 ? NULL : fdopendir(fd);
+  if (!dp) {
+    if (fd >= 0) close(fd);
+    return false;
   }
-  closedir(dp);
-}
-
-static bool dir_is_empty(const char *dir) {
-  DIR *dp = opendir(dir);
-  if (!dp) return false;
   struct dirent *ent;
   bool empty = true;
   while ((ent = readdir(dp)) != NULL) {
-    if (strcmp(ent->d_name, ".") != 0 && strcmp(ent->d_name, "..") != 0) {
-      empty = false;
-      break;
+    if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+    unsigned char type = entry_type(dp, ent);
+    struct stat st;
+    bool gone = false;
+    if (type == DT_DIR) {
+      gone = prune_old(openat(fd, ent->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW), now_ms) &&
+             unlinkat(fd, ent->d_name, AT_REMOVEDIR) == 0;
+    } else if (type == DT_REG && fstatat(fd, ent->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+      int64_t diff = now_ms - (int64_t)st.st_mtime * 1000LL;
+      gone = diff >= 0 && (diff / 86400000LL) > 7 && unlinkat(fd, ent->d_name, 0) == 0;
     }
+    empty = empty && gone;
   }
   closedir(dp);
   return empty;
-}
-
-static void drop_empty_dirs(const char *dir) {
-  DIR *dp = opendir(dir);
-  if (!dp) return;
-  struct dirent *ent;
-  while ((ent = readdir(dp)) != NULL) {
-    if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
-    Buf p;
-    buf_init(&p);
-    buf_printf(&p, "%s/%s", dir, ent->d_name);
-    struct stat st;
-    if (lstat(p.data, &st) == 0 && S_ISDIR(st.st_mode)) {
-      drop_empty_dirs(p.data);
-      if (dir_is_empty(p.data)) rmdir(p.data);
-    }
-    buf_free(&p);
-  }
-  closedir(dp);
 }
 
 static char *strip_grant_tags(const char *prompt) {
@@ -3090,7 +3065,7 @@ static char *strip_grant_tags(const char *prompt) {
   size_t i = 0;
   while (i < plen) {
     bool hit = false;
-    for (size_t k = 0; k < 6; k++) {
+    for (size_t k = 0; prompt[i] == '<' && k < 6; k++) {
       size_t tl = strlen(cmd_tags[k]);
       if (plen - i >= tl && memcmp(prompt + i, cmd_tags[k], tl) == 0) {
         buf_putc(&step1, ' ');
@@ -3183,9 +3158,11 @@ static bool prompt_opens_lock(const char *typed) {
     "adr",
     "doc"
   };
+  bool leads[256] = { ['c'] = true };
+  for (size_t w = 0; w < sizeof(words) / sizeof(words[0]); w++) leads[(unsigned char)words[w][0]] = true;
   size_t len = strlen(typed);
   for (size_t i = 0; i < len;) {
-    bool start_ok = !prev_is_word(typed, i);
+    bool start_ok = leads[tolower((unsigned char)typed[i])] && !prev_is_word(typed, i);
     if (start_ok) {
       if (len - i >= 7 && memcmp(typed + i, "CONTEXT", 7) == 0 && !next_is_word(typed, len, i + 7)) {
         return true;
@@ -3224,8 +3201,7 @@ static void cmd_grant(void) {
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
   int64_t now_ms = (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
-  prune_old(g_grants, now_ms);
-  drop_empty_dirs(g_grants);
+  prune_old(open(g_grants, O_RDONLY | O_DIRECTORY), now_ms);
   bool already_open = is_open(session);
   Buf path;
   buf_init(&path);
