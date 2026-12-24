@@ -13,7 +13,7 @@ stdenv.mkDerivation {
     runHook preBuild
     $CC -O2 -Wall -Wextra -Werror -std=c11 \
       -DGIT_BIN_DIR="\"${git}/bin\"" \
-      -o doc-lock doc-lock.c
+      -o doc-lock doc-lock.c -lpthread
     runHook postBuild
   '';
 

@@ -2,6 +2,8 @@
 #define _DEFAULT_SOURCE
 #include "hooklib.h"
 #include <dirent.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
 
 static const char *const unlock_hint =
@@ -4312,6 +4314,54 @@ static void print_section(const char *title, const TextList *rows) {
   if (rows->len == 0) puts("  none");
 }
 
+enum { LINT_BATCH = 8, LINT_THREADS = 8, LINT_FILES_PER_THREAD = 32 };
+
+typedef struct {
+  TextList hard;
+  TextList candidates;
+} LintRows;
+
+typedef struct {
+  const TextList *files;
+  const char *cwd;
+  size_t cwd_len;
+  LintRows *rows;
+  _Atomic size_t next;
+} LintJob;
+
+static void *lint_batches(void *arg) {
+  LintJob *job = arg;
+  const TextList *files = job->files;
+  Buf file;
+  buf_init(&file);
+  for (size_t at; (at = atomic_fetch_add(&job->next, LINT_BATCH)) < files->len;) {
+    for (size_t i = at; i < files->len && i < at + LINT_BATCH; i++) {
+      const char *path = files->items[i];
+      bool below = job->cwd_len > 0 && strncmp(path, job->cwd, job->cwd_len) == 0 && path[job->cwd_len] == '/';
+      lint_file(path, below ? path + job->cwd_len + 1 : path, &file, &job->rows[i].hard, &job->rows[i].candidates);
+    }
+  }
+  buf_free(&file);
+  return NULL;
+}
+
+static void lint_all(LintJob *job) {
+  long cores = sysconf(_SC_NPROCESSORS_ONLN);
+  size_t threads = job->files->len / LINT_FILES_PER_THREAD;
+  if (threads > LINT_THREADS) threads = LINT_THREADS;
+  if (cores > 0 && threads > (size_t)cores) threads = (size_t)cores;
+  pthread_t helpers[LINT_THREADS];
+  size_t started = 0;
+  while (started + 1 < threads && pthread_create(&helpers[started], NULL, lint_batches, job) == 0) started++;
+  lint_batches(job);
+  while (started > 0) pthread_join(helpers[--started], NULL);
+}
+
+static void text_move(TextList *to, TextList *from) {
+  for (size_t i = 0; i < from->len; i++) text_push(to, from->items[i]);
+  free(from->items);
+}
+
 static int cmd_lint(int count, char **args) {
   bool only_candidates = count > 0 && strcmp(args[0], "--candidates") == 0;
   TextList files = { 0 };
@@ -4322,16 +4372,16 @@ static int cmd_lint(int count, char **args) {
   }
   char cwd[PATH_MAX];
   size_t cwd_len = getcwd(cwd, sizeof(cwd)) ? strlen(cwd) : 0;
+  size_t slots = files.len * sizeof(LintRows);
+  LintJob job = { .files = &files, .cwd = cwd, .cwd_len = cwd_len, .rows = memset(xmalloc(slots), 0, slots) };
+  lint_all(&job);
   TextList hard = { 0 };
   TextList candidates = { 0 };
-  Buf file;
-  buf_init(&file);
   for (size_t i = 0; i < files.len; i++) {
-    const char *path = files.items[i];
-    bool below = cwd_len > 0 && strncmp(path, cwd, cwd_len) == 0 && path[cwd_len] == '/';
-    lint_file(path, below ? path + cwd_len + 1 : path, &file, &hard, &candidates);
+    text_move(&hard, &job.rows[i].hard);
+    text_move(&candidates, &job.rows[i].candidates);
   }
-  buf_free(&file);
+  free(job.rows);
   int rc = 0;
   if (only_candidates) {
     for (size_t i = 0; i < candidates.len; i++) puts(candidates.items[i]);
