@@ -1058,8 +1058,10 @@ static int run_pr_body_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out
 
 typedef struct {
   char *word;
+  size_t start;
   bool quoted;
   bool dash;
+  bool evaluated;
 } Heredoc;
 
 static size_t skip_continuations(const char *s, size_t at) {
@@ -1102,7 +1104,7 @@ static bool read_heredoc_word(const char *s, size_t at, Heredoc *doc) {
   return found;
 }
 
-static bool read_heredoc_body(char *s, size_t *in, size_t *out, const Heredoc *doc, bool keep) {
+static bool read_heredoc_body(char *s, size_t *in, size_t *out, const Heredoc *doc, bool keep, Buf *body) {
   bool done = false;
   size_t i = *in;
   while (s[i] && !done) {
@@ -1124,6 +1126,7 @@ static bool read_heredoc_body(char *s, size_t *in, size_t *out, const Heredoc *d
       buf_putc(&line, '\n');
       i++;
     }
+    if (body && !done) buf_put_n(body, line.data, line.len);
     if (keep) {
       memcpy(s + *out, line.data, line.len);
       *out += line.len;
@@ -1142,26 +1145,69 @@ static bool shifts_bits(const char *s, size_t at, const char *nest, size_t depth
   return close && memchr(s + at, '\n', (size_t)(close - s) - at) == NULL;
 }
 
-static bool scan_shell_text(char *s, bool join) {
+typedef struct {
+  char *kinds;
+  size_t *starts;
+  size_t *opens;
+  size_t depth;
+} Nest;
+
+typedef struct {
+  Buf body;
+  size_t start;
+  bool quoted;
+  bool evaluated;
+} HeredocCode;
+
+typedef struct {
+  HeredocCode *items;
+  size_t len;
+} HeredocList;
+
+static bool output_is_evaluated(const char *s, const Nest *nest);
+
+static void push_nest(Nest *nest, char kind, size_t open, size_t start) {
+  nest->depth++;
+  nest->kinds[nest->depth] = kind;
+  nest->opens[nest->depth] = open;
+  nest->starts[nest->depth] = start;
+}
+
+static HeredocCode *add_heredoc_code(HeredocList *list, const Heredoc *doc) {
+  list->items = xrealloc(list->items, (list->len + 1) * sizeof *list->items);
+  HeredocCode *code = &list->items[list->len++];
+  buf_init(&code->body);
+  buf_put(&code->body, "");
+  code->start = doc->start;
+  code->quoted = doc->quoted;
+  code->evaluated = doc->evaluated;
+  return code;
+}
+
+static bool scan_shell_text(char *s, bool join, HeredocList *found) {
   Heredoc docs[16];
   size_t doc_count = 0;
   bool ends_in_body = false;
-  char *nest = xmalloc(strlen(s) + 2);
-  size_t depth = 0;
+  size_t room = strlen(s) + 2;
+  size_t *offsets = xmalloc(room * 2 * sizeof *offsets);
+  Nest nest = { xmalloc(room), offsets, offsets + room, 0 };
   size_t in = 0;
   size_t out = 0;
   bool word_start = true;
   bool hash = false;
-  nest[0] = 'N';
+  nest.kinds[0] = 'N';
+  nest.starts[0] = 0;
 
   while (s[in]) {
     char c = s[in];
     char next = s[in + 1];
-    bool in_dq = nest[depth] == 'D';
-    if (join && word_start && !in_dq && !hash && memchr(nest, 'D', depth) && strncmp(s + in, "case", 4) == 0) break;
+    char kind = nest.kinds[nest.depth];
+    size_t start = nest.starts[nest.depth];
+    bool in_dq = kind == 'D';
+    if (join && word_start && !in_dq && !hash && memchr(nest.kinds, 'D', nest.depth) && strncmp(s + in, "case", 4) == 0) break;
     bool breaks = strchr(" \t\n;&|()<>", c) != NULL;
     size_t len = 1;
-    if (c == '\n' || (c == '\x60' && nest[depth] == 'B')) hash = false;
+    if (c == '\n' || (c == '\x60' && kind == 'B')) hash = false;
     else if (c == '#' && word_start) hash = true;
 
     if (c == '\\' && next && (in_dq || !hash)) {
@@ -1175,39 +1221,44 @@ static bool scan_shell_text(char *s, bool join) {
     } else if (hash && !in_dq) {
       breaks = false;
     } else if (c == '"') {
-      if (in_dq) depth--;
-      else nest[++depth] = 'D';
+      if (in_dq) nest.depth--;
+      else push_nest(&nest, 'D', out, start);
       hash = false;
     } else if (!in_dq && c == '<' && next == '<') {
       len = s[in + 2] == '<' ? 3 : 2;
-      if (len == 2 && doc_count < sizeof docs / sizeof *docs && !shifts_bits(s, in, nest, depth) &&
+      if (len == 2 && doc_count < sizeof docs / sizeof *docs && !shifts_bits(s, in, nest.kinds, nest.depth) &&
           read_heredoc_word(s, in + 2, &docs[doc_count])) {
+        docs[doc_count].start = start;
+        docs[doc_count].evaluated = found && output_is_evaluated(s, &nest);
         doc_count++;
       }
     } else if (next == '(' && (c == '$' || (!in_dq && (c == '<' || c == '>')))) {
-      nest[++depth] = 'S';
+      push_nest(&nest, 'S', out, out + 2);
       len = 2;
       breaks = true;
       hash = false;
     } else if (!in_dq && c == '$' && (next == '{' || next == '[')) {
-      nest[++depth] = next == '{' ? 'V' : 'K';
+      push_nest(&nest, next == '{' ? 'V' : 'K', out, start);
       len = 2;
-    } else if ((c == '}' && nest[depth] == 'V') || (c == ']' && nest[depth] == 'K')) {
-      depth--;
+    } else if ((c == '}' && kind == 'V') || (c == ']' && kind == 'K')) {
+      nest.depth--;
     } else if (c == '\x60') {
-      breaks = nest[depth] != 'B';
-      if (breaks) nest[++depth] = 'B';
-      else depth--;
+      breaks = kind != 'B';
+      if (breaks) push_nest(&nest, 'B', out, out + 1);
+      else nest.depth--;
       hash = false;
     } else if (!in_dq && (c == '\'' || (c == '$' && next == '\''))) {
       size_t end = in + (c == '$' ? 2 : 1);
       while (s[end] && s[end] != '\'') end += c == '$' && s[end] == '\\' && s[end + 1] ? 2 : 1;
       len = end - in + (s[end] != '\0');
-    } else if (!in_dq && c == '(' && nest[depth] != 'V') {
-      nest[++depth] = out > 0 && s[out - 1] == '(' ? 'A' : 'P';
+    } else if (!in_dq && c == '(' && kind != 'V') {
+      push_nest(&nest, out > 0 && s[out - 1] == '(' ? 'A' : 'P', out, out + 1);
     } else if (!in_dq && c == ')') {
-      breaks = nest[depth] != 'S';
-      if (strchr("SPA", nest[depth])) depth--;
+      breaks = kind != 'S';
+      if (strchr("SPA", kind)) nest.depth--;
+      else nest.starts[nest.depth] = out + 1;
+    } else if (!in_dq && (strchr(";|\n", c) || (c == '&' && next != '>' && (out == 0 || !strchr("<>", s[out - 1]))))) {
+      nest.starts[nest.depth] = out + 1;
     }
     memmove(s + out, s + in, len);
     out += len;
@@ -1215,7 +1266,7 @@ static bool scan_shell_text(char *s, bool join) {
     word_start = breaks;
     if (c == '\n' && !in_dq && doc_count) {
       for (size_t k = 0; k < doc_count; k++) {
-        ends_in_body = read_heredoc_body(s, &in, &out, &docs[k], join);
+        ends_in_body = read_heredoc_body(s, &in, &out, &docs[k], join, found ? &add_heredoc_code(found, &docs[k])->body : NULL);
         free(docs[k].word);
       }
       doc_count = 0;
@@ -1223,13 +1274,14 @@ static bool scan_shell_text(char *s, bool join) {
   }
   for (size_t k = 0; k < doc_count; k++) free(docs[k].word);
   memmove(s + out, s + in, strlen(s + in) + 1);
-  free(nest);
+  free(nest.kinds);
+  free(offsets);
   return ends_in_body;
 }
 
 static char *strip_heredocs(const char *cmd) {
   char *text = xstrdup(cmd);
-  bool ends_in_body = strstr(cmd, "<<") != NULL && scan_shell_text(text, false);
+  bool ends_in_body = strstr(cmd, "<<") != NULL && scan_shell_text(text, false, NULL);
   Buf out;
   buf_init(&out);
   buf_put(&out, text);
@@ -3783,7 +3835,7 @@ static char *typed_cmd = NULL;
 static char *join_continuations(char *s) {
   if (strstr(s, "\\\n") == NULL) return NULL;
   char *typed = xstrdup(s);
-  scan_shell_text(s, true);
+  scan_shell_text(s, true, NULL);
   return typed;
 }
 
@@ -3842,15 +3894,285 @@ static bool raw_is_literal(const char *raw) {
   return true;
 }
 
+static bool is_shell_name(const char *v) {
+  return match_exact_re(v, "^([^[:space:]]*/)?(ba|z|da)?sh$");
+}
+
 static size_t shell_body_index(const StrList *vals) {
   size_t i = skip_cmd_wrappers(vals);
   if (i + 1 < vals->len && strcmp(vals->items[i], "timeout") == 0) i += 2;
-  if (i >= vals->len || !match_exact_re(vals->items[i], "^([^[:space:]]*/)?(ba|z|da)?sh$")) return 0;
+  if (i >= vals->len || !is_shell_name(vals->items[i])) return 0;
   for (i++; i < vals->len && vals->items[i][0] == '-'; i++) {
     if (strcmp(vals->items[i], "-o") == 0) i++;
     else if (vals->items[i][1] != '-' && strchr(vals->items[i], 'c')) return i + 1 < vals->len ? i + 1 : 0;
   }
   return 0;
+}
+
+static int guard_nested_code(const WrapScan *outer, const char *cmd, const char *dir, char *body, const char *reads,
+                             StrList *inner, char **next, Buf *json) {
+  StrList *outer_rewrites = nested_rewrites;
+  const char *outer_dir = nested_dir;
+  const char *outer_cmd = wrapping_cmd;
+  char *outer_typed = typed_cmd;
+  if (!wrapping_cmd) wrapping_cmd = cmd;
+  typed_cmd = join_continuations(body);
+  bool code_mode = is_code_mode_call(outer->root);
+  nested_dir = dir;
+  nested_rewrites = inner;
+  int rc = 0;
+  if (guard_bodies_fully) {
+    rc = run_search_guard_cmd(body, dir, code_mode, outer->deny_out);
+    if (rc == 0 && !outer->codex_mode) rc = run_secret_read_guard_cmd(reads ? reads : body, dir, code_mode, outer->deny_out);
+    if (rc == 0 && !outer->codex_mode) rc = run_secret_read_guard_cmd(typed_cmd, dir, code_mode, outer->deny_out);
+  }
+  if (rc == 0) rc = run_shell_guard_core(outer->root, body, outer->enforce_cosmetic, outer->codex_mode, outer->deny_out, next, json);
+  if (rc == 0 && guard_bodies_fully) rc = run_pr_body_guard_cmd(next && *next ? *next : body, dir, outer->deny_out);
+  free(typed_cmd);
+  typed_cmd = outer_typed;
+  nested_dir = outer_dir;
+  wrapping_cmd = outer_cmd;
+  nested_rewrites = outer_rewrites;
+  return rc;
+}
+
+static char *space_redirects(const char *s, size_t len) {
+  Buf out;
+  buf_init(&out);
+  buf_put(&out, "");
+  char quote = '\0';
+  for (size_t i = 0; i < len; i++) {
+    char c = s[i];
+    if (c == '\\' && quote != '\'' && i + 1 < len) {
+      buf_putc(&out, c);
+      c = s[++i];
+    } else if (quote) {
+      if (c == quote) quote = '\0';
+    } else if (c == '\'' || c == '"') {
+      quote = c;
+    } else if ((c == '<' || c == '>') && i > 0 && !isdigit((unsigned char)s[i - 1]) && !strchr("<>&", s[i - 1])) {
+      buf_putc(&out, ' ');
+    }
+    buf_putc(&out, c);
+  }
+  return buf_take(&out);
+}
+
+typedef enum { ROLE_OTHER, ROLE_STDIN_SHELL, ROLE_CODE_ARG, ROLE_EVAL, ROLE_SOURCE, ROLE_PASS, ROLE_FILTER } ShellRole;
+
+static ShellRole shell_role_of(const StrList *raws, const StrList *vals) {
+  static const char *const leads[] = { "sudo", "time", "nohup", "exec", "command", "builtin", "env", "nice", "timeout",
+                                       "stdbuf", "caffeinate", "if", "then", "do", "else", "elif", "while", "until", "!", "{", NULL };
+  static const char *const passes[] = { "cat", "tee", NULL };
+  static const char *const filters[] = { "sed", "grep", "tr", "head", "tail", "envsubst", NULL };
+  static const char *const stdin_paths[] = { "-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", NULL };
+  static const char *const valued[] = { "-o", "-O", "+o", "+O", "--rcfile", "--init-file", NULL };
+  bool led = false;
+  bool takes_value = false;
+  const char *name = NULL;
+  bool sources = false;
+  for (size_t i = 0; i < vals->len; i++) {
+    const char *raw = raws->items[i];
+    const char *v = vals->items[i];
+    if (tok_is_redirect(raw) && strncmp(raw, "<(", 2) != 0) {
+      if (tok_is_bare_redirect(raw) || strcmp(raw, "<<-") == 0) i++;
+      continue;
+    }
+    if (!name) {
+      const char *slash = strrchr(v, '/');
+      const char *base = slash ? slash + 1 : v;
+      bool known = is_shell_name(v) || str_in(base, passes);
+      if (is_assignment(v) || str_in(v, leads)) {
+        led = true;
+        takes_value = strcmp(v, "timeout") == 0;
+      } else if (led && v[0] == '-') {
+        takes_value = true;
+      } else if (led && takes_value && !known) {
+        takes_value = false;
+      } else if (strcmp(v, "eval") == 0) {
+        return ROLE_EVAL;
+      } else if (str_in(base, passes)) {
+        return ROLE_PASS;
+      } else if (str_in(base, filters)) {
+        return ROLE_FILTER;
+      } else {
+        sources = strcmp(v, ".") == 0 || strcmp(v, "source") == 0;
+        if (!sources && !is_shell_name(v)) return ROLE_OTHER;
+        name = v;
+      }
+      continue;
+    }
+    if (str_in(v, stdin_paths)) return ROLE_STDIN_SHELL;
+    if (sources || (v[0] != '-' && v[0] != '+')) return ROLE_OTHER;
+    if (str_in(v, valued)) {
+      i++;
+    } else if (v[0] == '-' && v[1] != '-') {
+      if (strchr(v, 'c')) return i + 1 == vals->len ? ROLE_CODE_ARG : ROLE_OTHER;
+      if (strchr(v, 's')) return ROLE_STDIN_SHELL;
+    }
+  }
+  if (!name) return ROLE_OTHER;
+  return sources ? ROLE_SOURCE : ROLE_STDIN_SHELL;
+}
+
+static ShellRole shell_role(const char *s, size_t len) {
+  char *spaced = space_redirects(s, len);
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  ShellRole role = split_tokens_q(spaced, strlen(spaced), &raws, &vals) ? shell_role_of(&raws, &vals) : ROLE_OTHER;
+  strlist_free(&raws);
+  strlist_free(&vals);
+  free(spaced);
+  return role;
+}
+
+static bool output_is_evaluated(const char *s, const Nest *nest) {
+  size_t k = nest->depth;
+  while (k > 0 && nest->kinds[k] != 'S' && nest->kinds[k] != 'B') k--;
+  if (k == 0) return false;
+  size_t end = nest->opens[nest->kinds[k - 1] == 'D' ? k - 1 : k];
+  size_t start = nest->starts[k - 1];
+  if (end < start) return false;
+  ShellRole role = shell_role(s + start, end - start);
+  if (s[nest->opens[k]] == '<') return role == ROLE_STDIN_SHELL || role == ROLE_SOURCE;
+  return role == ROLE_CODE_ARG || role == ROLE_EVAL;
+}
+
+static size_t simple_command_end(const char *s, size_t start) {
+  size_t end = segment_end(s, start);
+  while (s[end] == '&' && (s[end + 1] == '>' || (end > start && strchr("<>", s[end - 1])))) end = segment_end(s, end + 1);
+  return end;
+}
+
+static bool shell_runs_heredoc(const char *text, const HeredocCode *doc) {
+  size_t at = doc->start;
+  size_t end = simple_command_end(text, at);
+  ShellRole role = shell_role(text + at, end - at);
+  if (role == ROLE_STDIN_SHELL) return true;
+  if (role != ROLE_PASS) return false;
+  if (doc->evaluated) return true;
+  for (;;) {
+    end += strspn(text + end, " \t");
+    if (text[end] != '|' || text[end + 1] == '|') return false;
+    at = end + 1 + (text[end + 1] == '&');
+    at += strspn(text + at, " \t\n");
+    end = simple_command_end(text, at);
+    role = shell_role(text + at, end - at);
+    if (role == ROLE_STDIN_SHELL) return true;
+    if (role != ROLE_PASS && role != ROLE_FILTER) return false;
+  }
+}
+
+static char *expand_heredoc_escapes(const char *body) {
+  Buf out;
+  buf_init(&out);
+  buf_put(&out, "");
+  for (size_t i = 0; body[i]; i++) {
+    if (body[i] == '\\' && body[i + 1] && strchr("\\$\x60", body[i + 1])) i++;
+    buf_putc(&out, body[i]);
+  }
+  return buf_take(&out);
+}
+
+static size_t substitution_end(const char *s, size_t at, int depth) {
+  bool in_dq = false;
+  size_t parens = 1;
+  if (depth > 256) return at + strlen(s + at);
+  while (s[at]) {
+    char c = s[at];
+    if (c == '\\' && s[at + 1]) {
+      at++;
+    } else if (c == '"') {
+      in_dq = !in_dq;
+    } else if (in_dq) {
+      if (c == '$' && s[at + 1] == '(') at = substitution_end(s, at + 2, depth + 1);
+    } else if (c == '\'') {
+      at += 1 + strcspn(s + at + 1, "'");
+    } else if (c == '(') {
+      parens++;
+    } else if (c == ')' && --parens == 0) {
+      return at;
+    }
+    if (s[at]) at++;
+  }
+  return at;
+}
+
+static void collect_substitutions(const char *body, Buf *code, Buf *wrapped) {
+  for (size_t i = 0; body[i]; i++) {
+    Buf one;
+    buf_init(&one);
+    bool has_case = false;
+    if (body[i] == '\\' && body[i + 1]) {
+      i++;
+      continue;
+    }
+    if (body[i] == '\x60') {
+      for (i++; body[i] && body[i] != '\x60'; i++) {
+        if (body[i] == '\\' && body[i + 1] && strchr("\\$\x60", body[i + 1])) i++;
+        buf_putc(&one, body[i]);
+      }
+    } else if (body[i] == '$' && body[i + 1] == '(') {
+      size_t start = i + 2;
+      size_t end = substitution_end(body, start, 0);
+      if (body[start] == '(' && end > start && body[end] && body[end - 1] == ')') {
+        i = start;
+        continue;
+      }
+      buf_put_n(&one, body + start, end - start);
+      has_case = one.data && strstr(one.data, "case ");
+      const char *last = has_case ? strrchr(body + end, ')') : NULL;
+      if (last && last > body + end) {
+        buf_put_n(&one, body + end, (size_t)(last - (body + end)));
+        end = (size_t)(last - body);
+      }
+      i = end;
+    }
+    if (one.len) {
+      buf_printf(code, "%s\n", one.data);
+      buf_printf(wrapped, has_case ? "%s\n" : ": \"$(%s\n)\"\n", one.data);
+    }
+    buf_free(&one);
+    if (!body[i]) break;
+  }
+}
+
+static int guard_heredoc_code(const WrapScan *outer, const char *cmd) {
+  static int depth = 0;
+  if (depth >= 8) {
+    buf_put(outer->deny_out, "Heredoc code nested more than 8 levels denied.");
+    return 2;
+  }
+  depth++;
+  char *text = xstrdup(cmd);
+  HeredocList docs = { NULL, 0 };
+  scan_shell_text(text, false, &docs);
+  int rc = 0;
+  for (size_t i = 0; i < docs.len; i++) {
+    HeredocCode *doc = &docs.items[i];
+    char *dir = rc == 0 ? dir_at_offset(text, doc->start, outer->dir) : NULL;
+    if (rc == 0 && shell_runs_heredoc(text, doc)) {
+      char *body = doc->quoted ? xstrdup(doc->body.data) : expand_heredoc_escapes(doc->body.data);
+      rc = guard_nested_code(outer, cmd, dir, body, NULL, NULL, NULL, NULL);
+      free(body);
+    }
+    if (rc == 0 && !doc->quoted) {
+      Buf code, wrapped;
+      buf_init(&code);
+      buf_init(&wrapped);
+      collect_substitutions(doc->body.data, &code, &wrapped);
+      if (wrapped.len) rc = guard_nested_code(outer, cmd, dir, wrapped.data, code.data, NULL, NULL, NULL);
+      buf_free(&code);
+      buf_free(&wrapped);
+    }
+    free(dir);
+    buf_free(&doc->body);
+  }
+  free(docs.items);
+  free(text);
+  depth--;
+  return rc;
 }
 
 static char *rewrite_wrapped_at(const char *cmd, size_t start, size_t *end) {
@@ -3862,35 +4184,14 @@ static char *rewrite_wrapped_at(const char *cmd, size_t start, size_t *end) {
   size_t at = split_tokens_q(cmd + start, *end - start, &raws, &vals) ? shell_body_index(&vals) : 0;
   if (at) {
     WrapScan outer = wrap_scan;
-    StrList *outer_rewrites = nested_rewrites;
-    const char *outer_dir = nested_dir;
-    const char *outer_cmd = wrapping_cmd;
-    char *outer_typed = typed_cmd;
-    if (!wrapping_cmd) wrapping_cmd = cmd;
     char *body = vals.items[at];
-    typed_cmd = join_continuations(body);
-    bool code_mode = is_code_mode_call(outer.root);
     StrList inner;
     strlist_init(&inner);
     Buf json;
     buf_init(&json);
     char *next = NULL;
     char *dir = dir_at_offset(cmd, start, outer.dir);
-    nested_dir = dir;
-    nested_rewrites = &inner;
-    int rc = 0;
-    if (guard_bodies_fully) {
-      rc = run_search_guard_cmd(body, dir, code_mode, outer.deny_out);
-      if (rc == 0 && !outer.codex_mode) rc = run_secret_read_guard_cmd(body, dir, code_mode, outer.deny_out);
-      if (rc == 0 && !outer.codex_mode) rc = run_secret_read_guard_cmd(typed_cmd, dir, code_mode, outer.deny_out);
-    }
-    if (rc == 0) rc = run_shell_guard_core(outer.root, body, outer.enforce_cosmetic, outer.codex_mode, outer.deny_out, &next, &json);
-    if (rc == 0 && guard_bodies_fully) rc = run_pr_body_guard_cmd(next ? next : body, dir, outer.deny_out);
-    free(typed_cmd);
-    typed_cmd = outer_typed;
-    nested_dir = outer_dir;
-    wrapping_cmd = outer_cmd;
-    nested_rewrites = outer_rewrites;
+    int rc = guard_nested_code(&outer, cmd, dir, body, NULL, &inner, &next, &json);
     wrap_scan = outer;
     wrap_scan.rc = rc;
     if (rc == 0 && next && outer.rewrites_on && raw_is_literal(raws.items[at])) {
@@ -4022,6 +4323,17 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     } else {
       free(cmd);
       cmd = scanned;
+    }
+  }
+  if (strstr(cmd, "<<") != NULL) {
+    WrapScan outer = { root, base_dir, enforce_cosmetic, codex_mode, false, &rewrites, deny_out, 0 };
+    int heredoc_rc = guard_heredoc_code(&outer, cmd);
+    if (heredoc_rc != 0) {
+      free(cmd);
+      free(base_dir);
+      strlist_free(&rewrites);
+      if (!nested) strlist_free(&outline_notes);
+      return heredoc_rc;
     }
   }
   if (pre_tool_use && !tool_off && !codex_mode && rewrite_json && strstr(cmd, "grep") != NULL && strstr(cmd, "<<") == NULL) {
