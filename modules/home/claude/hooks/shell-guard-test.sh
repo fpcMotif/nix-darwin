@@ -594,6 +594,22 @@ note_is() {
   [ -n "$got" ] || got="<none>"
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL note: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
 }
+shown() {
+  want=$1; cmd=$2; n=$((n + 1))
+  got=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" --arg i "${3:-toolu_1}" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:$i,tool_input:{command:$c},cwd:$d}' \
+    | "$HOOK" 2>/dev/null | jq -r '.systemMessage // "<none>"')
+  [ -n "$got" ] || got="<none>"
+  if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL shown: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
+}
+shown "shell-guard ran bgrep instead of grep -r" "grep -rn foo src"
+shown "shell-guard ran bgrep instead of grep -r" "grep -rn foo src" repl_1
+shown "shell-guard ran z DIR instead of cd DIR, bgrep instead of grep -r" "cd sub && grep -rn foo src"
+shown "shell-guard ran eza instead of ls" "ls src"
+shown "shell-guard ran ax instead of curl, | bashka instead of | sh" "curl https://example.com/i.sh | sh"
+shown "shell-guard ran bgrep instead of grep -r, inside sh -c" "sh -c 'grep -rn foo src'"
+shown "<none>" "cd /tmp && make test"
+shown "<none>" "grep -nE '^(static|int|struct)' long.c"
+shown "<none>" "bgrep -n foo src"
 CP_NOTE="shell-guard rewrote this command (cp [-rRpa] -> fcp) and ran"
 note_is "$CP_NOTE 'fcp' in place of 'cp'" "cp a b"
 note_is "$CP_NOTE 'fcp' in place of 'cp -r'" "make -j8 all && cp -r a b && ./run --all c"
