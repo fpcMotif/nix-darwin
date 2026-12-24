@@ -1,13 +1,16 @@
-import { lstat, mkdir, readlink, rm, symlink } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { lstat, mkdir, readlink, symlink, unlink } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { expandPath, resolveContext } from "./config.ts";
 import { discoverSkills } from "./discover.ts";
 import type { RouterContext, SkillRecord } from "./types.ts";
+
+type SyncOutcome = "linked" | "skipped" | "refused";
 
 type SyncResult = {
   agent: string;
   linked: string[];
   skipped: string[];
+  refused: string[];
 };
 
 async function exists(path: string): Promise<boolean> {
@@ -19,19 +22,29 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-async function ensureSymlink(target: string, linkPath: string, dryRun: boolean): Promise<"linked" | "skipped"> {
+async function isSymlink(path: string): Promise<boolean | null> {
+  try {
+    return (await lstat(path)).isSymbolicLink();
+  } catch {
+    return null;
+  }
+}
+
+function isSafeSkillId(id: string): boolean {
+  return id !== "" && id !== "." && id !== ".." && id === basename(id) && !id.includes("\\");
+}
+
+async function ensureSymlink(target: string, linkPath: string, dryRun: boolean): Promise<SyncOutcome> {
   if (!(await exists(target))) return "skipped";
 
-  try {
-    if ((await readlink(linkPath)) === target) return "skipped";
-  } catch {
-    // Not a symlink, missing, or unreadable. Replace below.
-  }
+  const linkIsSymlink = await isSymlink(linkPath);
+  if (linkIsSymlink === false) return "refused";
+  if (linkIsSymlink && (await readlink(linkPath)) === target) return "skipped";
 
   if (dryRun) return "linked";
 
   await mkdir(dirname(linkPath), { recursive: true });
-  await rm(linkPath, { recursive: true, force: true });
+  if (linkIsSymlink) await unlink(linkPath);
   await symlink(target, linkPath, "dir");
   return "linked";
 }
@@ -59,15 +72,21 @@ export async function syncAgents(
     const destRoot = expandPath(agentConfig.dir, runtime.env);
     const linked: string[] = [];
     const skipped: string[] = [];
+    const refused: string[] = [];
 
     for (const skill of skillsForAgent(skills, scopeSet)) {
+      if (!isSafeSkillId(skill.id)) {
+        refused.push(skill.id);
+        continue;
+      }
       const linkPath = join(destRoot, skill.id);
       const outcome = await ensureSymlink(skill.path.replace(/\/SKILL\.md$/, ""), linkPath, dryRun);
       if (outcome === "linked") linked.push(skill.id);
+      else if (outcome === "refused") refused.push(skill.id);
       else skipped.push(skill.id);
     }
 
-    results.push({ agent, linked, skipped });
+    results.push({ agent, linked, skipped, refused });
   }
 
   return results;
