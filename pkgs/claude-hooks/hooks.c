@@ -4535,6 +4535,29 @@ static void put_changed_part(Buf *out, const char *before, const char *after) {
   buf_put(out, "'");
 }
 
+static void put_rewrite_message(Buf *out, const StrList *rewrites, const char *before, const char *after) {
+  buf_put(out, "shell-guard ran ");
+  if (rewrites->len == 0) put_changed_part(out, before, after);
+  for (size_t i = 0; i < rewrites->len; i++) {
+    char *label = xstrdup_n(rewrites->items[i], strcspn(rewrites->items[i], ";"));
+    if (i) buf_put(out, ", ");
+    for (char *swap = label, *next; swap; swap = next) {
+      next = strstr(swap, ", ");
+      if (next) {
+        *next = '\0';
+        next += 2;
+      }
+      char *arrow = strstr(swap, " -> ");
+      if (arrow) {
+        *arrow = '\0';
+        buf_printf(out, "%s instead of ", arrow + 4);
+      }
+      buf_printf(out, "%s%s", swap, next ? ", " : "");
+    }
+    free(label);
+  }
+}
+
 static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, bool codex_mode, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
   if (!orig_cmd || !orig_cmd[0]) return 0;
   char *cmd = xstrdup(orig_cmd);
@@ -5328,7 +5351,17 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       for (size_t i = 0; i < outline_notes.len; i++) {
         buf_printf(&ctx, "%s%s", ctx.len ? "\n" : "", outline_notes.items[i]);
       }
-      buf_put(rewrite_json, "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\"");
+      buf_putc(rewrite_json, '{');
+      if (rewrote && !codex_mode) {
+        Buf shown;
+        buf_init(&shown);
+        put_rewrite_message(&shown, &rewrites, orig_cmd, cmd);
+        buf_put(rewrite_json, "\"systemMessage\":");
+        jwrite_str(rewrite_json, shown.data);
+        buf_putc(rewrite_json, ',');
+        buf_free(&shown);
+      }
+      buf_put(rewrite_json, "\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\"");
       if (rewrote) {
         buf_put(rewrite_json, ",\"updatedInput\":");
         jwrite_obj_with_command(rewrite_json, root ? jobj_get(root, "tool_input") : NULL, cmd);
