@@ -414,19 +414,32 @@ static bool is_dir(const char *path) {
   return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+static bool read_regular(const char *path, Buf *b) {
+  int fd = open(path, O_RDONLY | O_NONBLOCK);
+  if (fd < 0) return false;
+  struct stat st;
+  bool ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+  b->len = 0;
+  buf_reserve(b, ok ? (size_t)st.st_size + 1 : 0);
+  while (ok) {
+    ssize_t n = read(fd, b->data + b->len, b->cap - b->len - 1);
+    if (n < 0) ok = false;
+    if (n <= 0) break;
+    b->len += (size_t)n;
+    buf_reserve(b, 1);
+  }
+  close(fd);
+  if (!ok) b->len = 0;
+  b->data[b->len] = '\0';
+  return ok;
+}
+
 static char *on_disk(const char *path, size_t *out_len) {
-  if (!is_file(path)) {
-    if (out_len) *out_len = 0;
-    return xstrdup("");
-  }
-  size_t len = 0;
-  char *data = read_file_all(path, &len);
-  if (!data) {
-    if (out_len) *out_len = 0;
-    return xstrdup("");
-  }
-  if (out_len) *out_len = len;
-  return data;
+  Buf b;
+  buf_init(&b);
+  read_regular(path, &b);
+  *out_len = b.len;
+  return buf_take(&b);
 }
 
 static bool ends_with(const char *s, const char *suffix) {
@@ -768,8 +781,33 @@ static bool find_heredoc_end(const char *s, size_t len, size_t from, const char 
   return false;
 }
 
+enum { CH_PLAIN, CH_SPACE, CH_WORD, CH_MARK };
+
+static const unsigned char char_class[256] = {
+  [' '] = CH_SPACE, ['\t'] = CH_SPACE, ['\n'] = CH_SPACE, ['\r'] = CH_SPACE, ['\v'] = CH_SPACE, ['\f'] = CH_SPACE,
+  ['/'] = CH_MARK, ['#'] = CH_MARK, ['\\'] = CH_MARK, ['@'] = CH_MARK, ['$'] = CH_MARK, ['"'] = CH_MARK,
+  ['\''] = CH_MARK, ['`'] = CH_MARK, ['{'] = CH_MARK, ['}'] = CH_MARK, ['<'] = CH_MARK,
+  ['0'] = CH_WORD, ['1'] = CH_WORD, ['2'] = CH_WORD, ['3'] = CH_WORD, ['4'] = CH_WORD, ['5'] = CH_WORD,
+  ['6'] = CH_WORD, ['7'] = CH_WORD, ['8'] = CH_WORD, ['9'] = CH_WORD, ['_'] = CH_WORD,
+  ['a'] = CH_WORD, ['b'] = CH_WORD, ['c'] = CH_WORD, ['d'] = CH_WORD, ['e'] = CH_WORD, ['f'] = CH_WORD,
+  ['g'] = CH_WORD, ['h'] = CH_WORD, ['i'] = CH_WORD, ['j'] = CH_WORD, ['k'] = CH_WORD, ['l'] = CH_WORD,
+  ['m'] = CH_WORD, ['n'] = CH_WORD, ['o'] = CH_WORD, ['p'] = CH_WORD, ['q'] = CH_WORD, ['r'] = CH_WORD,
+  ['s'] = CH_WORD, ['t'] = CH_WORD, ['u'] = CH_WORD, ['v'] = CH_WORD, ['w'] = CH_WORD, ['x'] = CH_WORD,
+  ['y'] = CH_WORD, ['z'] = CH_WORD,
+  ['A'] = CH_WORD, ['B'] = CH_WORD, ['C'] = CH_WORD, ['D'] = CH_WORD, ['E'] = CH_WORD, ['F'] = CH_WORD,
+  ['G'] = CH_WORD, ['H'] = CH_WORD, ['I'] = CH_WORD, ['J'] = CH_WORD, ['K'] = CH_WORD, ['L'] = CH_WORD,
+  ['M'] = CH_WORD, ['N'] = CH_WORD, ['O'] = CH_WORD, ['P'] = CH_WORD, ['Q'] = CH_WORD, ['R'] = CH_WORD,
+  ['S'] = CH_WORD, ['T'] = CH_WORD, ['U'] = CH_WORD, ['V'] = CH_WORD, ['W'] = CH_WORD, ['X'] = CH_WORD,
+  ['Y'] = CH_WORD, ['Z'] = CH_WORD,
+};
+
 static bool is_ident_char(unsigned char c) {
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+  return char_class[c] == CH_WORD;
+}
+
+static size_t skip_class(const char *s, size_t len, size_t i, unsigned char class) {
+  while (i < len && char_class[(unsigned char)s[i]] == class) i++;
+  return i;
 }
 
 static bool js_kw_expects_regex(const char *w, size_t wlen) {
@@ -829,10 +867,13 @@ static void scan_c_like(Lang lang, const char *s, size_t len, CommentList *cl) {
     char c = s[i];
     char c2 = (i + 1 < len) ? s[i + 1] : '\0';
 
-    if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f') {
-      i++;
+    unsigned char class = char_class[(unsigned char)c];
+    if (class == CH_SPACE) {
+      i = skip_class(s, len, i + 1, CH_SPACE);
       continue;
     }
+    if (class == CH_PLAIN) goto plain;
+    if (class == CH_WORD && !(has_rust && (c == 'r' || c2 == 'r')) && !(has_cpp && c == 'R')) goto word;
 
     if (c == '/' && c2 == '/') {
       size_t end = eol_pos(s, len, i + 2);
@@ -1199,15 +1240,19 @@ static void scan_c_like(Lang lang, const char *s, size_t len, CommentList *cl) {
     }
   not_heredoc:
 
-    if (is_ident_char((unsigned char)c)) {
+  word:
+    if (class == CH_WORD) {
       size_t start = i;
-      while (i < len && is_ident_char((unsigned char)s[i])) i++;
+      i = skip_class(s, len, i + 1, CH_WORD);
       if (has_js_regex) {
-        can_regex = js_kw_expects_regex(s + start, i - start);
+        size_t end = i;
+        i = skip_class(s, len, i, CH_SPACE);
+        can_regex = i < len && s[i] == '/' && js_kw_expects_regex(s + start, end - start);
       }
       continue;
     }
 
+  plain:
     if (has_js_regex) {
       if ((c == '+' && c2 == '+') || (c == '-' && c2 == '-')) {
         i += 2;
@@ -2225,35 +2270,33 @@ static void scan_css(const char *s, size_t len, CommentList *cl) {
   }
 }
 
+typedef struct {
+  size_t at;
+  uint32_t line;
+  uint32_t col;
+} TextPos;
+
+static void advance_to(TextPos *p, const char *src, size_t end) {
+  while (p->at < end) {
+    const char *nl = memchr(src + p->at, '\n', end - p->at);
+    if (!nl) break;
+    p->at = (size_t)(nl - src) + 1;
+    p->line++;
+    p->col = 0;
+  }
+  for (; p->at < end; p->at++) p->col += ((unsigned char)src[p->at] & 0xC0u) != 0x80u;
+}
+
 static void compute_positions(const char *src, size_t len, CommentList *cl) {
-  if (cl->len == 0) return;
-  size_t pos = 0;
-  uint32_t line = 0;
-  uint32_t col = 0;
+  TextPos p = { 0 };
   for (size_t idx = 0; idx < cl->len; idx++) {
     Comment *c = &cl->items[idx];
-    while (pos < c->start && pos < len) {
-      unsigned char b = (unsigned char)src[pos++];
-      if (b == '\n') {
-        line++;
-        col = 0;
-      } else if ((b & 0xC0u) != 0x80u) {
-        col++;
-      }
-    }
-    c->start_line = line;
-    c->start_col = col;
-    while (pos < c->end && pos < len) {
-      unsigned char b = (unsigned char)src[pos++];
-      if (b == '\n') {
-        line++;
-        col = 0;
-      } else if ((b & 0xC0u) != 0x80u) {
-        col++;
-      }
-    }
-    c->end_line = line;
-    c->end_col = col;
+    advance_to(&p, src, c->start < len ? c->start : len);
+    c->start_line = p.line;
+    c->start_col = p.col;
+    advance_to(&p, src, c->end < len ? c->end : len);
+    c->end_line = p.line;
+    c->end_col = p.col;
   }
 }
 
@@ -2593,47 +2636,20 @@ static void collect_norm_comments(Lang lang, const char *src, size_t len, Tally 
   clist_free(&code);
 }
 
-static void find_new_comments(const CommentList *proposed, Lang lang,
-                              const char *kept_s, size_t kept_len,
-                              const char *base_s, size_t base_len,
-                              const char *disk_s, size_t disk_len,
-                              CommentList *fresh) {
-  clist_init(fresh);
-  Tally tally, on_disk_now, base_tally;
-  collect_norm_comments(lang, kept_s, kept_len, &tally);
-  collect_norm_comments(lang, disk_s, disk_len, &on_disk_now);
-  collect_norm_comments(lang, base_s, base_len, &base_tally);
-
-  for (size_t i = 0; i < base_tally.cap; i++) {
-    if (!base_tally.slots[i].used) continue;
-    int *dp = tally_slot(&on_disk_now, base_tally.slots[i].key, false);
-    int restored = base_tally.slots[i].count - (dp ? *dp : 0);
-    if (restored > 0) {
-      int *tp = tally_slot(&tally, base_tally.slots[i].key, true);
-      *tp += restored;
-    }
-  }
-  tally_free(&on_disk_now);
-  tally_free(&base_tally);
-
-  for (size_t i = 0; i < proposed->len; i++) {
-    const Comment *c = &proposed->items[i];
-    char *line = norm_ws(c->text);
-    int *left = tally_slot(&tally, line, false);
+static void credit_comments(CommentList *fresh, Tally *pool) {
+  size_t keep = 0;
+  for (size_t i = 0; i < fresh->len; i++) {
+    char *line = norm_ws(fresh->items[i].text);
+    int *left = tally_slot(pool, line, false);
+    free(line);
     if (left && *left > 0) {
       (*left)--;
+      free(fresh->items[i].text);
     } else {
-      if (fresh->len == fresh->cap) {
-        fresh->cap = fresh->cap ? fresh->cap * 2 : 16;
-        fresh->items = xrealloc(fresh->items, fresh->cap * sizeof(Comment));
-      }
-      Comment copy = *c;
-      copy.text = xstrdup(c->text);
-      fresh->items[fresh->len++] = copy;
+      fresh->items[keep++] = fresh->items[i];
     }
-    free(line);
   }
-  tally_free(&tally);
+  fresh->len = keep;
 }
 
 static size_t utf8_prefix_cps(const char *s, size_t max_cps) {
@@ -2670,85 +2686,44 @@ static char *report_fresh(const CommentList *fresh, bool show_lines) {
 static void fresh_comments(Lang lang,
                            const char *kept_s, size_t kept_len,
                            const char *proposed_s, size_t proposed_len,
-                           const char *base_s, size_t base_len,
-                           const char *disk_s, size_t disk_len,
                            CommentList *fresh) {
-  CommentList raw, candidates;
+  CommentList raw;
   scan_comments(lang, proposed_s, proposed_len, &raw);
-  filter_code_comments(&raw, &candidates);
+  filter_code_comments(&raw, fresh);
   clist_free(&raw);
-  if (candidates.len == 0) {
-    clist_free(&candidates);
-    clist_init(fresh);
-    return;
-  }
-  find_new_comments(&candidates, lang, kept_s, kept_len, base_s, base_len, disk_s, disk_len, fresh);
-  clist_free(&candidates);
+  if (fresh->len == 0) return;
+  Tally kept;
+  collect_norm_comments(lang, kept_s, kept_len, &kept);
+  credit_comments(fresh, &kept);
+  tally_free(&kept);
 }
 
-static char *get_baseline(const char *session, const char *path, size_t *out_len) {
-  if (!session || session[0] == '\0') {
-    if (out_len) *out_len = 0;
-    return xstrdup("");
-  }
-  char path_hash[65];
-  sha256_hex(path, strlen(path), path_hash);
-  Buf dir, snap, sum;
+static void record_baseline(const char *session, const char *path, const char *src, size_t len) {
+  if (!session || session[0] == '\0') return;
+  char hash[65];
+  sha256_hex(path, strlen(path), hash);
+  Buf dir, file;
   buf_init(&dir);
-  buf_init(&snap);
-  buf_init(&sum);
+  buf_init(&file);
   buf_printf(&dir, "%s/%s", g_baselines, session);
-  buf_printf(&snap, "%s/%s", dir.data, path_hash);
-  buf_printf(&sum, "%s.sha256", snap.data);
-
-  if (!is_file(snap.data)) {
+  buf_printf(&file, "%s/%s", dir.data, hash);
+  if (!is_file(file.data)) {
     mkdir_p(dir.data);
-    size_t src_len = 0;
-    char *src = on_disk(path, &src_len);
-    FILE *fp = fopen(snap.data, "wb");
+    FILE *fp = fopen(file.data, "wb");
     if (fp) {
-      if (src_len > 0) fwrite(src, 1, src_len, fp);
+      if (len > 0) fwrite(src, 1, len, fp);
       fclose(fp);
     }
-    char data_hash[65];
-    sha256_hex(src, src_len, data_hash);
-    free(src);
-    FILE *sfp = fopen(sum.data, "wb");
-    if (sfp) {
-      fprintf(sfp, "%s\n", data_hash);
-      fclose(sfp);
+    sha256_hex(src, len, hash);
+    buf_put(&file, ".sha256");
+    fp = fopen(file.data, "wb");
+    if (fp) {
+      fprintf(fp, "%s\n", hash);
+      fclose(fp);
     }
-  }
-
-  char *res = NULL;
-  size_t rlen = 0;
-  if (is_file(sum.data)) {
-    size_t slen = 0;
-    char *snap_data = read_file_all(snap.data, &slen);
-    size_t sum_len = 0;
-    char *sum_data = read_file_all(sum.data, &sum_len);
-    if (snap_data && sum_data) {
-      while (sum_len > 0 && sum_data[sum_len - 1] == '\n') sum_data[--sum_len] = '\0';
-      char actual[65];
-      sha256_hex(snap_data, slen, actual);
-      if (strcmp(actual, sum_data) == 0) {
-        res = snap_data;
-        rlen = slen;
-        snap_data = NULL;
-      }
-    }
-    free(snap_data);
-    free(sum_data);
   }
   buf_free(&dir);
-  buf_free(&snap);
-  buf_free(&sum);
-  if (!res) {
-    if (out_len) *out_len = 0;
-    return xstrdup("");
-  }
-  if (out_len) *out_len = rlen;
-  return res;
+  buf_free(&file);
 }
 
 static int run_status_cmd(const char *const argv[]) {
@@ -2859,6 +2834,26 @@ static char *peek_baseline(const char *session, const char *path, size_t *out_le
   return res;
 }
 
+static void credit_restored_comments(CommentList *fresh, Lang lang, const char *path,
+                                     const char *disk_s, size_t disk_len, const char *session) {
+  if (fresh->len == 0) return;
+  size_t base_len = 0;
+  char *base_s = peek_baseline(session, path, &base_len);
+  if (!base_s) return;
+  Tally restored, on_disk_now;
+  collect_norm_comments(lang, base_s, base_len, &restored);
+  collect_norm_comments(lang, disk_s, disk_len, &on_disk_now);
+  free(base_s);
+  for (size_t i = 0; i < restored.cap; i++) {
+    if (!restored.slots[i].used) continue;
+    int *dp = tally_slot(&on_disk_now, restored.slots[i].key, false);
+    if (dp) restored.slots[i].count -= *dp;
+  }
+  credit_comments(fresh, &restored);
+  tally_free(&restored);
+  tally_free(&on_disk_now);
+}
+
 static char *find_repo_root(const char *path) {
   char *dir = path_dirname(path);
   for (;;) {
@@ -2963,19 +2958,7 @@ static void credit_worktree_comments(CommentList *fresh, Lang lang,
     tally_free(&told);
   }
 
-  size_t keep = 0;
-  for (size_t i = 0; i < fresh->len; i++) {
-    char *line = norm_ws(fresh->items[i].text);
-    int *ps = tally_slot(&pool, line, false);
-    free(line);
-    if (ps && *ps > 0) {
-      (*ps)--;
-      free(fresh->items[i].text);
-    } else {
-      fresh->items[keep++] = fresh->items[i];
-    }
-  }
-  fresh->len = keep;
+  credit_comments(fresh, &pool);
   tally_free(&pool);
 }
 
@@ -3510,9 +3493,9 @@ static void envelope_edit(const EntryList *entries, const char *session) {
       free(target);
       continue;
     }
-    size_t snap_len = 0, disk_len = 0;
-    char *snapshot = get_baseline(session, path, &snap_len);
+    size_t disk_len = 0;
     char *disk = on_disk(path, &disk_len);
+    record_baseline(session, path, disk, disk_len);
     Buf kept_b, prop_b;
     buf_init(&kept_b);
     buf_init(&prop_b);
@@ -3525,11 +3508,10 @@ static void envelope_edit(const EntryList *entries, const char *session) {
     if (e->added.len > 0) buf_put_n(&prop_b, e->added.data, e->added.len);
     buf_putc(&prop_b, '\n');
     CommentList fresh;
-    fresh_comments(lang, kept_b.data, kept_b.len, prop_b.data, prop_b.len,
-                   snapshot, snap_len, disk, disk_len, &fresh);
+    fresh_comments(lang, kept_b.data, kept_b.len, prop_b.data, prop_b.len, &fresh);
     buf_free(&kept_b);
     buf_free(&prop_b);
-    free(snapshot);
+    credit_restored_comments(&fresh, lang, path, disk, disk_len, session);
     if (fresh.len > 0 && (in_work_tree(path) || in_work_tree(target))) {
       size_t tdisk_len = disk_len;
       char *tdisk = strcmp(target, path) == 0 ? disk : on_disk(target, &tdisk_len);
@@ -3567,18 +3549,18 @@ static void file_edit(const JVal *tool_input, const char *file_path, const char 
     free(path);
     return;
   }
-  size_t old_len = 0, base_len = 0;
+  size_t old_len = 0;
   char *old = on_disk(path, &old_len);
-  char *base = get_baseline(session, path, &base_len);
+  record_baseline(session, path, old, old_len);
   char *prop_raw = proposed_content(tool_input, old);
   Buf prop;
   buf_init(&prop);
   buf_printf(&prop, "%s\n", prop_raw);
   free(prop_raw);
   CommentList fresh;
-  fresh_comments(lang, old, old_len, prop.data, prop.len, base, base_len, old, old_len, &fresh);
+  fresh_comments(lang, old, old_len, prop.data, prop.len, &fresh);
   buf_free(&prop);
-  free(base);
+  credit_restored_comments(&fresh, lang, path, old, old_len, session);
   bool tracked = fresh.len > 0 && in_work_tree(path);
   if (tracked) credit_worktree_comments(&fresh, lang, path, NULL, old, old_len, session);
   free(old);
@@ -3695,7 +3677,7 @@ static bool check_diff_items(DiffItem *items, size_t count) {
     Lang lang = language_for_path(items[i].path);
     if (lang == LANG_NONE) continue;
     CommentList fresh;
-    fresh_comments(lang, items[i].before, items[i].blen, items[i].after, items[i].alen, "", 0, "", 0, &fresh);
+    fresh_comments(lang, items[i].before, items[i].blen, items[i].after, items[i].alen, &fresh);
     Lang pid = comment_pool_id(lang);
     size_t keep = 0;
     for (size_t k = 0; k < fresh.len; k++) {
@@ -3921,12 +3903,8 @@ static void cmd_strip(int count, char **paths) {
       free(head);
       continue;
     }
-    CommentList raw, code, fresh;
-    scan_comments(lang, source, slen, &raw);
-    filter_code_comments(&raw, &code);
-    clist_free(&raw);
-    find_new_comments(&code, lang, head, hlen, "", 0, "", 0, &fresh);
-    clist_free(&code);
+    CommentList fresh;
+    fresh_comments(lang, head, hlen, source, slen, &fresh);
     free(head);
     if (fresh.len == 0) {
       clist_free(&fresh);
