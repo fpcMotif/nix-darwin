@@ -162,18 +162,14 @@ static char *str_replace_all(const char *src, const char *needle, const char *re
 static long count_file_lines(const char *path) {
   struct stat st;
   if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return -1;
-  FILE *f = fopen(path, "rb");
-  if (!f) return -1;
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return -1;
   char buf[32768];
   long lines = 0;
-  for (;;) {
-    size_t r = fread(buf, 1, sizeof(buf), f);
-    for (size_t i = 0; i < r; i++) {
-      if (buf[i] == '\n') lines++;
-    }
-    if (r < sizeof(buf)) break;
+  for (ssize_t n; (n = read(fd, buf, sizeof(buf))) > 0;) {
+    for (ssize_t i = 0; i < n; i++) lines += buf[i] == '\n';
   }
-  fclose(f);
+  close(fd);
   return lines;
 }
 
@@ -190,7 +186,7 @@ static long long parse_max_read_bytes(void) {
   const char *v = getenv("READ_GUARD_MAX_BYTES");
   if (!v || !v[0]) return 5242880LL;
   char *end = NULL;
-  long long n = strtoll(v, &end, 10);
+  long long n = strtol(v, &end, 10);
   if (!end || *end != '\0' || n <= 0) return 5242880LL;
   return n;
 }
@@ -285,7 +281,7 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
   buf_put(&out, ",\"additionalContext\":");
   jwrite_str(&out, msg.data);
   buf_put(&out, "}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&msg);
   buf_free(&out);
   return 0;
@@ -334,7 +330,7 @@ static int run_context_handoff(const JVal *root, const char *mode) {
   buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":");
   jwrite_str(&out, ctx.data);
   buf_put(&out, "}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&ctx);
   buf_free(&out);
   return 0;
@@ -593,13 +589,7 @@ static bool is_protected_read_path(const char *expanded_path, const char *home) 
     }
   } else {
     size_t blen = strlen(base);
-    if (blen >= 4 &&
-        tolower((unsigned char)base[blen - 4]) == '.' &&
-        tolower((unsigned char)base[blen - 3]) == 'p' &&
-        tolower((unsigned char)base[blen - 2]) == 'e' &&
-        tolower((unsigned char)base[blen - 1]) == 'm') {
-      hit = true;
-    }
+    if (blen >= 4 && strcasecmp(base + blen - 4, ".pem") == 0) hit = true;
   }
   if (!hit && home && home[0]) {
     char *nhome = normalize_lex_path(home);
@@ -1043,7 +1033,7 @@ static int run_pr_body_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out
     path = buf_take(&ap);
   }
 
-  char *body = (access(path, R_OK) == 0) ? read_file_all(path, NULL) : NULL;
+  char *body = read_file_all(path, NULL);
   if (!body) {
     Buf msg;
     buf_init(&msg);
@@ -4319,7 +4309,7 @@ static int run_search_guard(const JVal *root) {
   Buf deny;
   buf_init(&deny);
   int rc = run_search_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
-  if (rc == 2 && deny.len > 0) fprintf(stderr, "%s\n", deny.data);
+  if (rc == 2 && deny.len > 0) fd_printf(STDERR_FILENO, "%s\n", deny.data);
   buf_free(&deny);
   free(cwd);
   return rc;
@@ -4334,7 +4324,7 @@ static int run_pr_body_guard(const JVal *root) {
   Buf deny;
   buf_init(&deny);
   int rc = run_pr_body_guard_cmd(cmd, cwd, &deny);
-  if (rc == 2 && deny.len > 0) fprintf(stderr, "%s\n", deny.data);
+  if (rc == 2 && deny.len > 0) fd_printf(STDERR_FILENO, "%s\n", deny.data);
   buf_free(&deny);
   free(cwd);
   return rc;
@@ -4350,9 +4340,9 @@ static int run_shell_guard(const JVal *root, bool codex_mode) {
   buf_init(&rjson);
   int rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, NULL, &rjson);
   if (rc == 2 && deny.len > 0) {
-    fprintf(stderr, "%s\n", deny.data);
+    fd_printf(STDERR_FILENO, "%s\n", deny.data);
   } else if (rc == 0 && rjson.len > 0) {
-    fwrite(rjson.data, 1, rjson.len, stdout);
+    write_all(STDOUT_FILENO, rjson.data, rjson.len);
   }
   buf_free(&deny);
   buf_free(&rjson);
@@ -4379,9 +4369,9 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
     claude_deny(deny.data);
     rc = 0;
   } else if (rc == 2 && deny.len > 0) {
-    fprintf(stderr, "%s\n", deny.data);
+    fd_printf(STDERR_FILENO, "%s\n", deny.data);
   } else if (rc == 0 && rjson.len > 0) {
-    fwrite(rjson.data, 1, rjson.len, stdout);
+    write_all(STDOUT_FILENO, rjson.data, rjson.len);
   }
   free(rewritten);
   buf_free(&deny);
@@ -4396,7 +4386,7 @@ static void agy_allow_overwrite(const char *rewritten) {
   buf_put(&out, "{\"decision\":\"allow\",\"overwrite\":{\"CommandLine\":");
   jwrite_str(&out, rewritten);
   buf_put(&out, "}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
 }
 
@@ -4453,13 +4443,13 @@ static int run_agent_guard(const JVal *root) {
   jwrite_str(&out, ctx.data);
   buf_free(&ctx);
   buf_put(&out, "}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
   return 0;
 }
 
 static int agy_allow(void) {
-  printf("{\"decision\":\"allow\"}\n");
+  fd_printf(STDOUT_FILENO, "{\"decision\":\"allow\"}\n");
   return 0;
 }
 
@@ -4476,7 +4466,7 @@ static void agy_deny(const char *reason) {
   buf_put(&out, "{\"decision\":\"deny\",\"reason\":");
   jwrite_str(&out, s4);
   buf_put(&out, "}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
   free(s4);
 }
@@ -4556,18 +4546,21 @@ static char *save_repl_output(const JVal *root, const char *const *texts) {
   }
   buf_printf(&path, "/repl-%s.txt", id);
   int fd = open(path.data, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
-  FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
-  if (!f) {
-    if (fd >= 0) close(fd);
+  if (fd < 0) {
     buf_free(&path);
     return NULL;
   }
+  Buf all;
+  buf_init(&all);
   for (size_t i = 0; i < REPL_FIELDS; i++) {
-    if (texts[i][0]) fprintf(f, "== %s ==\n%s\n", repl_fields[i], texts[i]);
+    if (!texts[i][0]) continue;
+    buf_printf(&all, "== %s ==\n", repl_fields[i]);
+    buf_put(&all, texts[i]);
+    buf_putc(&all, '\n');
   }
-  bool failed = ferror(f) != 0;
-  if (fclose(f) != 0) failed = true;
-  if (failed) {
+  bool saved = write_all(fd, all.data, all.len);
+  buf_free(&all);
+  if (close(fd) != 0 || !saved) {
     unlink(path.data);
     buf_free(&path);
     return NULL;
@@ -4639,7 +4632,7 @@ static int run_repl_cap(const JVal *root) {
     }
   }
   buf_put(&out, "}}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
   free(path);
   return 0;
@@ -4765,16 +4758,18 @@ static void agy_snapshot(const char *cwd) {
   bool has_jj = false;
   bool has_git = false;
   bool has_snap = false;
+  Buf path;
+  buf_init(&path);
   for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) {
-    char path[PATH_MAX];
-    int n = snprintf(path, sizeof(path), "%s/%s", cwd, markers[i]);
-    if (n > 0 && (size_t)n < sizeof(path) && access(path, F_OK) == 0) {
+    path.len = 0;
+    buf_printf(&path, "%s/%s", cwd, markers[i]);
+    struct stat mst;
+    if (stat(path.data, &mst) == 0) {
       if (!any_marker) {
         buf_put(&msg, "Workspace markers:");
         any_marker = true;
       }
-      struct stat mst;
-      bool is_dir = (markers[i][0] != '.' && stat(path, &mst) == 0 && S_ISDIR(mst.st_mode));
+      bool is_dir = (markers[i][0] != '.' && S_ISDIR(mst.st_mode));
       buf_printf(&msg, " %s%s", markers[i], is_dir ? "/" : "");
       if (strcmp(markers[i], ".jj") == 0) has_jj = true;
       if (strcmp(markers[i], ".git") == 0) has_git = true;
@@ -4782,25 +4777,20 @@ static void agy_snapshot(const char *cwd) {
     }
   }
   if (!any_marker) {
-    puts("{}");
+    fd_printf(STDOUT_FILENO, "{}\n");
+    buf_free(&path);
     buf_free(&msg);
     return;
   }
   if (has_git) {
-    char hpath[PATH_MAX];
-    int hn = snprintf(hpath, sizeof(hpath), "%s/.git/HEAD", cwd);
-    if (hn > 0 && (size_t)hn < sizeof(hpath)) {
-      FILE *hf = fopen(hpath, "r");
-      if (hf) {
-        char hbuf[128];
-        if (fgets(hbuf, sizeof(hbuf), hf)) {
-          size_t hl = strlen(hbuf);
-          while (hl > 0 && (hbuf[hl - 1] == '\n' || hbuf[hl - 1] == '\r')) hbuf[--hl] = '\0';
-          if (hl > 0) buf_printf(&msg, "\nVCS: %s (%s)", has_jj ? "jj+git" : "git", hbuf);
-        }
-        fclose(hf);
-      }
-    }
+    path.len = 0;
+    buf_printf(&path, "%s/.git/HEAD", cwd);
+    char *head = read_file_all(path.data, NULL);
+    size_t len = head ? strcspn(head, "\n") : 0;
+    if (len > 127) len = 127;
+    while (len > 0 && head[len - 1] == '\r') len--;
+    if (len > 0) buf_printf(&msg, "\nVCS: %s (%.*s)", has_jj ? "jj+git" : "git", (int)len, head);
+    free(head);
   } else if (has_jj) {
     buf_put(&msg, "\nVCS: jj");
   }
@@ -4814,8 +4804,9 @@ static void agy_snapshot(const char *cwd) {
   buf_put(&out, "{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":");
   jwrite_str(&out, msg.data);
   buf_put(&out, "}}]}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
+  buf_free(&path);
   buf_free(&msg);
 }
 
@@ -4855,7 +4846,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
       buf_free(&sp);
       agy_snapshot(cwd);
     } else {
-      puts("{}");
+      fd_printf(STDOUT_FILENO, "{}\n");
     }
     return 0;
   }
@@ -4884,7 +4875,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     if (count_file_lines(target) > parse_max_lines()) {
       const char *outline = re_match_line(target, "[.](ts|tsx|swift)$", 0)
         ? "vesalius outline FILE" : "codedb DIR outline FILE";
-      printf("{\"decision\":\"allow\",\"reason\":\"Large file. Use %s then read the needed span with StartLine and EndLine.\"}\n", outline);
+      fd_printf(STDOUT_FILENO, "{\"decision\":\"allow\",\"reason\":\"Large file. Use %s then read the needed span with StartLine and EndLine.\"}\n", outline);
       return 0;
     }
     return agy_allow();
@@ -4919,6 +4910,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     const char *g = guards[i];
     const char *base = strrchr(g, '/');
     base = base ? base + 1 : g;
+    struct stat st;
     Buf reason;
     buf_init(&reason);
     int grc = 0;
@@ -4965,7 +4957,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
       free(rw);
     } else if (strcmp(base, "pr-body-guard") == 0 || strcmp(base, "pr-body-guard.sh") == 0) {
       grc = run_pr_body_guard_cmd(active_cmd, cwd[0] ? cwd : ".", &reason);
-    } else if (access(g, F_OK) == 0) {
+    } else if (stat(g, &st) == 0) {
       Buf ext_payload;
       buf_init(&ext_payload);
       buf_put(&ext_payload, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":");
@@ -5015,7 +5007,8 @@ static char *git_head_name(const char *cwd) {
     close(pipefd[1]);
     int devnull = open("/dev/null", O_RDWR);
     if (devnull >= 0) dup2(devnull, STDERR_FILENO);
-    execlp("git", "git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", (char *)NULL);
+    const char *argv[] = { "git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", NULL };
+    execvp("git", (char *const *)argv);
     _exit(127);
   }
   close(pipefd[1]);
@@ -5103,7 +5096,7 @@ static int run_statusline(const JVal *root) {
   bool ok = put_context_bar(&out, used);
   if (ok) {
     put_cost(&out, cost);
-    puts(out.data);
+    fd_printf(STDOUT_FILENO, "%s\n", out.data);
   }
   buf_free(&out);
   return ok ? 0 : 1;
@@ -5114,7 +5107,7 @@ int main(int argc, char **argv) {
   int arg_idx = 1;
   if (strcmp(raw_cmd, "claude-hooks") == 0) {
     if (argc < 2) {
-      fprintf(stderr, "usage: claude-hooks <subcommand> [args...]\n");
+      fd_printf(STDERR_FILENO, "usage: claude-hooks <subcommand> [args...]\n");
       return 2;
     }
     raw_cmd = argv[1];
@@ -5155,7 +5148,7 @@ int main(int argc, char **argv) {
   } else if (strcmp(cmd, "agy-guard") == 0) {
     rc = run_agy_guard(root, argc - arg_idx, argv + arg_idx);
   } else {
-    fprintf(stderr, "claude-hooks: unknown subcommand '%s'\n", cmd);
+    fd_printf(STDERR_FILENO, "claude-hooks: unknown subcommand '%s'\n", cmd);
     rc = 2;
   }
 

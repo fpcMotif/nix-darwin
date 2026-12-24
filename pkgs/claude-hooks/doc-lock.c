@@ -402,9 +402,7 @@ static void sha256_hex(const void *data, size_t len, char out[65]) {
     buf[56 + i] = (uint8_t)(bit_len >> ((7 - i) * 8));
   }
   sha256_transform(state, buf);
-  for (int i = 0; i < 8; i++) {
-    snprintf(out + i * 8, 9, "%08x", state[i]);
-  }
+  for (int i = 0; i < 64; i++) out[i] = "0123456789abcdef"[state[i / 8] >> (28 - i % 8 * 4) & 15];
   out[64] = '\0';
 }
 
@@ -621,7 +619,7 @@ static char *absolute_path(const char *path) {
 static void enter_dir(const char *dir) {
   char *target = path_resolve(g_pwd, dir);
   if (chdir(target) != 0) {
-    fprintf(stderr, "doc-lock: chdir %s: %s\n", target, strerror(errno));
+    fd_printf(STDERR_FILENO, "doc-lock: chdir %s: %s\n", target, strerror(errno));
     free(target);
     exit(1);
   }
@@ -2714,6 +2712,13 @@ static void fresh_comments(Lang lang,
   tally_free(&kept);
 }
 
+static bool write_file(const char *path, const char *s, size_t n) {
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0) return false;
+  bool ok = write_all(fd, s, n);
+  return close(fd) == 0 && ok;
+}
+
 static void record_baseline(const char *session, const char *path, const char *src, size_t len) {
   if (!session || session[0] == '\0') return;
   char hash[65];
@@ -2725,18 +2730,11 @@ static void record_baseline(const char *session, const char *path, const char *s
   buf_printf(&file, "%s/%s", dir.data, hash);
   if (!is_file(file.data)) {
     mkdir_p(dir.data);
-    FILE *fp = fopen(file.data, "wb");
-    if (fp) {
-      if (len > 0) fwrite(src, 1, len, fp);
-      fclose(fp);
-    }
+    write_file(file.data, src, len);
     sha256_hex(src, len, hash);
+    hash[64] = '\n';
     buf_put(&file, ".sha256");
-    fp = fopen(file.data, "wb");
-    if (fp) {
-      fprintf(fp, "%s\n", hash);
-      fclose(fp);
-    }
+    write_file(file.data, hash, sizeof(hash));
   }
   buf_free(&dir);
   buf_free(&file);
@@ -2989,20 +2987,20 @@ static bool is_open(const char *session) {
 }
 
 static void refuse_markdown(const char *path) {
-  if (g_edit) {
+  if (g_edit || !path) {
     buf_printf(&g_deny, "Markdown edit denied%s%s.\n", path ? ": " : "", path ? path : "");
     return;
   }
-  fprintf(stderr, "doc-lock: %s is Markdown, which stays unchanged outside docs work.\n", path);
+  fd_printf(STDERR_FILENO, "doc-lock: %s is Markdown, which stays unchanged outside docs work.\n", path);
 }
 
 static void refuse_comments(const char *path, const char *added) {
-  if (g_edit) {
+  if (g_edit || !path) {
     g_comments = true;
     buf_printf(&g_deny, "New or reworded comments denied%s%s:\n%s\n", path ? " in " : "", path ? path : "", added);
     return;
   }
-  fprintf(stderr, "doc-lock: %s gains new or reworded comments:\n%s\n", path, added);
+  fd_printf(STDERR_FILENO, "doc-lock: %s gains new or reworded comments:\n%s\n", path, added);
 }
 
 static void block_exit(void) {
@@ -3012,7 +3010,7 @@ static void block_exit(void) {
     claude_deny(g_deny.data);
     exit(0);
   }
-  fprintf(stderr, "%s\n", g_deny.data);
+  fd_printf(STDERR_FILENO, "%s\n", g_deny.data);
   exit(2);
 }
 
@@ -3028,7 +3026,7 @@ static JVal *read_input_json(void) {
   JVal *v = jparse(raw);
   free(raw);
   if (!v) {
-    fprintf(stderr, "doc-lock: invalid JSON input\n");
+    fd_printf(STDERR_FILENO, "doc-lock: invalid JSON input\n");
     exit(1);
   }
   return v;
@@ -3218,7 +3216,7 @@ static void cmd_grant(void) {
   if (fd >= 0) close(fd);
   buf_free(&path);
   if (!already_open) {
-    printf("doc-lock: open for this session, so comment and Markdown changes are allowed.\n");
+    fd_printf(STDOUT_FILENO, "doc-lock: open for this session, so comment and Markdown changes are allowed.\n");
   }
 }
 
@@ -3749,10 +3747,10 @@ static void cmd_staged(void) {
   }
   free(out);
   if (!check_diff_items(items, count)) return;
-  fprintf(stderr,
-          "Undo these doc changes: `doc-lock strip FILE...` deletes the comments each file gained since HEAD. "
-          "Comments and Markdown change only in docs work. If the user made a change, keep it and ask them to commit it. %s\n",
-          unlock_hint);
+  fd_printf(STDERR_FILENO,
+            "Undo these doc changes: `doc-lock strip FILE...` deletes the comments each file gained since HEAD. "
+            "Comments and Markdown change only in docs work. If the user made a change, keep it and ask them to commit it. %s\n",
+            unlock_hint);
   exit(1);
 }
 
@@ -3780,7 +3778,7 @@ static void cmd_range(const char *from, const char *to) {
   char *root = capture_cmd(root_argv, &rlen, &rok);
   if (!rok) {
     free(root);
-    fprintf(stderr, "doc-lock: jj root failed\n");
+    fd_printf(STDERR_FILENO, "doc-lock: jj root failed\n");
     exit(1);
   }
   while (rlen > 0 && root[rlen - 1] == '\n') root[--rlen] = '\0';
@@ -3810,10 +3808,10 @@ static void cmd_range(const char *from, const char *to) {
   free(paths);
   bool found = check_diff_items(items, count);
   if (!found) return;
-  fprintf(stderr,
-          "Take these doc changes out of the commits between %s and %s (jj edit REV, then delete them), and rerun. "
-          "Comments and Markdown change only in docs work. If the user made a change, keep it and ask them to land it. %s\n",
-          from, to, unlock_hint);
+  fd_printf(STDERR_FILENO,
+            "Take these doc changes out of the commits between %s and %s (jj edit REV, then delete them), and rerun. "
+            "Comments and Markdown change only in docs work. If the user made a change, keep it and ask them to land it. %s\n",
+            from, to, unlock_hint);
   exit(1);
 }
 
@@ -3898,22 +3896,21 @@ static void cmd_strip(int count, char **paths) {
     size_t wlen = 0;
     char *updated = splice_cuts(source, slen, &fresh, &wlen);
     free(source);
-    FILE *fp = fopen(path, "wb");
-    if (!fp) {
-      fprintf(stderr, "doc-lock: write %s: %s\n", path, strerror(errno));
+    if (!write_file(path, updated, wlen)) {
+      fd_printf(STDERR_FILENO, "doc-lock: write %s: %s\n", path, strerror(errno));
       free(updated);
       clist_free(&fresh);
       exit(1);
     }
-    if (wlen > 0) fwrite(updated, 1, wlen, fp);
-    fclose(fp);
     free(updated);
-    printf("doc-lock: stripped %zu comment(s) from %s\n", fresh.len, path);
+    fd_printf(STDOUT_FILENO, "doc-lock: stripped %zu comment(s) from %s\n", fresh.len, path);
     clist_free(&fresh);
   }
 }
 
 static void cmd_parse(int count, char **paths) {
+  Buf out;
+  buf_init(&out);
   for (int i = 0; i < count; i++) {
     const char *path = paths[i];
     if (!is_file(path)) continue;
@@ -3928,8 +3925,6 @@ static void cmd_parse(int count, char **paths) {
     clist_free(&raw);
     free(source);
 
-    Buf out;
-    buf_init(&out);
     buf_put(&out, "{\"path\":");
     jwrite_str(&out, path);
     buf_put(&out, ",\"comments\":[");
@@ -3945,10 +3940,10 @@ static void cmd_parse(int count, char **paths) {
                  c->start, c->end, c->start_line, c->start_col, c->end_line, c->end_col);
     }
     buf_put(&out, "]}\n");
-    fwrite(out.data, 1, out.len, stdout);
-    buf_free(&out);
     clist_free(&code);
   }
+  write_all(STDOUT_FILENO, out.data, out.len);
+  buf_free(&out);
 }
 
 typedef struct {
@@ -4308,10 +4303,10 @@ static void find_nix_files(const char *dir, TextList *out) {
   closedir(d);
 }
 
-static void print_section(const char *title, const TextList *rows) {
-  puts(title);
-  for (size_t i = 0; i < rows->len; i++) printf("  %s\n", rows->items[i]);
-  if (rows->len == 0) puts("  none");
+static void put_section(Buf *out, const char *title, const TextList *rows) {
+  buf_put(out, title);
+  for (size_t i = 0; i < rows->len; i++) buf_printf(out, "  %s\n", rows->items[i]);
+  if (rows->len == 0) buf_put(out, "  none\n");
 }
 
 enum { LINT_BATCH = 8, LINT_THREADS = 8, LINT_FILES_PER_THREAD = 32 };
@@ -4346,10 +4341,8 @@ static void *lint_batches(void *arg) {
 }
 
 static void lint_all(LintJob *job) {
-  long cores = sysconf(_SC_NPROCESSORS_ONLN);
   size_t threads = job->files->len / LINT_FILES_PER_THREAD;
   if (threads > LINT_THREADS) threads = LINT_THREADS;
-  if (cores > 0 && threads > (size_t)cores) threads = (size_t)cores;
   pthread_t helpers[LINT_THREADS];
   size_t started = 0;
   while (started + 1 < threads && pthread_create(&helpers[started], NULL, lint_batches, job) == 0) started++;
@@ -4383,13 +4376,17 @@ static int cmd_lint(int count, char **args) {
   }
   free(job.rows);
   int rc = 0;
+  Buf out;
+  buf_init(&out);
   if (only_candidates) {
-    for (size_t i = 0; i < candidates.len; i++) puts(candidates.items[i]);
+    for (size_t i = 0; i < candidates.len; i++) buf_printf(&out, "%s\n", candidates.items[i]);
   } else {
-    print_section("Hard fail:", &hard);
-    print_section("Candidate list:", &candidates);
+    put_section(&out, "Hard fail:\n", &hard);
+    put_section(&out, "Candidate list:\n", &candidates);
     rc = hard.len > 0 ? 1 : 0;
   }
+  write_all(STDOUT_FILENO, out.data, out.len);
+  buf_free(&out);
   text_free(&files);
   text_free(&hard);
   text_free(&candidates);
@@ -4397,7 +4394,7 @@ static int cmd_lint(int count, char **args) {
 }
 
 static void usage(const char *msg) {
-  fprintf(stderr, "%s\n", msg);
+  fd_printf(STDERR_FILENO, "%s\n", msg);
   exit(64);
 }
 
@@ -4406,7 +4403,7 @@ int main(int argc, char **argv) {
   if (strcmp(mode, "lint") == 0) return cmd_lint(argc - 2, argv + 2);
   if (env_nonempty("DOC_LOCK_OFF") && strcmp(mode, "parse") != 0) return 0;
   if ((strcmp(mode, "grant") == 0 || strcmp(mode, "edit") == 0) && isatty(STDIN_FILENO)) {
-    fprintf(stderr, "doc-lock %s is a hook that reads JSON on standard input. Ask for docs work in chat to open the lock.\n", mode);
+    fd_printf(STDERR_FILENO, "doc-lock %s is a hook that reads JSON on standard input. Ask for docs work in chat to open the lock.\n", mode);
     return 64;
   }
   init_globals();
