@@ -9,9 +9,9 @@ expect "event name" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.hookEventN
 expect "context carries surviving routes" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Edit/Write") and contains("uv run") and contains("bun for JS scripts") and contains("jj/jj pr") and contains("PIPESTATUS")')" true
 expect "context names the command rewrites" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("cd->z") and contains("cp->fcp") and contains("sed -n->bat") and contains("grep -r->bgrep") and contains("fd->bfd")')" true
-expect "context says cd and grep -r are rewritten, not denied" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("rewrites and runs cd->z, grep -r->bgrep")')" true
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("cp->fcp") and contains("sed -n->bat") and contains("curl->ax") and contains("du -sh->bdu -sh")')" true
+expect "context names the search, find, list, and cd tools to type, not their rewrites" \
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("bgrep -n PAT DIR") and contains("bfd -g GLOB DIR") and contains("eza -la DIR") and contains("z DIR") and (contains("grep -r->bgrep") or contains("cd->z") | not)')" true
 expect "context says Bash starts in the session directory" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Bash starts in the session directory: write each command bare")')" true
 expect "context drops retired rewrites" \
@@ -25,7 +25,7 @@ expect "resume skips duplicate injection" "$resumed" ""
 sub=$(printf '{"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"general-purpose"}' | "$HOOK")
 expect "subagent event name" "$(printf '%s' "$sub" | jq -r .hookSpecificOutput.hookEventName)" "SubagentStart"
 expect "subagent context carries the routes and the write denials" \
-  "$(printf '%s' "$sub" | jq -r '.hookSpecificOutput.additionalContext | contains("rewrites and runs cd->z, grep -r->bgrep") and contains("heredoc") and contains("create with Write") and contains("sleep-poll")')" true
+  "$(printf '%s' "$sub" | jq -r '.hookSpecificOutput.additionalContext | contains("Type these directly") and contains("heredoc") and contains("create with Write") and contains("sleep-poll")')" true
 expect "session context omits the subagent clause" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("sleep-poll")')" false
 expect "web-fetch subagent has no shell, so no routes" \
@@ -41,7 +41,7 @@ expect "codex subagent context uses apply_patch and bat -pp" \
   "$(printf '%s' "$codex_sub" | jq -r '.hookSpecificOutput.additionalContext | contains("apply_patch") and contains("bat -pp") and (contains("read with Read") | not)')" true
 
 cm_out=$(CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 "$HOOK" <<< '{}')
-expect "code mode session context carries REPL, fff, codedb, and vesalius routes"   "$(printf '%s' "$cm_out" | jq -r '.hookSpecificOutput.additionalContext | contains("file(PATH).slice(A, N)") and contains("edit(PATH, [[old, next]])") and contains("write(PATH, text)") and contains("vesalius outline FILE --repo REPO") and contains("codedb REPO outline FILE") and contains("tools.mcp__fff__grep({query, path, definitions_only})") and contains("tools.mcp__fff__multi_grep({patterns, constraints})") and contains("tools.mcp__fff__find_files({query, path})") and contains("fff takes no repo argument") and (contains("{repo") | not)')" true
+expect "code mode session context carries REPL, fff, codedb, and vesalius routes"   "$(printf '%s' "$cm_out" | jq -r '.hookSpecificOutput.additionalContext | contains("a command string runs with $(CMD)") and contains("file(PATH).slice(A, N)") and contains("edit(PATH, [[old, next]])") and contains("write(PATH, text)") and contains("vesalius outline FILE --repo REPO") and contains("codedb REPO outline FILE") and contains("tools.mcp__fff__grep({query, path, definitions_only})") and contains("tools.mcp__fff__multi_grep({patterns, constraints})") and contains("tools.mcp__fff__find_files({query, path})") and contains("fff takes no repo argument") and (contains("{repo") | not)')" true
 cm_codex=$(CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 "$HOOK" --codex <<< '{}')
 expect "codex ignores claude code mode flag"   "$(printf '%s' "$cm_codex" | jq -r '.hookSpecificOutput.additionalContext | contains("file(PATH).slice(A, N)")')" false
 

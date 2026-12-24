@@ -159,7 +159,10 @@ static bool check_oversized_read(const char *path, bool code_mode, bool agy, Buf
   return true;
 }
 
+static const char *nested_dir = NULL;
+
 static char *get_cwd_fallback(const JVal *root) {
+  if (nested_dir) return xstrdup(nested_dir);
   const char *cwd = jobj_str(root, "cwd");
   if (cwd && cwd[0]) return xstrdup(cwd);
   char buf[PATH_MAX];
@@ -187,10 +190,11 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
         "run jj git init --colocate or jj workspace add). It denies sed -i (use apply_patch)."
       : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python, bun for JS scripts; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
+        "Type these directly: 'bgrep -n PAT DIR' to search (skips ignored files), 'bfd -g GLOB DIR' to find files, "
+        "'eza -la DIR' to list, 'z DIR' to change directory. "
         "Bash starts in the session directory: write each command bare, with relative paths. "
-        "shell-guard rewrites and runs cd->z, grep -r->bgrep (skips ignored files), "
-        "curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, fd->bfd, du -sh->bdu -sh, "
-        "find DIR -name PAT->bfd, zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra "
+        "shell-guard rewrites and runs curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, du -sh->bdu -sh, "
+        "zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra "
         "flags are denied: run jj git init --colocate or jj workspace add). "
         "It denies sed -i (use Edit) and other du forms (use bdu -d 1 DIR).";
   Buf msg, out;
@@ -200,7 +204,8 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
   buf_put(&msg, route);
   if (!codex_mode && env_nonempty("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE")) {
     buf_put(&msg,
-            " In REPL scripts the same routes hold: read with file(PATH).slice(A, N) or file(PATH).text(), "
+            " In REPL scripts the same routes hold, and a command string runs with $(CMD), since sh -c hides "
+            "it from review: read with file(PATH).slice(A, N) or file(PATH).text(), "
             "change with edit(PATH, [[old, next]]) or write(PATH, text), outline >300-line files first with "
             "'vesalius outline FILE --repo REPO' (TS/Swift) or 'codedb REPO outline FILE', trace symbols with "
             "'codedb REPO explain|callpath|context --local' or 'vesalius usages TARGET --repo REPO', and locate "
@@ -1354,7 +1359,19 @@ static bool relative_writes_in_scratch(const char *cmd, const regex_t *scratch_r
   return ok;
 }
 
+static bool writes_only_scratch_from(const StrList *targets, const char *cmd);
+
 static bool writes_only_scratch(const StrList *targets, const char *cmd) {
+  if (!nested_dir) return writes_only_scratch_from(targets, cmd);
+  Buf from;
+  buf_init(&from);
+  buf_printf(&from, "cd '%s' && %s", nested_dir, cmd);
+  bool ok = writes_only_scratch_from(targets, from.data);
+  buf_free(&from);
+  return ok;
+}
+
+static bool writes_only_scratch_from(const StrList *targets, const char *cmd) {
   regex_t var_re, scratch_re;
   regcomp(&var_re, "^\\$\\{?([A-Za-z_][A-Za-z0-9_]*)\\}?(/.*)?$", REG_EXTENDED);
   regcomp(&scratch_re, "^(/private)?/tmp/claude-[0-9]+/|/scratchpad(/|$)", REG_EXTENDED | REG_NOSUB);
@@ -2073,10 +2090,11 @@ static bool has_substitution(const char *s, size_t len) {
    flag or pattern has no faithful bgrep form, which leaves the command alone
    rather than running a different search than the one that was asked for. */
 static char *grep_seg_to_bgrep(const char *seg, size_t len, bool *recursive_out) {
-  StrList raws, vals, extra, operands, tail;
+  StrList raws, vals, extra, skip_dirs, operands, tail;
   strlist_init(&raws);
   strlist_init(&vals);
   strlist_init(&extra);
+  strlist_init(&skip_dirs);
   strlist_init(&operands);
   strlist_init(&tail);
   char *out = NULL;
@@ -2133,6 +2151,21 @@ static char *grep_seg_to_bgrep(const char *seg, size_t len, bool *recursive_out)
         strlist_push(&extra, xstrdup("-g"));
         strlist_push(&extra, sh_quote(neg));
         free(neg);
+      } else if (nlen == 13 && strncmp(v, "--exclude-dir", 13) == 0 && arg) {
+        size_t dlen = strlen(arg);
+        while (dlen > 0 && arg[dlen - 1] == '/') dlen--;
+        if (dlen == 0 || memchr(arg, '/', dlen) != NULL) {
+          bail = true;
+          continue;
+        }
+        Buf g;
+        buf_init(&g);
+        buf_putc(&g, '!');
+        buf_put_n(&g, arg, dlen);
+        buf_putc(&g, '/');
+        strlist_push(&skip_dirs, xstrdup("-g"));
+        strlist_push(&skip_dirs, sh_quote(g.data));
+        buf_free(&g);
       } else if (nlen == 11 && strncmp(v, "--recursive", 11) == 0) {
         recursive = true;
       } else if (nlen == 23 && strncmp(v, "--dereference-recursive", 23) == 0) {
@@ -2162,6 +2195,7 @@ static char *grep_seg_to_bgrep(const char *seg, size_t len, bool *recursive_out)
           if (memchr(cluster, c, nc) == NULL && nc < sizeof cluster - 1) cluster[nc++] = c;
           continue;
         }
+        if (c == 'I') continue;
         if (c == 's') {
           strlist_push(&extra, xstrdup("--no-messages"));
           continue;
@@ -2241,6 +2275,10 @@ static char *grep_seg_to_bgrep(const char *seg, size_t len, bool *recursive_out)
     buf_putc(&o, ' ');
     buf_put(&o, extra.items[k]);
   }
+  for (size_t k = 0; k < skip_dirs.len; k++) {
+    buf_putc(&o, ' ');
+    buf_put(&o, skip_dirs.items[k]);
+  }
   if (pat_from_e) buf_put(&o, " -e");
   buf_putc(&o, ' ');
   if (pat_raw && strcmp(pat_ere, pat_val) == 0) buf_put(&o, pat_raw);
@@ -2260,6 +2298,7 @@ done:
   strlist_free(&raws);
   strlist_free(&vals);
   strlist_free(&extra);
+  strlist_free(&skip_dirs);
   strlist_free(&operands);
   strlist_free(&tail);
   return out;
@@ -2613,6 +2652,226 @@ static bool bfd_takes(const char *cmd, size_t start) {
       0);
   free(seg);
   return !unsupported;
+}
+
+static bool in_command_subst(const char *cmd, size_t at) {
+  bool in_sq = false;
+  bool in_dq = false;
+  bool in_bt = false;
+  char kinds[64];
+  size_t depth = 0;
+  for (size_t i = 0; i < at; i++) {
+    char c = cmd[i];
+    if (in_sq) {
+      if (c == '\'') in_sq = false;
+      continue;
+    }
+    if (c == '\\') {
+      i++;
+      continue;
+    }
+    if (c == '`') in_bt = !in_bt;
+    else if (c == '"') in_dq = !in_dq;
+    else if (c == '\'' && !in_dq) in_sq = true;
+    else if (c == '(' && depth < sizeof kinds) kinds[depth++] = i > 0 && strchr("$<>", cmd[i - 1]) ? 'S' : 'P';
+    else if (c == ')' && depth > 0) depth--;
+  }
+  for (size_t k = 0; k < depth; k++) {
+    if (kinds[k] == 'S') return true;
+  }
+  return in_bt;
+}
+
+static bool output_is_read_whole(const char *cmd, size_t start, size_t end) {
+  if (in_command_subst(cmd, start)) return false;
+  size_t k = end + strspn(cmd + end, " \t");
+  if (cmd[k] != '|' || cmd[k + 1] == '|') return true;
+  k++;
+  k += strspn(cmd + k, " \t");
+  size_t stop = segment_end(cmd, k);
+  char *next = xstrdup_n(cmd + k, stop - k);
+  bool trims = match_exact_re(next, "^(head|tail)([[:space:]]+-[^[:space:]]+|[[:space:]]+[0-9]+)*$");
+  free(next);
+  stop += strspn(cmd + stop, " \t");
+  return trims && (cmd[stop] != '|' || cmd[stop + 1] == '|');
+}
+
+static bool redirects_stderr_only(const char *raw) {
+  return strncmp(raw, "2>", 2) == 0;
+}
+
+static char *rewrite_ls_at(const char *cmd, size_t start, size_t *end) {
+  size_t len = *end - start;
+  if (strncmp(cmd + start, "ls", 2) != 0 || (len > 2 && !isspace((unsigned char)cmd[start + 2]))) return NULL;
+  if (has_substitution(cmd + start, len) || !output_is_read_whole(cmd, start, *end)) return NULL;
+  StrList raws, vals, rest;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  strlist_init(&rest);
+  char *out = NULL;
+  bool on[128] = { false };
+  bool end_opts = false;
+  bool operand = false;
+  if (!split_tokens_q(cmd + start, len, &raws, &vals)) goto done;
+  for (size_t i = 1; i < raws.len; i++) {
+    const char *raw = raws.items[i];
+    const char *v = vals.items[i];
+    if (tok_is_redirect(raw)) {
+      if (!redirects_stderr_only(raw)) goto done;
+      strlist_push(&rest, xstrdup(raw));
+      if (tok_is_bare_redirect(raw) && i + 1 < raws.len) strlist_push(&rest, xstrdup(raws.items[++i]));
+      continue;
+    }
+    if (end_opts || v[0] != '-' || !v[1]) {
+      operand = true;
+      strlist_push(&rest, xstrdup(raw));
+      continue;
+    }
+    if (operand) goto done;
+    if (strcmp(v, "--") == 0) {
+      end_opts = true;
+      strlist_push(&rest, xstrdup(raw));
+      continue;
+    }
+    for (size_t k = 1; v[k]; k++) {
+      if (strchr("laA1dRFtSrhTGL", v[k]) == NULL) goto done;
+      on[(unsigned char)v[k]] = true;
+    }
+  }
+  if ((on['t'] && on['S']) || (on['d'] && on['R'])) goto done;
+
+  Buf shorts, o;
+  buf_init(&shorts);
+  if (on['l']) buf_putc(&shorts, 'l');
+  if (on['a'] || on['A']) buf_putc(&shorts, 'a');
+  if (on['d']) buf_putc(&shorts, 'd');
+  if (on['R']) buf_putc(&shorts, 'R');
+  if (on['1'] && !on['l']) buf_putc(&shorts, '1');
+  if (on['l'] && !on['h']) buf_putc(&shorts, 'B');
+  buf_init(&o);
+  buf_put(&o, "eza");
+  if (shorts.len) buf_printf(&o, " -%s", shorts.data);
+  if (on['F']) buf_put(&o, " --classify=always");
+  if (on['L']) buf_put(&o, " --dereference");
+  if (on['T'] && on['l']) buf_put(&o, " --time-style=full-iso");
+  if (on['t']) buf_put(&o, on['r'] ? " --sort=modified" : " --sort=age");
+  else if (on['S']) buf_put(&o, on['r'] ? " --sort=size" : " --sort=size --reverse");
+  else if (on['r']) buf_put(&o, " --reverse");
+  for (size_t i = 0; i < rest.len; i++) buf_printf(&o, " %s", rest.items[i]);
+  buf_free(&shorts);
+  out = buf_take(&o);
+
+done:
+  strlist_free(&raws);
+  strlist_free(&vals);
+  strlist_free(&rest);
+  return out;
+}
+
+static char *find_skip_dir(const char *pattern, bool root_is_dot) {
+  size_t len = strlen(pattern);
+  if (len < 5 || strcmp(pattern + len - 2, "/*") != 0) return NULL;
+  bool anchored = strncmp(pattern, "./", 2) == 0;
+  if (!anchored && strncmp(pattern, "*/", 2) != 0) return NULL;
+  if (anchored && !root_is_dot) return NULL;
+  char *name = xstrdup_n(pattern + 2, len - 4);
+  char *out = NULL;
+  if (match_exact_re(name, "^[A-Za-z0-9_.@-]+$")) {
+    Buf g;
+    buf_init(&g);
+    buf_printf(&g, "%s%s/", anchored ? "/" : "", name);
+    out = sh_quote(g.data);
+    buf_free(&g);
+  }
+  free(name);
+  return out;
+}
+
+static char *rewrite_find_at(const char *cmd, size_t start, size_t *end) {
+  size_t len = *end - start;
+  if (strncmp(cmd + start, "find", 4) != 0 || len < 5 || !isspace((unsigned char)cmd[start + 4])) return NULL;
+  if (has_substitution(cmd + start, len)) return NULL;
+  StrList raws, vals, roots, skips, tail;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  strlist_init(&roots);
+  strlist_init(&skips);
+  strlist_init(&tail);
+  char *out = NULL;
+  const char *name = NULL;
+  const char *type = NULL;
+  const char *max_depth = NULL;
+  const char *min_depth = NULL;
+  bool ignore_case = false;
+  bool print0 = false;
+  bool root_is_dot = true;
+  if (!split_tokens_q(cmd + start, len, &raws, &vals)) goto done;
+  size_t i = 1;
+  for (; i < raws.len && vals.items[i][0] != '-' && !tok_is_redirect(raws.items[i]); i++) {
+    if (strchr("!(\\#", raws.items[i][0]) != NULL) break;
+    if (strcmp(vals.items[i], ".") != 0) root_is_dot = false;
+    strlist_push(&roots, xstrdup(raws.items[i]));
+  }
+  for (; i < raws.len; i++) {
+    const char *raw = raws.items[i];
+    const char *v = vals.items[i];
+    if (tok_is_redirect(raw)) {
+      strlist_push(&tail, xstrdup(raw));
+      if (tok_is_bare_redirect(raw) && i + 1 < raws.len) strlist_push(&tail, xstrdup(raws.items[++i]));
+      continue;
+    }
+    if (strcmp(v, "-print") == 0) continue;
+    if (strcmp(v, "-print0") == 0) {
+      print0 = true;
+      continue;
+    }
+    if (print0 || i + 1 >= raws.len) goto done;
+    const char *arg = vals.items[++i];
+    if ((strcmp(v, "-name") == 0 || strcmp(v, "-iname") == 0) && !name) {
+      name = raws.items[i];
+      ignore_case = v[1] == 'i';
+    } else if (strcmp(v, "-type") == 0 && !type && match_exact_re(arg, "^[fdl]$")) {
+      type = arg;
+    } else if (strcmp(v, "-maxdepth") == 0 && match_exact_re(arg, "^[1-9][0-9]*$")) {
+      max_depth = arg;
+    } else if (strcmp(v, "-mindepth") == 0 && match_exact_re(arg, "^[1-9][0-9]*$")) {
+      min_depth = arg;
+    } else if ((strcmp(v, "-not") == 0 || strcmp(v, "!") == 0) && strcmp(arg, "-path") == 0 && i + 1 < raws.len) {
+      char *skip = find_skip_dir(vals.items[++i], root_is_dot);
+      if (!skip) goto done;
+      strlist_push(&skips, xstrdup("-E"));
+      strlist_push(&skips, skip);
+    } else {
+      goto done;
+    }
+  }
+  bool files_only = type && type[0] == 'f';
+  if (skips.len && !files_only) goto done;
+  bool lists_root = !name && !min_depth && (!type || type[0] == 'd');
+  if (lists_root && (print0 || tail.len || !output_is_read_whole(cmd, start, *end))) goto done;
+
+  Buf o;
+  buf_init(&o);
+  buf_put(&o, "bfd -H -I");
+  if (type) buf_printf(&o, " -t %s", type);
+  if (max_depth) buf_printf(&o, " -d %s", max_depth);
+  if (min_depth) buf_printf(&o, " --min-depth %s", min_depth);
+  for (size_t k = 0; k < skips.len; k++) buf_printf(&o, " %s", skips.items[k]);
+  if (print0) buf_put(&o, " -0");
+  if (name) buf_put(&o, ignore_case ? " -i" : " -s");
+  buf_printf(&o, " -g %s", name ? name : "'*'");
+  if (!roots.len) buf_put(&o, " .");
+  for (size_t k = 0; k < roots.len; k++) buf_printf(&o, " %s", roots.items[k]);
+  for (size_t k = 0; k < tail.len; k++) buf_printf(&o, " %s", tail.items[k]);
+  out = buf_take(&o);
+
+done:
+  strlist_free(&raws);
+  strlist_free(&vals);
+  strlist_free(&roots);
+  strlist_free(&skips);
+  strlist_free(&tail);
+  return out;
 }
 
 static char *rewrite_du_at(const char *cmd, size_t start, size_t *end) {
@@ -3216,6 +3475,165 @@ static bool denies_recursive_rm(const StrList *segs, const char *cmd, const char
   return denied;
 }
 
+static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, bool codex_mode, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json);
+static int run_secret_read_guard_cmd(const char *cmd, const char *cwd, bool code_mode, Buf *deny_out);
+
+typedef struct {
+  const JVal *root;
+  const char *dir;
+  bool enforce_cosmetic;
+  bool codex_mode;
+  bool rewrites_on;
+  StrList *rewrites;
+  Buf *deny_out;
+  int rc;
+} WrapScan;
+
+static WrapScan wrap_scan;
+static StrList *nested_rewrites = NULL;
+static StrList outline_notes;
+static bool guard_bodies_fully = false;
+static const char *wrapping_cmd = NULL;
+
+static bool names_escape(const char *cmd, const char *escape) {
+  return strstr(cmd, escape) != NULL || (wrapping_cmd && strstr(wrapping_cmd, escape) != NULL);
+}
+
+static bool raw_is_literal(const char *raw) {
+  bool in_sq = false;
+  for (size_t i = 0; raw[i]; i++) {
+    if (in_sq) {
+      if (raw[i] == '\'') in_sq = false;
+    } else if (raw[i] == '\\' && raw[i + 1]) {
+      i++;
+    } else if (raw[i] == '"') {
+      for (i++; raw[i] && raw[i] != '"'; i++) {
+        if (raw[i] == '\\' && raw[i + 1]) i++;
+        else if (raw[i] == '$' || raw[i] == '`') return false;
+      }
+      if (!raw[i]) return false;
+    } else if (raw[i] == '\'') {
+      in_sq = true;
+    } else if (raw[i] == '$' || raw[i] == '`') {
+      return false;
+    }
+  }
+  return true;
+}
+
+static size_t shell_body_index(const StrList *vals) {
+  size_t i = skip_cmd_wrappers(vals);
+  if (i + 1 < vals->len && strcmp(vals->items[i], "timeout") == 0) i += 2;
+  if (i >= vals->len || !match_exact_re(vals->items[i], "^([^[:space:]]*/)?(ba|z|da)?sh$")) return 0;
+  for (i++; i < vals->len && vals->items[i][0] == '-'; i++) {
+    if (strcmp(vals->items[i], "-o") == 0) i++;
+    else if (vals->items[i][1] != '-' && strchr(vals->items[i], 'c')) return i + 1 < vals->len ? i + 1 : 0;
+  }
+  return 0;
+}
+
+static char *rewrite_wrapped_at(const char *cmd, size_t start, size_t *end) {
+  if (wrap_scan.rc != 0) return NULL;
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  char *out = NULL;
+  size_t at = split_tokens_q(cmd + start, *end - start, &raws, &vals) ? shell_body_index(&vals) : 0;
+  if (at) {
+    WrapScan outer = wrap_scan;
+    StrList *outer_rewrites = nested_rewrites;
+    const char *outer_dir = nested_dir;
+    const char *outer_cmd = wrapping_cmd;
+    if (!wrapping_cmd) wrapping_cmd = cmd;
+    const char *body = vals.items[at];
+    bool code_mode = is_code_mode_call(outer.root);
+    StrList inner;
+    strlist_init(&inner);
+    Buf json;
+    buf_init(&json);
+    char *next = NULL;
+    char *dir = dir_at_offset(cmd, start, outer.dir);
+    nested_dir = dir;
+    nested_rewrites = &inner;
+    int rc = 0;
+    if (guard_bodies_fully) {
+      rc = run_search_guard_cmd(body, dir, code_mode, outer.deny_out);
+      if (rc == 0 && !outer.codex_mode) rc = run_secret_read_guard_cmd(body, dir, code_mode, outer.deny_out);
+    }
+    if (rc == 0) rc = run_shell_guard_core(outer.root, body, outer.enforce_cosmetic, outer.codex_mode, outer.deny_out, &next, &json);
+    if (rc == 0 && guard_bodies_fully) rc = run_pr_body_guard_cmd(next ? next : body, dir, outer.deny_out);
+    nested_dir = outer_dir;
+    wrapping_cmd = outer_cmd;
+    nested_rewrites = outer_rewrites;
+    wrap_scan = outer;
+    wrap_scan.rc = rc;
+    if (rc == 0 && next && outer.rewrites_on && raw_is_literal(raws.items[at])) {
+      size_t body_at = start;
+      for (size_t k = 0; k <= at; k++) {
+        while (isspace((unsigned char)cmd[body_at])) body_at++;
+        if (k < at) body_at += strlen(raws.items[k]);
+      }
+      size_t body_end = body_at + strlen(raws.items[at]);
+      Buf o;
+      buf_init(&o);
+      buf_put_n(&o, cmd + start, body_at - start);
+      sh_quote_into(&o, next);
+      buf_put_n(&o, cmd + body_end, *end - body_end);
+      out = buf_take(&o);
+      for (size_t k = 0; k < inner.len; k++) strlist_push_unique(outer.rewrites, inner.items[k]);
+    }
+    free(next);
+    free(dir);
+    buf_free(&json);
+    strlist_free(&inner);
+  }
+  strlist_free(&raws);
+  strlist_free(&vals);
+  return out;
+}
+
+static char *note_outline_at(const char *cmd, size_t start, size_t *end) {
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  char *dir = NULL;
+  if (!split_tokens_q(cmd + start, *end - start, &raws, &vals)) goto done;
+  size_t i = skip_cmd_wrappers(&vals);
+  if (i >= vals.len || !match_exact_re(vals.items[i], "^(b|e|f)?grep$")) goto done;
+  bool declares = false;
+  for (i++; i < vals.len; i++) {
+    const char *v = vals.items[i];
+    if (tok_is_redirect(raws.items[i])) break;
+    if (!declares) {
+      if (match_exact_re(v, "^-[A-Za-z]*[clqLrR]")) goto done;
+      declares = match_exact_re(v,
+                                "^\\^(\\[\\[:space:\\]\\][*+]|\\\\s[*+]|[^A-Za-z])*"
+                                "(static|typedef|struct|enum|interface|class|function|func|def|fn|pub|export|impl|const)([|)\\\\]|$)");
+      continue;
+    }
+    if (v[0] == '-' || strchr(v, '$') || !match_exact_re(v, "\\.(c|h|cc|cpp|m|mm|ts|tsx|js|jsx|mjs|swift|py|go|rs|zig|java|kt|rb)$")) continue;
+    if (!dir) dir = dir_at_offset(cmd, start, wrap_scan.dir);
+    const char *home = getenv("HOME");
+    char *path = expand_shell_path(dir, v, home);
+    struct stat st;
+    long lines = path && stat(path, &st) == 0 && S_ISREG(st.st_mode) ? count_file_lines(path) : 0;
+    free(path);
+    if (lines <= 300) continue;
+    Buf note;
+    buf_init(&note);
+    buf_printf(&note, "%s has %ld lines: outline it with ", v, lines);
+    if (match_exact_re(v, "\\.(tsx?|swift)$")) buf_printf(&note, "'vesalius outline %s --repo REPO'", v);
+    else buf_printf(&note, "'codedb REPO outline %s'", v);
+    strlist_push_unique(&outline_notes, note.data);
+    buf_free(&note);
+  }
+done:
+  free(dir);
+  strlist_free(&raws);
+  strlist_free(&vals);
+  return NULL;
+}
+
 static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, bool codex_mode, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
   if (!orig_cmd || !orig_cmd[0]) return 0;
   char *cmd = xstrdup(orig_cmd);
@@ -3224,13 +3642,43 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
   const char *hook_evt = root ? jobj_str(root, "hook_event_name") : NULL;
   const char *sh_base = shell_basename();
-  bool is_zsh = (strcmp(sh_base, "zsh") == 0);
+  bool nested = nested_dir != NULL;
+  bool is_zsh = !nested && strcmp(sh_base, "zsh") == 0;
   bool tool_off = env_nonempty("TOOL_GUARD_OFF");
+  bool pre_tool_use = hook_evt && strcmp(hook_evt, "PreToolUse") == 0;
+  char *base_dir = get_cwd_fallback(root);
+  if (!nested) strlist_init(&outline_notes);
 
-  if (hook_evt && strcmp(hook_evt, "PreToolUse") == 0 && !tool_off && strstr(cmd, "<<") == NULL) {
+  if (strstr(cmd, "sh ") != NULL) {
+    bool has_heredoc = strstr(cmd, "<<") != NULL;
+    wrap_scan = (WrapScan){ root, base_dir, enforce_cosmetic, codex_mode, pre_tool_use && !tool_off && !has_heredoc,
+                            &rewrites, deny_out, 0 };
+    char *scanned = rewrite_segments(has_heredoc ? strip_heredocs(cmd) : xstrdup(cmd), rewrite_wrapped_at,
+                                     "inside sh -c", &rewrites);
+    if (wrap_scan.rc != 0) {
+      free(scanned);
+      free(cmd);
+      free(base_dir);
+      strlist_free(&rewrites);
+      if (!nested) strlist_free(&outline_notes);
+      return wrap_scan.rc;
+    }
+    if (has_heredoc) {
+      free(scanned);
+    } else {
+      free(cmd);
+      cmd = scanned;
+    }
+  }
+  if (pre_tool_use && !tool_off && !codex_mode && rewrite_json && strstr(cmd, "grep") != NULL && strstr(cmd, "<<") == NULL) {
+    wrap_scan.dir = base_dir;
+    cmd = rewrite_segments(cmd, note_outline_at, "", &rewrites);
+  }
+
+  if (pre_tool_use && !tool_off && strstr(cmd, "<<") == NULL) {
     regmatch_t m[8];
     bool keep_absolute_cd = rewrite_json && re_match_whole(cmd, "^cd[[:space:]]+['\"]?/", 0, m, 1);
-    if (!enforce_cosmetic && !keep_absolute_cd && re_match_whole(cmd, "^cd[[:space:]]+[^[:space:];&|]+[[:space:]]*(&&|;)", 0, m, 2)) {
+    if (!enforce_cosmetic && !nested && !keep_absolute_cd && re_match_whole(cmd, "^cd[[:space:]]+[^[:space:];&|]+[[:space:]]*(&&|;)", 0, m, 2)) {
       char *next = xmalloc(strlen(cmd));
       next[0] = 'z';
       strcpy(next + 1, cmd + 2);
@@ -3263,8 +3711,14 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
       regfree(&sed_re);
 
-      grep_keeps_no_match = rewrite_json && !codex_mode;
-      cmd = rewrite_segments(cmd, rewrite_grep_at, "grep -r -> bgrep", &rewrites);
+      bool in_repl = rewrite_json && is_code_mode_call(root);
+      grep_keeps_no_match = rewrite_json && !codex_mode && !nested;
+      cmd = rewrite_segments(cmd, rewrite_grep_at,
+                             in_repl ? "grep -r -> bgrep; in REPL scripts search the checkout with "
+                                       "tools.mcp__fff__multi_grep({patterns, constraints}) or trace a symbol with "
+                                       "'codedb REPO explain SYM --local'"
+                                     : "grep -r -> bgrep",
+                             &rewrites);
       grep_keeps_no_match = false;
       if (rewrite_json && is_code_mode_call(root)) {
         char *cat_dir = get_cwd_fallback(root);
@@ -3303,6 +3757,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       regfree(&rg_re);
 
       cmd = rewrite_segments(cmd, rewrite_du_at, "du -s -> bdu -s", &rewrites);
+      cmd = rewrite_segments(cmd, rewrite_ls_at, "ls -> eza", &rewrites);
+      cmd = rewrite_segments(cmd, rewrite_find_at, "find -> bfd", &rewrites);
 
       regex_t fd_re;
       regcomp(&fd_re, "(^|[;&|][[:space:]]*)fd([[:space:]]|$)", REG_EXTENDED);
@@ -3328,41 +3784,6 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         strlist_push_unique(&rewrites, "fd -> bfd");
       }
       regfree(&fd_re);
-
-      /* find DIR -name PAT -> bfd -H -I -g PAT DIR. Only the single -name form:
-         anything with a second predicate (-o, -size, -exec, -type) still hits
-         the deny below, because translating those silently changes results. */
-      regex_t find_re;
-      regcomp(&find_re,
-              "(^|[;&|][[:space:]]*)find[[:space:]]+([^-[:space:];&|][^[:space:];&|]*)"
-              "[[:space:]]+-name[[:space:]]+(\"[^\"]*\"|'[^']*'|[^[:space:];&|]+)"
-              "[[:space:]]*($|[;&|])",
-              REG_EXTENDED);
-      size_t foff = 0;
-      while (foff < strlen(cmd) && regexec(&find_re, cmd + foff, 5, m, foff ? REG_NOTBOL : 0) == 0) {
-        size_t so = foff + (size_t)m[0].rm_so;
-        size_t eo = foff + (size_t)m[0].rm_eo;
-        size_t find_so = foff + (size_t)m[1].rm_eo;
-        if (offset_in_quotes(cmd, find_so)) {
-          foff = eo;
-          continue;
-        }
-        Buf r;
-        buf_init(&r);
-        buf_put_n(&r, cmd + foff + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-        buf_put(&r, "bfd -H -I -g ");
-        buf_put_n(&r, cmd + foff + m[3].rm_so, (size_t)(m[3].rm_eo - m[3].rm_so));
-        buf_putc(&r, ' ');
-        buf_put_n(&r, cmd + foff + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
-        buf_put_n(&r, cmd + foff + m[4].rm_so, (size_t)(m[4].rm_eo - m[4].rm_so));
-        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, r.data);
-        foff = so + r.len;
-        buf_free(&r);
-        free(cmd);
-        cmd = next;
-        strlist_push_unique(&rewrites, "find DIR -name PAT -> bfd -H -I -g PAT DIR");
-      }
-      regfree(&find_re);
     }
 
     regex_t git_re;
@@ -3638,7 +4059,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         rc = 2;
         goto done;
       }
-      if (invokes_wrangler(seg) && strstr(cmd, "CF_FAILED=1") == NULL) {
+      if (invokes_wrangler(seg) && !names_escape(cmd, "CF_FAILED=1")) {
         buf_put(deny_out,
                 "wrangler denied. Use the cf CLI: run 'cf cli search \"TASK\"', then the command it returns "
                 "(deployment history: 'cf workers deployments list --worker NAME'). If cf cannot do it, use "
@@ -3648,7 +4069,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         rc = 2;
         goto done;
       }
-      if (runs_node_script(seg) && strstr(cmd, "BUN_FAILED=1") == NULL) {
+      if (runs_node_script(seg) && !names_escape(cmd, "BUN_FAILED=1")) {
         buf_put(deny_out,
                 "node denied. Use 'bun FILE', 'bun -e CODE', 'bun - <<JS', or 'bun test' for node --test. "
                 "If bun fails or a tool needs real Node: 'BUN_FAILED=1 node ...' and say why.");
@@ -4043,8 +4464,12 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     buf_free(&no_sq);
   }
 
-  if (strcmp(cmd, orig_cmd) != 0) {
-    if (rewritten_cmd) *rewritten_cmd = xstrdup(cmd);
+  if (nested_rewrites) {
+    for (size_t i = 0; i < rewrites.len; i++) strlist_push_unique(nested_rewrites, rewrites.items[i]);
+  }
+  bool rewrote = strcmp(cmd, orig_cmd) != 0;
+  if (rewrote && rewritten_cmd) *rewritten_cmd = xstrdup(cmd);
+  if (!nested && (rewrote || outline_notes.len > 0)) {
     if (rewrite_json) {
       Buf why, ctx;
       buf_init(&why);
@@ -4053,12 +4478,23 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         if (i) buf_put(&why, ", ");
         buf_put(&why, rewrites.items[i]);
       }
-      buf_printf(&ctx, "shell-guard rewrote this command (%s) and ran: %s",
-                 why.data ? why.data : "", cmd);
-      buf_put(rewrite_json, "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"updatedInput\":");
-      jwrite_obj_with_command(rewrite_json, root ? jobj_get(root, "tool_input") : NULL, cmd);
-      buf_put(rewrite_json, ",\"additionalContext\":");
-      jwrite_str(rewrite_json, ctx.data);
+      bool only_ls = rewrites.len == 1 && strcmp(rewrites.items[0], "ls -> eza") == 0;
+      if (rewrote && !only_ls) {
+        buf_printf(&ctx, "shell-guard rewrote this command (%s) and ran: %s",
+                   why.data ? why.data : "", cmd);
+      }
+      for (size_t i = 0; i < outline_notes.len; i++) {
+        buf_printf(&ctx, "%s%s", ctx.len ? "\n" : "", outline_notes.items[i]);
+      }
+      buf_put(rewrite_json, "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\"");
+      if (rewrote) {
+        buf_put(rewrite_json, ",\"updatedInput\":");
+        jwrite_obj_with_command(rewrite_json, root ? jobj_get(root, "tool_input") : NULL, cmd);
+      }
+      if (ctx.len) {
+        buf_put(rewrite_json, ",\"additionalContext\":");
+        jwrite_str(rewrite_json, ctx.data);
+      }
       buf_put(rewrite_json, "}}\n");
       buf_free(&why);
       buf_free(&ctx);
@@ -4069,9 +4505,11 @@ done:
   free_dir_stack(dir_stack, dir_depth);
   free(cmd);
   free(cmd_no_hd);
+  free(base_dir);
   strlist_free(&segs);
   strlist_free(&segs_blank);
   strlist_free(&rewrites);
+  if (!nested) strlist_free(&outline_notes);
   return rc;
 }
 
@@ -4251,6 +4689,7 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
 
   int rc = run_search_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
   if (rc == 0 && !codex_mode) rc = run_secret_read_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
+  guard_bodies_fully = true;
   if (rc == 0) rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, &rewritten, &rjson);
   if (rc == 0) rc = run_pr_body_guard_cmd(rewritten ? rewritten : cmd, cwd, &deny);
 

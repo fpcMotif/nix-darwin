@@ -39,8 +39,8 @@ check deny  run_command "sed -i '' 's/a/b/' notes.txt"
 check deny  run_command "cat <<'EOF' > notes.txt
 hello
 EOF"
-check allow run_command "ls -la"
-printf '%s' "$LAST" | jq -e 'has("overwrite") | not' >/dev/null || { echo "unexpected overwrite on ls -la"; fail=$((fail + 1)); }
+check allow run_command "eza -la"
+printf '%s' "$LAST" | jq -e 'has("overwrite") | not' >/dev/null || { echo "unexpected overwrite on eza -la"; fail=$((fail + 1)); }
 n=$((n + 1))
 check_rewrite "rg -n foo src/" "bgrep -n foo src/"
 check deny  run_command "$tmp/rg foo src/"
@@ -58,10 +58,11 @@ check_rewrite "grep -rn foo src/" "bgrep -n foo src/"
 check deny  run_command "grep -rz foo src"
 check allow run_command "grep -n foo file.ts"
 check allow run_command "cmd | grep -v x"
-check_rewrite "find . -name '*.ts'" "bfd -H -I -g '*.ts' ."
-check deny  run_command "find . -type f"
+check_rewrite "find . -name '*.ts'" "bfd -H -I -s -g '*.ts' ."
+check_rewrite "find . -type f" "bfd -H -I -t f -g '*' ."
+check deny  run_command "find . -size +8M"
 check allow run_command "fd -e ts"
-check_rewrite "cd /tmp && ls" "z /tmp && ls"
+check_rewrite "cd /tmp && ls" "z /tmp && eza"
 check allow run_command "echo hi && cd /tmp && ls"
 check allow run_command "(cd /tmp && ls)"
 check deny  run_command "cd /tmp"
