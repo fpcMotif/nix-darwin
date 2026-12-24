@@ -9,9 +9,9 @@ expect "event name" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.hookEventN
 expect "context carries surviving routes" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Edit/Write") and contains("uv run") and contains("bun for JS scripts") and contains("jj/jj pr") and contains("PIPESTATUS")')" true
 expect "context names the command rewrites" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("cp->fcp") and contains("sed -n->bat") and contains("curl->ax") and contains("du -sh->bdu -sh")')" true
-expect "context names the search, find, list, and cd tools to type, not their rewrites" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("bgrep -n PAT DIR") and contains("bfd -g GLOB DIR") and contains("eza -la DIR") and contains("z DIR") and (contains("grep -r->bgrep") or contains("cd->z") | not)')" true
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("sed -n->bat") and contains("curl->ax") and contains("du -sh->bdu -sh")')" true
+expect "context names the search, find, list, copy, and cd tools to type, not their rewrites" \
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("bgrep -n PAT DIR") and contains("bfd -g GLOB DIR") and contains("eza -la DIR") and contains("fcp SRC DST") and contains("z DIR") and (contains("grep -r->bgrep") or contains("cp->fcp") or contains("cd->z") | not)')" true
 expect "context says Bash starts in the session directory" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Bash starts in the session directory: write each command bare")')" true
 expect "context drops retired rewrites" \

@@ -247,9 +247,9 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
       : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python, bun for JS scripts; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
         "Type these directly: 'bgrep -n PAT DIR' to search (skips ignored files), 'bfd -g GLOB DIR' to find files, "
-        "'eza -la DIR' to list, 'z DIR' to change directory. "
+        "'eza -la DIR' to list, 'fcp SRC DST' to copy files or folders (no flags), 'z DIR' to change directory. "
         "Bash starts in the session directory: write each command bare, with relative paths. "
-        "shell-guard rewrites and runs curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, du -sh->bdu -sh, "
+        "shell-guard rewrites and runs curl->ax, curl | sh->ax | bashka, sed -n->bat, du -sh->bdu -sh, "
         "zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra "
         "flags are denied: run jj git init --colocate or jj workspace add). "
         "It denies sed -i (use Edit) and other du forms (use bdu -d 1 DIR).";
@@ -4450,6 +4450,25 @@ static char *rename_cmd_word(char *cmd, const char *word, const char *repl, bool
   return cmd;
 }
 
+static bool splits_words(char c) {
+  return isspace((unsigned char)c) || strchr(";&|()", c) != NULL;
+}
+
+static void put_changed_part(Buf *out, const char *before, const char *after) {
+  size_t blen = strlen(before), alen = strlen(after);
+  size_t least = blen < alen ? blen : alen;
+  size_t head = 0, tail = 0;
+  while (head < least && before[head] == after[head]) head++;
+  while (head > 0 && !splits_words(before[head - 1])) head--;
+  while (tail < least - head && before[blen - tail - 1] == after[alen - tail - 1]) tail++;
+  while (tail > 0 && !splits_words(before[blen - tail])) tail--;
+  buf_put(out, "'");
+  buf_put_n(out, after + head, alen - tail - head);
+  buf_put(out, "' in place of '");
+  buf_put_n(out, before + head, blen - tail - head);
+  buf_put(out, "'");
+}
+
 static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, bool codex_mode, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
   if (!orig_cmd || !orig_cmd[0]) return 0;
   char *cmd = xstrdup(orig_cmd);
@@ -5237,8 +5256,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
       bool only_ls = rewrites.len == 1 && strcmp(rewrites.items[0], "ls -> eza") == 0;
       if (rewrote && !only_ls) {
-        buf_printf(&ctx, "shell-guard rewrote this command (%s) and ran: %s",
-                   why.data ? why.data : "", cmd);
+        buf_printf(&ctx, "shell-guard rewrote this command (%s) and ran ", why.data ? why.data : "");
+        put_changed_part(&ctx, orig_cmd, cmd);
       }
       for (size_t i = 0; i < outline_notes.len; i++) {
         buf_printf(&ctx, "%s%s", ctx.len ? "\n" : "", outline_notes.items[i]);

@@ -587,6 +587,18 @@ note "<none>" "grep -n '^static char \*foo' long.c"
 note "<none>" "ls -la src"
 note "tools.mcp__fff__multi_grep({patterns, constraints})" "grep -rn foo src"
 note "inside sh -c" "sh -c 'grep -rn foo src'"
+note_is() {
+  want=$1; cmd=$2; n=$((n + 1))
+  got=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
+    | "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // "<none>"')
+  [ -n "$got" ] || got="<none>"
+  if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL note: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
+}
+CP_NOTE="shell-guard rewrote this command (cp [-rRpa] -> fcp) and ran"
+note_is "$CP_NOTE 'fcp' in place of 'cp'" "cp a b"
+note_is "$CP_NOTE 'fcp' in place of 'cp -r'" "make -j8 all && cp -r a b && ./run --all c"
+note_is "$CP_NOTE 'fcp a b; fcp' in place of 'cp a b; cp'" "true; cp a b; cp c d"
+note_is "<none>" "fcp a b"
 rewrite "<none>" "cp -r /nix/store/x b"
 rewrite "<none>" "bunx tsc --noEmit -p ."
 rewrite "<none>" "tsc -p tsconfig.app.json --noEmit --exactOptionalPropertyTypes 2>&1 | tail"
