@@ -205,7 +205,7 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
   if (!codex_mode && env_nonempty("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE")) {
     buf_put(&msg,
             " In REPL scripts the same routes hold, and a command string runs with $(CMD), since sh -c hides "
-            "it from review: read with file(PATH).slice(A, N) or file(PATH).text(), "
+            "it from review: change directory with $`z ${DIR} && CMD`, read with file(PATH).slice(A, N) or file(PATH).text(), "
             "change with edit(PATH, [[old, next]]) or write(PATH, text), outline >300-line files first with "
             "'vesalius outline FILE --repo REPO' (TS/Swift) or 'codedb REPO outline FILE', trace symbols with "
             "'codedb REPO explain|callpath|context --local' or 'vesalius usages TARGET --repo REPO', and locate "
