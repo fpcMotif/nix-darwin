@@ -25,12 +25,15 @@ let
     '';
 in
 {
-  options.martin.fonts.enable = lib.mkEnableOption "Martin's curated macOS font bundle (SF Mono, SF Pro, Maple Mono NF, JetBrains Mono, Nerd Fonts, Noto Color Emoji)";
+  options.martin.fonts = {
+    enable = lib.mkEnableOption "Martin's curated macOS font bundle (SF Mono, SF Pro, Maple Mono NF, JetBrains Mono, Nerd Fonts, Noto Color Emoji)";
+    sfPro.enable = lib.mkEnableOption "SF Pro, extracted from Apple's SF Symbols download" // { default = true; };
+  };
 
   config = lib.mkIf cfg.enable {
     fonts.packages = with pkgs; [
       martin.sf-mono
-      sfPro
+    ] ++ lib.optional cfg.sfPro.enable sfPro ++ [
       maple-mono.NF
       jetbrains-mono
       nerd-fonts.dejavu-sans-mono

@@ -93,11 +93,12 @@ jobs:
           bash scripts/lib/auto-update.sh guard-source-builds \
             .#darwinConfigurations.f.system
 
-      - name: Build darwinConfigurations.f
+      - name: Build darwinConfigurations.f without SF Pro
         run: |
-          nix build \
-            .#darwinConfigurations.f.system \
-            --no-link --print-out-paths --show-trace
+          nix build --impure --no-link --print-out-paths --show-trace --expr '
+            ((builtins.getFlake (toString ./.)).darwinConfigurations.f.extendModules {
+              modules = [ { martin.fonts.sfPro.enable = false; } ];
+            }).system'
 
   nixos:
     name: ${{ matrix.config }} (x86_64-linux)
