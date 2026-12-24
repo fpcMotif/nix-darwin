@@ -8,6 +8,8 @@ static const char *const unlock_hint =
 static const char *const keep_hint =
     "Put doc text in your reply (subagents too). The lock opens when the user asks for docs work, such as \"fix the comments\".";
 
+#define NO_FSMONITOR "core.fsmonitor=false"
+
 static Buf g_deny;
 static bool g_edit = false;
 static bool g_claude = false;
@@ -2818,7 +2820,7 @@ static bool in_work_tree(const char *path) {
     free(dir);
     dir = up;
   }
-  const char *argv[] = { "git", "-C", dir, "check-ignore", "-q", "--", path, NULL };
+  const char *argv[] = { "git", "-c", NO_FSMONITOR, "-C", dir, "check-ignore", "-q", "--", path, NULL };
   int rc = run_status_cmd(argv);
   free(dir);
   return rc == 1;
@@ -2890,7 +2892,7 @@ static void credit_worktree_comments(CommentList *fresh, Lang lang,
   bool has1 = self1 && stat(self1, &st1) == 0;
   bool has2 = self2 && stat(self2, &st2) == 0;
 
-  const char *argv[] = { "git", "-C", root, "ls-files", "-z", NULL };
+  const char *argv[] = { "git", "-c", NO_FSMONITOR, "-C", root, "ls-files", "-z", NULL };
   size_t ls_len = 0;
   bool ls_ok = false;
   char *ls_out = capture_cmd(argv, &ls_len, &ls_ok);
@@ -3577,11 +3579,10 @@ static void file_edit(const JVal *tool_input, const char *file_path, const char 
   fresh_comments(lang, old, old_len, prop.data, prop.len, base, base_len, old, old_len, &fresh);
   buf_free(&prop);
   free(base);
-  if (fresh.len > 0 && in_work_tree(path)) {
-    credit_worktree_comments(&fresh, lang, path, NULL, old, old_len, session);
-  }
+  bool tracked = fresh.len > 0 && in_work_tree(path);
+  if (tracked) credit_worktree_comments(&fresh, lang, path, NULL, old, old_len, session);
   free(old);
-  if (fresh.len == 0 || !in_work_tree(path)) {
+  if (fresh.len == 0 || !tracked) {
     clist_free(&fresh);
     free(path);
     return;
@@ -3749,7 +3750,7 @@ static void push_diff_item(DiffItem **items, size_t *count, size_t *cap,
 static void cmd_staged(void) {
   const char *session = agent_session();
   if (!session || is_open(session)) return;
-  const char *argv[] = { "git", "diff", "--cached", "--name-status", "--no-renames", "-z", NULL };
+  const char *argv[] = { "git", "-c", NO_FSMONITOR, "diff", "--cached", "--name-status", "--no-renames", "-z", NULL };
   size_t len = 0;
   char *out = capture_cmd(argv, &len, NULL);
   DiffItem *items = NULL;
@@ -3773,7 +3774,7 @@ static void cmd_staged(void) {
     buf_printf(&head_spec, "HEAD:%s", path);
     buf_printf(&idx_spec, ":%s", path);
     const char *argv_b[] = { "git", "show", head_spec.data, NULL };
-    const char *argv_a[] = { "git", "show", idx_spec.data, NULL };
+    const char *argv_a[] = { "git", "-c", NO_FSMONITOR, "show", idx_spec.data, NULL };
     size_t blen = 0, alen = 0;
     char *before = capture_cmd(argv_b, &blen, NULL);
     char *after = capture_cmd(argv_a, &alen, NULL);
