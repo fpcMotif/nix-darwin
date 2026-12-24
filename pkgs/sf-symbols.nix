@@ -1,26 +1,32 @@
 { lib
 , stdenvNoCC
 , fetchurl
-, undmg
+, _7zz
 ,
 }:
 
 stdenvNoCC.mkDerivation rec {
   pname = "sf-symbols";
-  version = "7";
+  version = "27";
 
   src = fetchurl {
     url = "https://devimages-cdn.apple.com/design/resources/download/SF-Symbols-${version}.dmg";
-    hash = "sha256-wvIneQKZylFCIDac6DBXB3RX+8wI8OCjJi4zvKRAigI=";
+    hash = "sha256-oSZTntoui25JYpcRQ42fRKTtTNhQVEziOuKNdBgU/xM=";
   };
 
-  nativeBuildInputs = [ undmg ];
+  nativeBuildInputs = [ _7zz ];
   sourceRoot = ".";
+
+  unpackPhase = ''
+    runHook preUnpack
+    7zz x -y "$src"
+    runHook postUnpack
+  '';
 
   installPhase = ''
     runHook preInstall
 
-    pkg="$(find . -maxdepth 3 -name 'SF Symbols*.pkg' -print -quit)"
+    pkg="$(find . -maxdepth 3 -name 'SFSymbols*.pkg' -print -quit)"
     test -n "$pkg" || (echo "no SF Symbols pkg in dmg" >&2; ls -la; exit 1)
 
     /usr/sbin/pkgutil --expand-full "$pkg" expanded
