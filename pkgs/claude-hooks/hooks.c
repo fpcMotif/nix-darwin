@@ -394,6 +394,7 @@ static void strlist_push_unique(StrList *l, const char *s) {
 }
 
 static char *strip_heredocs(const char *cmd);
+static bool span_in(const char *s, size_t len, const char *const *set);
 static char *resolve_dir(const char *base, const char *raw_path);
 static bool split_tokens_q(const char *s, size_t len, StrList *raws, StrList *vals);
 static size_t segment_end(const char *cmd, size_t start);
@@ -1062,6 +1063,8 @@ typedef struct {
   bool quoted;
   bool dash;
   bool evaluated;
+  size_t scope;
+  size_t index;
 } Heredoc;
 
 static size_t skip_continuations(const char *s, size_t at) {
@@ -1158,6 +1161,9 @@ typedef struct {
   bool quoted;
   bool evaluated;
   bool printed;
+  size_t scope;
+  size_t *exits;
+  size_t exit_count;
 } ShellText;
 
 typedef struct {
@@ -1174,16 +1180,55 @@ static void push_nest(Nest *nest, char kind, size_t open, size_t start) {
   nest->starts[nest->depth] = start;
 }
 
-static ShellText *add_shell_text(ShellTextList *list, const Heredoc *doc, bool printed) {
+static void add_shell_text(ShellTextList *list, Heredoc *doc, const char *body, bool printed) {
+  doc->index = list->len;
   list->items = xrealloc(list->items, (list->len + 1) * sizeof *list->items);
   ShellText *code = &list->items[list->len++];
-  buf_init(&code->body);
-  buf_put(&code->body, "");
-  code->start = doc->start;
-  code->quoted = doc->quoted;
-  code->evaluated = doc->evaluated;
-  code->printed = printed;
-  return code;
+  *code = (ShellText){ .start = doc->start, .quoted = doc->quoted, .evaluated = doc->evaluated, .printed = printed, .scope = doc->scope };
+  buf_put(&code->body, body);
+}
+
+static size_t output_scope(const Nest *nest) {
+  size_t k = nest->depth;
+  while (k > 0 && (nest->kinds[k] == 'P' || nest->kinds[k] == 'A')) k--;
+  return k;
+}
+
+static void add_group_exit(ShellTextList *found, size_t open, size_t scope, size_t exit) {
+  for (size_t i = found ? found->len : 0; i > 0; i--) {
+    ShellText *code = &found->items[i - 1];
+    if (code->start < open || code->scope != scope) continue;
+    code->exits = xrealloc(code->exits, (code->exit_count + 1) * sizeof *code->exits);
+    code->exits[code->exit_count++] = exit;
+  }
+}
+
+typedef struct {
+  size_t open;
+  size_t depth;
+  bool is_case;
+} Block;
+
+typedef struct {
+  Block *items;
+  size_t len;
+} BlockList;
+
+static void read_block_word(const char *s, size_t in, size_t out, Nest *nest, BlockList *blocks, ShellTextList *found) {
+  static const char *const openers[] = { "{", "for", "while", "until", "select", "if", "case", NULL };
+  static const char *const closers[] = { "}", "done", "fi", "esac", NULL };
+  static const char *const leads[] = { "{", "while", "until", "if", "then", "do", "else", "elif", "!", "time", NULL };
+  size_t start = nest->starts[nest->depth];
+  if (start > out || start + strspn(s + start, SPACES) < out) return;
+  size_t len = strcspn(s + in, SPACES ";&|()<>");
+  if (len == 0 || len > 6) return;
+  if (span_in(s + in, len, openers)) {
+    blocks->items = xrealloc(blocks->items, (blocks->len + 1) * sizeof *blocks->items);
+    blocks->items[blocks->len++] = (Block){ out, nest->depth, strncmp(s + in, "case", 4) == 0 };
+  } else if (span_in(s + in, len, closers) && blocks->len && blocks->items[blocks->len - 1].depth == nest->depth) {
+    add_group_exit(found, blocks->items[--blocks->len].open, output_scope(nest), out + len);
+  }
+  if (span_in(s + in, len, leads)) nest->starts[nest->depth] = out + len;
 }
 
 static void put_escapes(Buf *out, const char *s, bool quotes) {
@@ -1223,8 +1268,8 @@ static bool starts_print_command(const char *s, size_t at) {
   return len && isspace((unsigned char)s[at + len]);
 }
 
-static void add_here_string(ShellTextList *found, const char *s, size_t at, size_t start, bool evaluated) {
-  Heredoc word = { NULL, start, true, false, evaluated };
+static void add_here_string(ShellTextList *found, const char *s, size_t at, const Heredoc *doc) {
+  Heredoc word = *doc;
   while (s[at = skip_continuations(s, at)] == ' ' || s[at] == '\t') at++;
   Buf text;
   buf_init(&text);
@@ -1241,7 +1286,7 @@ static void add_here_string(ShellTextList *found, const char *s, size_t at, size
   }
   buf_putc(&text, '\n');
   word.quoted = true;
-  buf_put(&add_shell_text(found, &word, false)->body, text.data);
+  add_shell_text(found, &word, text.data, false);
   buf_free(&text);
 }
 
@@ -1256,6 +1301,7 @@ static bool scan_shell_text(char *s, bool join, ShellTextList *found) {
   size_t out = 0;
   bool word_start = true;
   bool hash = false;
+  BlockList blocks = { NULL, 0 };
   nest.kinds[0] = 'N';
   nest.starts[0] = 0;
 
@@ -1263,15 +1309,16 @@ static bool scan_shell_text(char *s, bool join, ShellTextList *found) {
     char c = s[in];
     char next = s[in + 1];
     char kind = nest.kinds[nest.depth];
-    size_t start = nest.starts[nest.depth];
     bool in_dq = kind == 'D';
+    if (word_start && !hash && !strchr("DVK", kind)) read_block_word(s, in, out, &nest, &blocks, found);
+    size_t start = nest.starts[nest.depth];
     if (join && word_start && !in_dq && !hash && memchr(nest.kinds, 'D', nest.depth) && strncmp(s + in, "case", 4) == 0) break;
     bool breaks = strchr(" \t\n;&|()<>", c) != NULL;
     size_t len = 1;
     if (found && !in_dq && !hash && (word_start || (in > 0 && s[in - 1] == '/')) && starts_print_command(s, in) &&
         !(found->len && found->items[found->len - 1].printed && found->items[found->len - 1].start == start)) {
-      Heredoc print = { NULL, start, true, false, output_is_evaluated(s, &nest) };
-      add_shell_text(found, &print, true);
+      Heredoc print = { NULL, start, true, false, output_is_evaluated(s, &nest), output_scope(&nest), 0 };
+      add_shell_text(found, &print, "", true);
     }
     if (c == '\n' || (c == '\x60' && kind == 'B')) hash = false;
     else if (c == '#' && word_start) hash = true;
@@ -1292,11 +1339,16 @@ static bool scan_shell_text(char *s, bool join, ShellTextList *found) {
       hash = false;
     } else if (!in_dq && c == '<' && next == '<') {
       len = s[in + 2] == '<' ? 3 : 2;
-      if (len == 3 && found) add_here_string(found, s, in + 3, start, output_is_evaluated(s, &nest));
+      if (len == 3 && found) {
+        Heredoc word = { NULL, start, true, false, output_is_evaluated(s, &nest), output_scope(&nest), 0 };
+        add_here_string(found, s, in + 3, &word);
+      }
       if (len == 2 && doc_count < sizeof docs / sizeof *docs && !shifts_bits(s, in, nest.kinds, nest.depth) &&
           read_heredoc_word(s, in + 2, &docs[doc_count])) {
         docs[doc_count].start = start;
         docs[doc_count].evaluated = found && output_is_evaluated(s, &nest);
+        docs[doc_count].scope = output_scope(&nest);
+        if (found) add_shell_text(found, &docs[doc_count], "", false);
         doc_count++;
       }
     } else if (next == '(' && (c == '$' || (!in_dq && (c == '<' || c == '>')))) {
@@ -1321,9 +1373,15 @@ static bool scan_shell_text(char *s, bool join, ShellTextList *found) {
     } else if (!in_dq && c == '(' && kind != 'V') {
       push_nest(&nest, out > 0 && s[out - 1] == '(' ? 'A' : 'P', out, out + 1);
     } else if (!in_dq && c == ')') {
-      breaks = kind != 'S';
-      if (strchr("SPA", kind)) nest.depth--;
-      else nest.starts[nest.depth] = out + 1;
+      bool ends_pattern = blocks.len && blocks.items[blocks.len - 1].is_case && blocks.items[blocks.len - 1].depth == nest.depth;
+      breaks = kind != 'S' || ends_pattern;
+      if (strchr("SPA", kind) && !ends_pattern) {
+        nest.depth--;
+        while (blocks.len && blocks.items[blocks.len - 1].depth > nest.depth) blocks.len--;
+        if (kind != 'S') add_group_exit(found, nest.opens[nest.depth + 1], output_scope(&nest), out + 1);
+      } else {
+        nest.starts[nest.depth] = out + 1;
+      }
     } else if (!in_dq && (strchr(";|\n", c) || (c == '&' && next != '>' && (out == 0 || !strchr("<>", s[out - 1]))))) {
       nest.starts[nest.depth] = out + 1;
     }
@@ -1333,7 +1391,7 @@ static bool scan_shell_text(char *s, bool join, ShellTextList *found) {
     word_start = breaks;
     if (c == '\n' && !in_dq && doc_count) {
       for (size_t k = 0; k < doc_count; k++) {
-        ends_in_body = read_heredoc_body(s, &in, &out, &docs[k], join, found ? &add_shell_text(found, &docs[k], false)->body : NULL);
+        ends_in_body = read_heredoc_body(s, &in, &out, &docs[k], join, found ? &found->items[docs[k].index].body : NULL);
         free(docs[k].word);
       }
       doc_count = 0;
@@ -1341,6 +1399,7 @@ static bool scan_shell_text(char *s, bool join, ShellTextList *found) {
   }
   for (size_t k = 0; k < doc_count; k++) free(docs[k].word);
   memmove(s + out, s + in, strlen(s + in) + 1);
+  free(blocks.items);
   free(nest.kinds);
   free(offsets);
   return ends_in_body;
@@ -4119,23 +4178,29 @@ static size_t simple_command_end(const char *s, size_t start) {
   return end;
 }
 
+static ShellRole pipeline_reader(const char *text, size_t end) {
+  for (;;) {
+    end += strspn(text + end, " \t");
+    if (text[end] != '|' || text[end + 1] == '|') return ROLE_PASS;
+    size_t at = end + 1 + (text[end + 1] == '&');
+    at += strspn(text + at, " \t\n(");
+    end = simple_command_end(text, at);
+    ShellRole role = shell_role(text + at, end - at);
+    if (role != ROLE_PASS && role != ROLE_FILTER) return role;
+  }
+}
+
 static bool shell_runs_text(const char *text, const ShellText *doc) {
-  size_t at = doc->start;
-  size_t end = simple_command_end(text, at);
-  ShellRole role = shell_role(text + at, end - at);
+  size_t end = simple_command_end(text, doc->start);
+  ShellRole role = shell_role(text + doc->start, end - doc->start);
   if (role == ROLE_STDIN_SHELL && !doc->printed) return true;
   if (role != (doc->printed ? ROLE_PRINT : ROLE_PASS)) return false;
   if (doc->evaluated) return true;
-  for (;;) {
-    end += strspn(text + end, " \t");
-    if (text[end] != '|' || text[end + 1] == '|') return false;
-    at = end + 1 + (text[end + 1] == '&');
-    at += strspn(text + at, " \t\n");
-    end = simple_command_end(text, at);
-    role = shell_role(text + at, end - at);
-    if (role == ROLE_STDIN_SHELL) return true;
-    if (role != ROLE_PASS && role != ROLE_FILTER) return false;
+  role = pipeline_reader(text, end);
+  for (size_t i = 0; i < doc->exit_count && role == ROLE_PASS; i++) {
+    role = pipeline_reader(text, simple_command_end(text, doc->exits[i]));
   }
+  return role == ROLE_STDIN_SHELL;
 }
 
 static void render_printf(Buf *out, const StrList *args) {
@@ -4328,6 +4393,7 @@ static int guard_fed_code(const WrapScan *outer, const char *cmd) {
       buf_free(&wrapped);
     }
     free(dir);
+    free(doc->exits);
     buf_free(&doc->body);
   }
   free(docs.items);
