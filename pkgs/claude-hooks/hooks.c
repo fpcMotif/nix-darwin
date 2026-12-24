@@ -1056,39 +1056,185 @@ static int run_pr_body_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out
   return ok ? 0 : 2;
 }
 
-static const char *heredoc_word(const char *line, const char *end) {
-  for (const char *p = line; (p = memchr(p, '<', (size_t)(end - p))) != NULL; p++) {
-    if (p[1] != '<') continue;
-    const char *q = p + 2;
-    if (*q == '-') q++;
-    while (is_blank_char(*q)) q++;
-    if (*q == '"' || *q == '\'') q++;
-    if (name_len(q) > 0) return q;
+typedef struct {
+  char *word;
+  bool quoted;
+  bool dash;
+} Heredoc;
+
+static size_t skip_continuations(const char *s, size_t at) {
+  while (s[at] == '\\' && s[at + 1] == '\n') at += 2;
+  return at;
+}
+
+static bool read_heredoc_word(const char *s, size_t at, Heredoc *doc) {
+  Buf word;
+  buf_init(&word);
+  doc->quoted = false;
+  at = skip_continuations(s, at);
+  doc->dash = s[at] == '-';
+  if (doc->dash) at++;
+  while (s[at = skip_continuations(s, at)] == ' ' || s[at] == '\t') at++;
+  char quote = '\0';
+  for (; s[at]; at++) {
+    char c = s[at];
+    if (quote && c == quote) {
+      quote = '\0';
+    } else if (quote == '\'') {
+      buf_putc(&word, c);
+    } else if (c == '\\' && s[at + 1] == '\n') {
+      at++;
+    } else if (c == '\\' && s[at + 1] && (!quote || strchr("\"\\$\x60", s[at + 1]))) {
+      if (!quote) doc->quoted = true;
+      buf_putc(&word, s[++at]);
+    } else if (!quote && (c == '\'' || c == '"')) {
+      quote = c;
+      doc->quoted = true;
+    } else if (!quote && strchr(" \t\n;&|()<>\x60", c)) {
+      break;
+    } else {
+      buf_putc(&word, c);
+    }
   }
-  return NULL;
+  bool found = word.len > 0 || doc->quoted;
+  doc->word = buf_take(&word);
+  if (!found) free(doc->word);
+  return found;
+}
+
+static bool read_heredoc_body(char *s, size_t *in, size_t *out, const Heredoc *doc, bool keep) {
+  bool done = false;
+  size_t i = *in;
+  while (s[i] && !done) {
+    Buf line;
+    buf_init(&line);
+    buf_put(&line, "");
+    size_t tabs = 0;
+    while (s[i] && s[i] != '\n') {
+      if (!doc->quoted && s[i] == '\\' && s[i + 1] == '\n') {
+        i += 2;
+        continue;
+      }
+      if (doc->dash && s[i] == '\t' && tabs == line.len) tabs++;
+      if (!doc->quoted && s[i] == '\\' && s[i + 1]) buf_putc(&line, s[i++]);
+      buf_putc(&line, s[i++]);
+    }
+    done = strcmp(line.data + tabs, doc->word) == 0;
+    if (s[i] == '\n') {
+      buf_putc(&line, '\n');
+      i++;
+    }
+    if (keep) {
+      memcpy(s + *out, line.data, line.len);
+      *out += line.len;
+    }
+    buf_free(&line);
+  }
+  *in = i;
+  return s[i] == '\0' && (!done || i == 0 || s[i - 1] != '\n');
+}
+
+static bool shifts_bits(const char *s, size_t at, const char *nest, size_t depth) {
+  while (nest[depth] == 'P') depth--;
+  if (nest[depth] == 'K' || nest[depth] == 'V') return true;
+  if (nest[depth] != 'A') return false;
+  const char *close = strstr(s + at, "))");
+  return close && memchr(s + at, '\n', (size_t)(close - s) - at) == NULL;
+}
+
+static bool scan_shell_text(char *s, bool join) {
+  Heredoc docs[16];
+  size_t doc_count = 0;
+  bool ends_in_body = false;
+  char *nest = xmalloc(strlen(s) + 2);
+  size_t depth = 0;
+  size_t in = 0;
+  size_t out = 0;
+  bool word_start = true;
+  bool hash = false;
+  nest[0] = 'N';
+
+  while (s[in]) {
+    char c = s[in];
+    char next = s[in + 1];
+    bool in_dq = nest[depth] == 'D';
+    if (join && word_start && !in_dq && !hash && memchr(nest, 'D', depth) && strncmp(s + in, "case", 4) == 0) break;
+    bool breaks = strchr(" \t\n;&|()<>", c) != NULL;
+    size_t len = 1;
+    if (c == '\n' || (c == '\x60' && nest[depth] == 'B')) hash = false;
+    else if (c == '#' && word_start) hash = true;
+
+    if (c == '\\' && next && (in_dq || !hash)) {
+      bool opens_twice = s[in + 2] == '(' && out > 0 && s[out - 1] == '(';
+      if (join && next == '\n' && !hash && !opens_twice) {
+        in += 2;
+        continue;
+      }
+      len = 2;
+      if (next == '\n') breaks = word_start;
+    } else if (hash && !in_dq) {
+      breaks = false;
+    } else if (c == '"') {
+      if (in_dq) depth--;
+      else nest[++depth] = 'D';
+      hash = false;
+    } else if (!in_dq && c == '<' && next == '<') {
+      len = s[in + 2] == '<' ? 3 : 2;
+      if (len == 2 && doc_count < sizeof docs / sizeof *docs && !shifts_bits(s, in, nest, depth) &&
+          read_heredoc_word(s, in + 2, &docs[doc_count])) {
+        doc_count++;
+      }
+    } else if (next == '(' && (c == '$' || (!in_dq && (c == '<' || c == '>')))) {
+      nest[++depth] = 'S';
+      len = 2;
+      breaks = true;
+      hash = false;
+    } else if (!in_dq && c == '$' && (next == '{' || next == '[')) {
+      nest[++depth] = next == '{' ? 'V' : 'K';
+      len = 2;
+    } else if ((c == '}' && nest[depth] == 'V') || (c == ']' && nest[depth] == 'K')) {
+      depth--;
+    } else if (c == '\x60') {
+      breaks = nest[depth] != 'B';
+      if (breaks) nest[++depth] = 'B';
+      else depth--;
+      hash = false;
+    } else if (!in_dq && (c == '\'' || (c == '$' && next == '\''))) {
+      size_t end = in + (c == '$' ? 2 : 1);
+      while (s[end] && s[end] != '\'') end += c == '$' && s[end] == '\\' && s[end + 1] ? 2 : 1;
+      len = end - in + (s[end] != '\0');
+    } else if (!in_dq && c == '(' && nest[depth] != 'V') {
+      nest[++depth] = out > 0 && s[out - 1] == '(' ? 'A' : 'P';
+    } else if (!in_dq && c == ')') {
+      breaks = nest[depth] != 'S';
+      if (strchr("SPA", nest[depth])) depth--;
+    }
+    memmove(s + out, s + in, len);
+    out += len;
+    in += len;
+    word_start = breaks;
+    if (c == '\n' && !in_dq && doc_count) {
+      for (size_t k = 0; k < doc_count; k++) {
+        ends_in_body = read_heredoc_body(s, &in, &out, &docs[k], join);
+        free(docs[k].word);
+      }
+      doc_count = 0;
+    }
+  }
+  for (size_t k = 0; k < doc_count; k++) free(docs[k].word);
+  memmove(s + out, s + in, strlen(s + in) + 1);
+  free(nest);
+  return ends_in_body;
 }
 
 static char *strip_heredocs(const char *cmd) {
+  char *text = xstrdup(cmd);
+  bool ends_in_body = strstr(cmd, "<<") != NULL && scan_shell_text(text, false);
   Buf out;
   buf_init(&out);
-  const char *term = NULL;
-  size_t term_len = 0;
-  const char *p = cmd;
-  for (;;) {
-    const char *nl = strchr(p, '\n');
-    const char *end = nl ? nl : p + strlen(p);
-    if (term) {
-      const char *t = p + strspn(p, "\t");
-      if ((size_t)(end - t) == term_len && strncmp(t, term, term_len) == 0) term = NULL;
-    } else {
-      term = heredoc_word(p, end);
-      if (term) term_len = name_len(term);
-      buf_put_n(&out, p, (size_t)(end - p));
-      buf_putc(&out, '\n');
-    }
-    if (!nl) break;
-    p = nl + 1;
-  }
+  buf_put(&out, text);
+  if (!ends_in_body) buf_putc(&out, '\n');
+  free(text);
   return buf_take(&out);
 }
 
@@ -3637,66 +3783,7 @@ static char *typed_cmd = NULL;
 static char *join_continuations(char *s) {
   if (strstr(s, "\\\n") == NULL) return NULL;
   char *typed = xstrdup(s);
-  const char *heredoc = strstr(s, "<<");
-  size_t stop = heredoc ? (size_t)(heredoc - s) : strlen(s);
-  char *nest = xmalloc(stop + 1);
-  size_t depth = 0;
-  size_t in = 0;
-  size_t out = 0;
-  bool word_start = true;
-  bool hash = false;
-  nest[0] = 'N';
-
-  while (in < stop) {
-    char c = s[in];
-    char next = s[in + 1];
-    bool in_dq = nest[depth] == 'D';
-    if (word_start && !in_dq && !hash && memchr(nest, 'D', depth) && strncmp(s + in, "case", 4) == 0) break;
-    bool breaks = strchr(" \t\n;&|()<>", c) != NULL;
-    size_t len = 1;
-    if (c == '\n' || (c == '\x60' && nest[depth] == 'B')) hash = false;
-    else if (c == '#' && word_start) hash = true;
-
-    if (c == '\\' && next && (in_dq || !hash)) {
-      bool opens_twice = s[in + 2] == '(' && out > 0 && s[out - 1] == '(';
-      if (next == '\n' && !hash && !opens_twice) {
-        in += 2;
-        continue;
-      }
-      len = 2;
-    } else if (hash && !in_dq) {
-      breaks = false;
-    } else if (c == '"') {
-      if (in_dq) depth--;
-      else nest[++depth] = 'D';
-      hash = false;
-    } else if (next == '(' && (c == '$' || (!in_dq && (c == '<' || c == '>')))) {
-      nest[++depth] = 'S';
-      len = 2;
-      breaks = true;
-      hash = false;
-    } else if (c == '\x60') {
-      breaks = nest[depth] != 'B';
-      if (breaks) nest[++depth] = 'B';
-      else depth--;
-      hash = false;
-    } else if (!in_dq && (c == '\'' || (c == '$' && next == '\''))) {
-      size_t end = in + (c == '$' ? 2 : 1);
-      while (s[end] && s[end] != '\'') end += c == '$' && s[end] == '\\' && s[end + 1] ? 2 : 1;
-      len = end - in + (s[end] != '\0');
-    } else if (!in_dq && c == '(') {
-      nest[++depth] = 'P';
-    } else if (!in_dq && c == ')') {
-      breaks = nest[depth] != 'S';
-      if (nest[depth] == 'S' || nest[depth] == 'P') depth--;
-    }
-    memmove(s + out, s + in, len);
-    out += len;
-    in += len;
-    word_start = breaks;
-  }
-  memmove(s + out, s + in, strlen(s + in) + 1);
-  free(nest);
+  scan_shell_text(s, true);
   return typed;
 }
 
