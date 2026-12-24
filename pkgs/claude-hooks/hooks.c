@@ -584,12 +584,13 @@ static bool is_protected_read_path(const char *expanded_path, const char *home) 
   const char *slash = strrchr(norm, '/');
   const char *base = slash ? slash + 1 : norm;
   bool hit = false;
-  if (strcmp(base, ".env") == 0) {
+  if (strcasecmp(base, ".env") == 0) {
     hit = true;
-  } else if (strncmp(base, ".env.", 5) == 0) {
-    if (strcmp(base, ".env.schema") != 0 && strcmp(base, ".env.example") != 0 &&
-        strcmp(base, ".env.sample") != 0 && strcmp(base, ".env.template") != 0 &&
-        strcmp(base, ".env.dist") != 0 && strcmp(base, ".env.defaults") != 0) {
+  } else if (strncasecmp(base, ".env.", 5) == 0) {
+    const char *kind = base + 5;
+    if (strcmp(kind, "schema") != 0 && strcmp(kind, "example") != 0 &&
+        strcmp(kind, "sample") != 0 && strcmp(kind, "template") != 0 &&
+        strcmp(kind, "dist") != 0 && strcmp(kind, "defaults") != 0) {
       hit = true;
     }
   } else {
@@ -600,15 +601,15 @@ static bool is_protected_read_path(const char *expanded_path, const char *home) 
     char *nhome = normalize_lex_path(home);
     size_t hlen = strlen(nhome);
     while (hlen > 1 && nhome[hlen - 1] == '/') nhome[--hlen] = '\0';
-    if (hlen > 0 && strncmp(norm, nhome, hlen) == 0 && norm[hlen] == '/') {
+    if (hlen > 0 && strncasecmp(norm, nhome, hlen) == 0 && norm[hlen] == '/') {
       const char *rel = norm + hlen + 1;
-      if (strcmp(rel, ".ssh") == 0 || strncmp(rel, ".ssh/", 5) == 0 ||
-          strcmp(rel, ".aws") == 0 || strncmp(rel, ".aws/", 5) == 0 ||
-          strcmp(rel, ".gnupg") == 0 || strncmp(rel, ".gnupg/", 7) == 0 ||
-          strcmp(rel, ".config/gh") == 0 || strncmp(rel, ".config/gh/", 11) == 0 ||
-          strcmp(rel, "Library/Keychains") == 0 || strncmp(rel, "Library/Keychains/", 18) == 0 ||
-          strcmp(rel, ".netrc") == 0 || strcmp(rel, ".npmrc") == 0 ||
-          strcmp(rel, ".pypirc") == 0 || strcmp(rel, ".docker/config.json") == 0) {
+      if (strcasecmp(rel, ".ssh") == 0 || strncasecmp(rel, ".ssh/", 5) == 0 ||
+          strcasecmp(rel, ".aws") == 0 || strncasecmp(rel, ".aws/", 5) == 0 ||
+          strcasecmp(rel, ".gnupg") == 0 || strncasecmp(rel, ".gnupg/", 7) == 0 ||
+          strcasecmp(rel, ".config/gh") == 0 || strncasecmp(rel, ".config/gh/", 11) == 0 ||
+          strcasecmp(rel, "Library/Keychains") == 0 || strncasecmp(rel, "Library/Keychains/", 18) == 0 ||
+          strcasecmp(rel, ".netrc") == 0 || strcasecmp(rel, ".npmrc") == 0 ||
+          strcasecmp(rel, ".pypirc") == 0 || strcasecmp(rel, ".docker/config.json") == 0) {
         hit = true;
       }
     }
@@ -3631,6 +3632,86 @@ static bool denies_recursive_rm(const StrList *segs, const char *cmd, const char
 static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, bool codex_mode, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json);
 static int run_secret_read_guard_cmd(const char *cmd, const char *cwd, bool code_mode, Buf *deny_out);
 
+static char *typed_cmd = NULL;
+
+static char *join_continuations(char *s) {
+  if (strstr(s, "\\\n") == NULL) return NULL;
+  char *typed = xstrdup(s);
+  const char *heredoc = strstr(s, "<<");
+  size_t stop = heredoc ? (size_t)(heredoc - s) : strlen(s);
+  char *nest = xmalloc(stop + 1);
+  size_t depth = 0;
+  size_t in = 0;
+  size_t out = 0;
+  bool word_start = true;
+  bool hash = false;
+  nest[0] = 'N';
+
+  while (in < stop) {
+    char c = s[in];
+    char next = s[in + 1];
+    bool in_dq = nest[depth] == 'D';
+    if (word_start && !in_dq && !hash && memchr(nest, 'D', depth) && strncmp(s + in, "case", 4) == 0) break;
+    bool breaks = strchr(" \t\n;&|()<>", c) != NULL;
+    size_t len = 1;
+    if (c == '\n' || (c == '\x60' && nest[depth] == 'B')) hash = false;
+    else if (c == '#' && word_start) hash = true;
+
+    if (c == '\\' && next && (in_dq || !hash)) {
+      bool opens_twice = s[in + 2] == '(' && out > 0 && s[out - 1] == '(';
+      if (next == '\n' && !hash && !opens_twice) {
+        in += 2;
+        continue;
+      }
+      len = 2;
+    } else if (hash && !in_dq) {
+      breaks = false;
+    } else if (c == '"') {
+      if (in_dq) depth--;
+      else nest[++depth] = 'D';
+      hash = false;
+    } else if (next == '(' && (c == '$' || (!in_dq && (c == '<' || c == '>')))) {
+      nest[++depth] = 'S';
+      len = 2;
+      breaks = true;
+      hash = false;
+    } else if (c == '\x60') {
+      breaks = nest[depth] != 'B';
+      if (breaks) nest[++depth] = 'B';
+      else depth--;
+      hash = false;
+    } else if (!in_dq && (c == '\'' || (c == '$' && next == '\''))) {
+      size_t end = in + (c == '$' ? 2 : 1);
+      while (s[end] && s[end] != '\'') end += c == '$' && s[end] == '\\' && s[end + 1] ? 2 : 1;
+      len = end - in + (s[end] != '\0');
+    } else if (!in_dq && c == '(') {
+      nest[++depth] = 'P';
+    } else if (!in_dq && c == ')') {
+      breaks = nest[depth] != 'S';
+      if (nest[depth] == 'S' || nest[depth] == 'P') depth--;
+    }
+    memmove(s + out, s + in, len);
+    out += len;
+    in += len;
+    word_start = breaks;
+  }
+  memmove(s + out, s + in, strlen(s + in) + 1);
+  free(nest);
+  return typed;
+}
+
+static bool denies_typed_rm(const char *cwd, Buf *deny_out) {
+  if (!typed_cmd) return false;
+  char *text = strip_heredocs(typed_cmd);
+  StrList segs;
+  strlist_init(&segs);
+  extract_segments(text, false, &segs);
+  bool denied = denies_recursive_rm(&segs, text, cwd, deny_out);
+  strlist_free(&segs);
+  free(text);
+  return denied;
+}
+
 typedef struct {
   const JVal *root;
   const char *dir;
@@ -3697,8 +3778,10 @@ static char *rewrite_wrapped_at(const char *cmd, size_t start, size_t *end) {
     StrList *outer_rewrites = nested_rewrites;
     const char *outer_dir = nested_dir;
     const char *outer_cmd = wrapping_cmd;
+    char *outer_typed = typed_cmd;
     if (!wrapping_cmd) wrapping_cmd = cmd;
-    const char *body = vals.items[at];
+    char *body = vals.items[at];
+    typed_cmd = join_continuations(body);
     bool code_mode = is_code_mode_call(outer.root);
     StrList inner;
     strlist_init(&inner);
@@ -3712,9 +3795,12 @@ static char *rewrite_wrapped_at(const char *cmd, size_t start, size_t *end) {
     if (guard_bodies_fully) {
       rc = run_search_guard_cmd(body, dir, code_mode, outer.deny_out);
       if (rc == 0 && !outer.codex_mode) rc = run_secret_read_guard_cmd(body, dir, code_mode, outer.deny_out);
+      if (rc == 0 && !outer.codex_mode) rc = run_secret_read_guard_cmd(typed_cmd, dir, code_mode, outer.deny_out);
     }
     if (rc == 0) rc = run_shell_guard_core(outer.root, body, outer.enforce_cosmetic, outer.codex_mode, outer.deny_out, &next, &json);
     if (rc == 0 && guard_bodies_fully) rc = run_pr_body_guard_cmd(next ? next : body, dir, outer.deny_out);
+    free(typed_cmd);
+    typed_cmd = outer_typed;
     nested_dir = outer_dir;
     wrapping_cmd = outer_cmd;
     nested_rewrites = outer_rewrites;
@@ -4122,7 +4208,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
   }
 
   char *work_dir = get_cwd_fallback(root);
-  if (denies_recursive_rm(&segs, cmd_no_hd, work_dir, deny_out)) {
+  if (denies_recursive_rm(&segs, cmd_no_hd, work_dir, deny_out) || denies_typed_rm(work_dir, deny_out)) {
     free(work_dir);
     rc = 2;
     goto done;
@@ -4799,6 +4885,7 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
 
   int rc = run_search_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
   if (rc == 0 && !codex_mode) rc = run_secret_read_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
+  if (rc == 0 && !codex_mode) rc = run_secret_read_guard_cmd(typed_cmd, cwd, is_code_mode_call(root), &deny);
   guard_bodies_fully = true;
   if (rc == 0) rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, &rewritten, &rjson);
   if (rc == 0) rc = run_pr_body_guard_cmd(rewritten ? rewritten : cmd, cwd, &deny);
@@ -5558,6 +5645,9 @@ int main(int argc, char **argv) {
   char *raw = read_fd_all(STDIN_FILENO, NULL);
   JVal *root = jparse(raw);
   free(raw);
+  const JVal *command = jobj_get(jobj_get(root, "tool_input"), "command");
+  if (!command) command = jobj_get(jobj_get(jobj_get(root, "toolCall"), "args"), "CommandLine");
+  if (command && command->type == J_STR) typed_cmd = join_continuations(command->u.s);
 
   bool codex_mode = (arg_idx < argc && strcmp(argv[arg_idx], "--codex") == 0);
   int rc = 0;

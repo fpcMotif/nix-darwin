@@ -15,9 +15,11 @@ check() {
 }
 rewrite() {
   want=$1; cmd=$2; cwd=${3:-$PLAIN}; n=$((n + 1))
-  got=$(jq -cn --arg c "$cmd" --arg d "$cwd" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' \
-    | "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
+  out=$(jq -cn --arg c "$cmd" --arg d "$cwd" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c,description:"d"},cwd:$d}' \
+    | (ulimit -t 2; exec "$HOOK") 2>/dev/null); rc=$?
+  got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.updatedInput.command // "<none>"')
   [ -n "$got" ] || got="<none>"
+  [ "$rc" -lt 128 ] || got="<killed, rc=$rc>"
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL rewrite: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
 }
 
@@ -295,6 +297,8 @@ rewrite "ax --body -f https://a/i | bashka --non-interactive" "curl -fsSL https:
 rewrite "ax --body -f https://a/i | V=1 bashka --non-interactive -- -y --x && eza" "curl --proto '=https' --tlsv1.2 -sSf https://a/i | V=1 sh -s -- -y --x && ls"
 rewrite "ax --body https://a/i | bashka --non-interactive" "ax --body https://a/i | sh"
 rewrite "<none>" "ax --body https://a/i | bashka"
+rewrite "ax --body https://a/i 2>/dev/null   | head" $'curl -s https://a/i 2>/dev/null \\\n  | head'
+rewrite "ax --body -H 'x: y' https://a/i" $'curl -s \\\n  -H \'x: y\' \\\n  https://a/i'
 rewrite "<none>" "AX_FAILED=1 curl https://a"
 rewrite "<none>" "echo 'curl http://a'"
 TOOL_GUARD_OFF=1 rewrite "<none>" "curl https://a"
@@ -460,6 +464,21 @@ rewrite "bgrep -l foo src >out.txt" "grep -rl foo src >out.txt"
 rewrite "bgrep -l foo src 1>out.txt" "grep -rl foo src 1>out.txt"
 rewrite "bgrep -n foo src 2>&1" "grep -rn foo src 2>&1"
 rewrite "eza; bgrep -l a x; bgrep -l b y | grep -a ''" "ls; grep -rl a x; grep -rl b y"
+rewrite "bgrep -n foo src 2>/dev/null   | head -20" $'grep -rn foo src 2>/dev/null \\\n  | head -20'
+rewrite "bgrep -l foo src > out.txt   && eza" $'grep -rl foo src > out.txt \\\n  && ls'
+rewrite "bgrep -n foo src | grep -a '' " $'grep -rn foo src \\\n'
+rewrite "bgrep -n 'a|b' src | grep -a ''" $'grep -rn \\\n  \'a\\|b\' src'
+rewrite "bgrep -n -g '*.ts' 'a|b' src | grep -a ''" $'grep -rn \'a\\|b\' \\\n  --include=*.ts src'
+rewrite "eza &&   bgrep -n foo src | grep -a ''" $'ls && \\\n  grep -rn foo src'
+rewrite "bgrep -n \"ab\" src | grep -a ''" $'grep -rn "a\\\nb" src'
+rewrite $'bgrep -n foo src; printf \'a\\\nb\'' $'grep -rn foo src; printf \'a\\\nb\''
+rewrite $'echo "a # b`echo \'y\nz\'`"; bgrep -n foo src   | head' $'echo "a # b`echo \'y\nz\'`"; grep -rn foo src \\\n  | head'
+rewrite $'x="$(case a in a) printf \'s\\\nt\';; esac)"; bgrep -n foo src | grep -a \'\'' $'x="$(case a in a) printf \'s\\\nt\';; esac)"; grep -rn foo src'
+rewrite "<none>" $'make \\\n  test'
+rewrite "<none>" $'printf \'%s\' "a \\\nb"'
+rewrite "<none>" $'cat <<\'EOF\' | head\na \\\nb\nEOF'
+rewrite "sh -c 'bgrep -n foo src 2>/dev/null   | head -20'" $'sh -c \'grep -rn foo src 2>/dev/null \\\n  | head -20\''
+rewrite "<none>" $'sh -c \'make \\\n  test\''
 TOOL_GUARD_OFF=1 check allow "cd /tmp && grep -rn foo src"
 TOOL_GUARD_OFF=1 rewrite "<none>" "cd /tmp && grep -rn foo src"
 rewrite "bgrep -n foo src" "rg -n foo src"
@@ -471,6 +490,16 @@ rewrite "<none>" "fd -e ts -o me src"
 rewrite "bdu -sh src/*" "du -sh src/*"
 rewrite "bdu -sh a b 2>/dev/null | sort -h" "du -sh a b 2>/dev/null | sort -h"
 rewrite "eza && bdu -sk src" "ls && du -sk src"
+rewrite $'eza\nbdu -sh dist' $'ls\ndu -sh dist'
+rewrite $'bdu -sh \'a\nb\'' $'du -sh \'a\nb\''
+rewrite $'bdu -sh \'a\n-b\'' $'du -sh \'a\n-b\''
+rewrite "<none>" $'printf \'%s\' \'a\ndu -sh dist\n\''
+rewrite "<none>" $'ssh host \'\ndu -sh /var\n\''
+rewrite $'bash -c \'\nbdu -sk x\n\'' $'bash -c "\ndu -sk x\n"'
+rewrite $'printf \'a\ndu -sh dist\n\'; bdu -sh src' $'printf \'a\ndu -sh dist\n\'; du -sh src'
+rewrite $'bdu -sh dist # a \\\nls' $'du -sh dist # a \\\nls'
+rewrite $'echo a \\\\\nbdu -sh dist' $'echo a \\\\\ndu -sh dist'
+rewrite "<none>" $'sh -c \'printf "a\ndu -sh dist\n"\''
 rewrite "<none>" "du -h ."
 rewrite "<none>" "du -s src"
 rewrite "<none>" "du -sh -I node_modules src"
@@ -690,6 +719,19 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   secret_check allow repl_x "bat -pp .env.schema"
   secret_check allow toolu_x "bat -pp .env.example"
   secret_check allow repl_x "cat .env.schema | head -n 5"
+  for name in '~/.SSH/id_ed25519' '~/.Aws/x' '~/.GnuPG/x' '~/.config/GH/hosts.yml' '~/library/keychains/x' '~/.NETRC' '~/.NpmRc' '~/.PyPiRc' '~/.docker/Config.JSON' \
+    .ENV .Env.local .env.EXAMPLE '< .ENV' '<.ENV' "$PLAIN/FakeHome/.ssh/id_ed25519"; do
+    secret_check deny toolu_x "head -5 $name"
+  done
+  for name in .env.schema .env.example .env.sample .env.template .env.dist .env.defaults .ENV.example .environment '~/.sshx/id'; do
+    secret_check allow toolu_x "head -5 $name"
+  done
+  secret_check deny toolu_x $'head -5 \\\n  ~/.ssh/id_ed25519'
+  secret_check deny toolu_x $'head \\\n  -5 .env'
+  secret_check deny toolu_x $'for i in a; do \\\n  head -5 ~/.ssh/id_ed25519; \\\ndone'
+  secret_check deny toolu_x "sh -c 'head -5 ~/.SSH/id_ed25519'"
+  secret_check deny toolu_x $'sh -c \'head -5 \\\n  ~/.ssh/id_ed25519\''
+  secret_check deny toolu_x $'sh -c \'for i in a; do \\\n  head -5 ~/.ssh/id_ed25519; \\\ndone\''
   n=$((n + 1))
   pb_out=$(jq -cn --arg c "git init && jj pr feat -F /nonexistent.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1); rc=$?
   pb_denied "$rc" "$pb_out" || { fail=$((fail + 1)); printf 'FAIL pre-bash pr-body after rewrite rc=%s: %s\n' "$rc" "$pb_out"; }
@@ -773,6 +815,17 @@ rm_check allow "rm ~/notes.txt"
 rm_check allow 'echo "rm -rf /"'
 rm_check allow "jj commit -m 'drop rm -rf / rule'"
 rm_check allow "bgrep -n 'rm -rf /' docs"
+rm_check deny  $'rm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'rm \\\n  -rf ~' "$PROJ"
+rm_check allow $'rm -rf \\\n  /tmp/x' "$PROJ"
+rm_check deny  $'case a in a) \\\n  rm -rf ~;; esac' "$PROJ"
+rm_check deny  $'ls # a \\\nrm -rf ~' "$PROJ"
+rm_check deny  $'(ls)# a \\\nrm -rf ~' "$PROJ"
+rm_check deny  $'echo a \\\\\nrm -rf ~' "$PROJ"
+rm_check deny  $'cat <<\'EOF\'\na \\\nEOF\nrm -rf ~' "$PROJ"
+rm_check deny  $'bash -c \'rm -rf \\\n  ~\'' "$PROJ"
+rm_check deny  $'bash -c \'ls # a \\\nrm -rf ~\'' "$PROJ"
+rm_check allow $'bash -c \'rm -rf \\\n  /tmp/x\'' "$PROJ"
 rm_reason() {
   want=$1; cmd=$2; n=$((n + 1))
   out=$(jq -cn --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c},cwd:"/Users/me/dev/app"}' | HOME=/Users/me "$HOOK" 2>&1 >/dev/null)
