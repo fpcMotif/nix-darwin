@@ -510,6 +510,7 @@ let
     { event = "SessionStart"; matcher = ""; command = "$HOME/.claude/hooks/codedb-warmup.sh"; }
     { event = "SessionStart"; matcher = "compact"; command = "$HOME/.claude/hooks/post-compact-reload.sh"; }
   ];
+  directHook = import ./claude/direct-hook.nix { inherit lib; };
   claudeSettingsSeed = pkgs.writeText "claude-settings-seed.json" (builtins.toJSON {
     env = claudeSeedEnv;
     permissions = claudePermissions;
@@ -587,8 +588,9 @@ let
     retire = [
       { path = [ "env" "BASH_MAX_TIMEOUT_MS" ]; value = "600000"; }
     ];
-    add = claudeGuardHooks;
-    remove = claudeHooks.remove ++ retiredClaudeHooks;
+    add = map directHook claudeGuardHooks;
+    remove = builtins.filter (hook: directHook hook != hook) claudeGuardHooks
+      ++ claudeHooks.remove ++ map directHook claudeHooks.remove ++ retiredClaudeHooks;
   };
   claudeSettingsOwnership = import ./claude/settings-ownership.nix {
     inherit pkgs;

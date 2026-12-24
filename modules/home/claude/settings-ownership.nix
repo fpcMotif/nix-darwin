@@ -43,28 +43,35 @@ let
         []
       end;
 
+    def expand_home: sub("^[$]HOME(?=/)"; $home);
+
     def command_path($command):
       try ($command | tostring | capture("^[[:space:]]*(?<path>[^[:space:]]+)").path) catch "";
+
+    def runs($hook):
+      if .args then
+        .command == ($hook.command | expand_home)
+      else
+        command_path(.command // "") == command_path($hook.command)
+      end;
 
     def has_event_command($settings; $hook):
       event_groups($settings; $hook.event) as $groups
       | any($groups[]?;
           (.hooks // []) as $items
           | if ($items | type) == "array" then
-              any($items[]?; command_path(.command // "") == command_path($hook.command))
+              any($items[]?; runs($hook))
             else
               false
             end);
 
-    def is_async: .async // false;
+    def launch:
+      (if .args then { command: (.command | expand_home), args } else { command } end)
+      + (if .async then { async: true } else {} end);
 
-    def hook_entry($hook):
-      { type: "command", command: $hook.command }
-      + (if ($hook | is_async) then { async: true } else {} end);
+    def hook_entry($hook): { type: "command" } + ($hook | launch);
 
-    def hook_state($hook):
-      { event: $hook.event, matcher: $hook.matcher, command: $hook.command }
-      + (if ($hook | is_async) then { async: true } else {} end);
+    def hook_state($hook): { event: $hook.event, matcher: $hook.matcher } + ($hook | launch);
 
     def add_hook($hook):
       if has_event_command(.; $hook) then
@@ -82,17 +89,14 @@ let
     # Removes only the exact entry Nix once added: same event, matcher, and full
     # command. A group or event that held nothing else goes with it.
     def is_owned_command($hook):
-      type == "object" and .type == "command" and .command == $hook.command
-      and is_async == ($hook | is_async);
+      type == "object" and .type == "command" and launch == ($hook | launch);
 
     def has_exact_hook($settings; $hook):
       any(event_groups($settings; $hook.event)[];
         type == "object" and .matcher == $hook.matcher
           and (.hooks | type) == "array" and any(.hooks[]; is_owned_command($hook)));
 
-    def same_hook($a; $b):
-      $a.event == $b.event and $a.matcher == $b.matcher and $a.command == $b.command
-      and ($a | is_async) == ($b | is_async);
+    def same_hook($a; $b): hook_state($a) == hook_state($b);
 
     def remove_hook($hook):
       event_groups(.; $hook.event) as $groups
@@ -229,6 +233,7 @@ let
       fi
 
       result=$(jq -r \
+        --arg home "$home_dir" \
         --argjson seed "$seed_json" \
         --argjson policy ${pkgs.lib.escapeShellArg policyJson} \
         --argjson oldState "$state_json" \

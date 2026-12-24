@@ -79,6 +79,66 @@ static bool re_match_line(const char *text, const char *pattern, int cflags) {
 }
 
 
+#define SPACES " \t\n\v\f\r"
+
+static const char *base_name(const char *p) {
+  const char *s = strrchr(p, '/');
+  return s ? s + 1 : p;
+}
+
+static const char *skip_space(const char *p) {
+  while (isspace((unsigned char)*p)) p++;
+  return p;
+}
+
+static bool is_blank_char(char c) {
+  return c != '\n' && isspace((unsigned char)c);
+}
+
+static size_t name_len(const char *s) {
+  if (!isalpha((unsigned char)*s) && *s != '_') return 0;
+  size_t n = 1;
+  while (isalnum((unsigned char)s[n]) || s[n] == '_') n++;
+  return n;
+}
+
+static bool is_assignment(const char *s) {
+  size_t n = name_len(s);
+  return n > 0 && s[n] == '=';
+}
+
+static bool has_word(const char *s, const char *word, const char *lead) {
+  size_t n = strlen(word);
+  for (const char *p = strstr(s, word); p; p = strstr(p + 1, word)) {
+    if (p > s && !isspace((unsigned char)p[-1]) && !strchr(lead, p[-1])) continue;
+    if (!p[n] || isspace((unsigned char)p[n])) return true;
+  }
+  return false;
+}
+
+static bool has_pair(const char *s, const char *word, const char *next) {
+  size_t n = strlen(word);
+  for (const char *p = strstr(s, word); p; p = strstr(p + 1, word)) {
+    const char *q = skip_space(p + n);
+    if (q > p + n && strncmp(q, next, strlen(next)) == 0) return true;
+  }
+  return false;
+}
+
+static bool find_cmd_word(const char *cmd, size_t from, const char *word, size_t *at) {
+  size_t n = strlen(word);
+  for (const char *p = strstr(cmd + from, word); p; p = strstr(p + 1, word)) {
+    if (p[n] && !isspace((unsigned char)p[n])) continue;
+    const char *lead = p;
+    while (lead > cmd + from && isspace((unsigned char)lead[-1])) lead--;
+    if (p == cmd || (lead > cmd + from && strchr(";&|", lead[-1]))) {
+      *at = (size_t)(p - cmd);
+      return true;
+    }
+  }
+  return false;
+}
+
 static char *str_replace_all(const char *src, const char *needle, const char *repl) {
   size_t nlen = strlen(needle);
   size_t rlen = strlen(repl);
@@ -102,18 +162,14 @@ static char *str_replace_all(const char *src, const char *needle, const char *re
 static long count_file_lines(const char *path) {
   struct stat st;
   if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return -1;
-  FILE *f = fopen(path, "rb");
-  if (!f) return -1;
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return -1;
   char buf[32768];
   long lines = 0;
-  for (;;) {
-    size_t r = fread(buf, 1, sizeof(buf), f);
-    for (size_t i = 0; i < r; i++) {
-      if (buf[i] == '\n') lines++;
-    }
-    if (r < sizeof(buf)) break;
+  for (ssize_t n; (n = read(fd, buf, sizeof(buf))) > 0;) {
+    for (ssize_t i = 0; i < n; i++) lines += buf[i] == '\n';
   }
-  fclose(f);
+  close(fd);
   return lines;
 }
 
@@ -130,7 +186,7 @@ static long long parse_max_read_bytes(void) {
   const char *v = getenv("READ_GUARD_MAX_BYTES");
   if (!v || !v[0]) return 5242880LL;
   char *end = NULL;
-  long long n = strtoll(v, &end, 10);
+  long long n = strtol(v, &end, 10);
   if (!end || *end != '\0' || n <= 0) return 5242880LL;
   return n;
 }
@@ -230,7 +286,7 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
   buf_put(&out, ",\"additionalContext\":");
   jwrite_str(&out, msg.data);
   buf_put(&out, "}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&msg);
   buf_free(&out);
   return 0;
@@ -279,7 +335,7 @@ static int run_context_handoff(const JVal *root, const char *mode) {
   buf_put(&out, "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":");
   jwrite_str(&out, ctx.data);
   buf_put(&out, "}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&ctx);
   buf_free(&out);
   return 0;
@@ -342,7 +398,6 @@ static char *resolve_dir(const char *base, const char *raw_path);
 static bool split_tokens_q(const char *s, size_t len, StrList *raws, StrList *vals);
 static size_t segment_end(const char *cmd, size_t start);
 static bool str_in(const char *s, const char *const *set);
-static bool match_exact_re(const char *s, const char *pat);
 
 static bool is_code_mode_call(const JVal *root) {
   const char *id = root ? jobj_str(root, "tool_use_id") : NULL;
@@ -442,7 +497,7 @@ static size_t skip_cmd_wrappers(const StrList *vals) {
   size_t i = 0;
   while (i < vals->len) {
     const char *v = vals->items[i];
-    if (match_exact_re(v, "^[A-Za-z_][A-Za-z0-9_]*=") || str_in(v, wraps)) {
+    if (is_assignment(v) || str_in(v, wraps)) {
       i++;
     } else {
       break;
@@ -539,13 +594,7 @@ static bool is_protected_read_path(const char *expanded_path, const char *home) 
     }
   } else {
     size_t blen = strlen(base);
-    if (blen >= 4 &&
-        tolower((unsigned char)base[blen - 4]) == '.' &&
-        tolower((unsigned char)base[blen - 3]) == 'p' &&
-        tolower((unsigned char)base[blen - 2]) == 'e' &&
-        tolower((unsigned char)base[blen - 1]) == 'm') {
-      hit = true;
-    }
+    if (blen >= 4 && strcasecmp(base + blen - 4, ".pem") == 0) hit = true;
   }
   if (!hit && home && home[0]) {
     char *nhome = normalize_lex_path(home);
@@ -596,7 +645,8 @@ static void step_cd_dir(const StrList *vals, size_t idx, bool is_pipe, const cha
 static int run_search_guard_cmd(const char *cmd, const char *cwd, bool code_mode, Buf *deny_out) {
   if (env_nonempty("SEARCH_GUARD_OFF") || !cmd || !cmd[0]) return 0;
 
-  if (re_match_line(cmd, "(^|[;&|[:space:]])codedb([[:space:]]+[^[:space:]]+)?[[:space:]]+word[[:space:]]", 0) &&
+  if (strstr(cmd, "codedb") != NULL &&
+      re_match_line(cmd, "(^|[;&|[:space:]])codedb([[:space:]]+[^[:space:]]+)?[[:space:]]+word[[:space:]]", 0) &&
       !re_match_line(cmd, "\\|[[:space:]]*(head|wc|tail|sort|uniq|awk|bawk|sed|rg|bgrep|grep|cut)", 0)) {
     buf_put(deny_out,
             "'codedb word' is uncapped. Use 'codedb REPO explain SYM' or add '| head -40'.");
@@ -864,10 +914,12 @@ static int run_pr_body_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out
   if (env_nonempty("PR_BODY_GUARD_OFF") || !cmd || !cmd[0]) return 0;
 
   const char *kind = NULL;
-  if (re_match_line(cmd, "(^|[;&|(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*(jj[[:space:]]+pr|nix[[:space:]]+run[[:space:]]+[^;&|]*jj-pr)([[:space:]]|$)", 0)) {
+  if ((has_pair(cmd, "jj", "pr") || strstr(cmd, "jj-pr") != NULL) &&
+      re_match_line(cmd, "(^|[;&|(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*(jj[[:space:]]+pr|nix[[:space:]]+run[[:space:]]+[^;&|]*jj-pr)([[:space:]]|$)", 0)) {
     kind = "jj";
     if (re_match_line(cmd, "[[:space:]](-n|--dry-run|-h|--help)([[:space:]]|$)", 0)) return 0;
-  } else if (re_match_line(cmd, "(^|[;&|(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*gh[[:space:]]+pr[[:space:]]+(create|edit)([[:space:]]|$)", 0)) {
+  } else if (has_pair(cmd, "gh", "pr") &&
+             re_match_line(cmd, "(^|[;&|(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*gh[[:space:]]+pr[[:space:]]+(create|edit)([[:space:]]|$)", 0)) {
     kind = "gh";
   } else {
     return 0;
@@ -986,7 +1038,7 @@ static int run_pr_body_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out
     path = buf_take(&ap);
   }
 
-  char *body = (access(path, R_OK) == 0) ? read_file_all(path, NULL) : NULL;
+  char *body = read_file_all(path, NULL);
   if (!body) {
     Buf msg;
     buf_init(&msg);
@@ -1003,48 +1055,56 @@ static int run_pr_body_guard_cmd(const char *cmd, const char *cwd, Buf *deny_out
   return ok ? 0 : 2;
 }
 
-static char *strip_heredocs(const char *cmd) {
-  regex_t hd_re, term_prefix_re;
-  regcomp(&hd_re, "<<-?[[:space:]]*[\"']?([A-Za-z_][A-Za-z0-9_]*)", REG_EXTENDED);
-  regcomp(&term_prefix_re, "<<-?[[:space:]]*[\"']?", REG_EXTENDED);
+static const char *heredoc_word(const char *line, const char *end) {
+  for (const char *p = line; (p = memchr(p, '<', (size_t)(end - p))) != NULL; p++) {
+    if (p[1] != '<') continue;
+    const char *q = p + 2;
+    if (*q == '-') q++;
+    while (is_blank_char(*q)) q++;
+    if (*q == '"' || *q == '\'') q++;
+    if (name_len(q) > 0) return q;
+  }
+  return NULL;
+}
 
+static char *strip_heredocs(const char *cmd) {
   Buf out;
   buf_init(&out);
-  bool in_heredoc = false;
-  char *term = NULL;
-
+  const char *term = NULL;
+  size_t term_len = 0;
   const char *p = cmd;
   for (;;) {
     const char *nl = strchr(p, '\n');
-    size_t len = nl ? (size_t)(nl - p) : strlen(p);
-    char *line = xstrdup_n(p, len);
-    if (in_heredoc) {
-      const char *t = line;
-      while (*t == '\t') t++;
-      if (term && strcmp(t, term) == 0) {
-        in_heredoc = false;
-        free(term);
-        term = NULL;
-      }
+    const char *end = nl ? nl : p + strlen(p);
+    if (term) {
+      const char *t = p + strspn(p, "\t");
+      if ((size_t)(end - t) == term_len && strncmp(t, term, term_len) == 0) term = NULL;
     } else {
-      regmatch_t m[2];
-      if (regexec(&hd_re, line, 2, m, 0) == 0) {
-        free(term);
-        term = xstrdup_n(line + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-        in_heredoc = true;
-      }
-      buf_put(&out, line);
+      term = heredoc_word(p, end);
+      if (term) term_len = name_len(term);
+      buf_put_n(&out, p, (size_t)(end - p));
       buf_putc(&out, '\n');
     }
-    free(line);
     if (!nl) break;
     p = nl + 1;
   }
-
-  free(term);
-  regfree(&hd_re);
-  regfree(&term_prefix_re);
   return buf_take(&out);
+}
+
+static bool span_in(const char *s, size_t len, const char *const *set) {
+  for (; *set; set++) {
+    if (strlen(*set) == len && strncmp(s, *set, len) == 0) return true;
+  }
+  return false;
+}
+
+static const char *skip_cmd_prefix(const char *s) {
+  static const char *const words[] = { "sudo", "time", "nohup", "exec", "command", "env", "xargs", NULL };
+  for (;;) {
+    size_t len = strcspn(s, SPACES);
+    if (!s[len] || (!is_assignment(s) && !span_in(s, len, words))) return s;
+    s = skip_space(s + len);
+  }
 }
 
 static void extract_segments(const char *cmd_no_hd, bool blank, StrList *out) {
@@ -1173,102 +1233,174 @@ static void extract_segments(const char *cmd_no_hd, bool blank, StrList *out) {
   free(nest);
   free(s);
 
-  regex_t ws_re, pref_re;
-  regcomp(&ws_re, "^[[:space:]]+", REG_EXTENDED);
-  regcomp(&pref_re, "^((sudo|time|nohup|exec|command|env|xargs)[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*", REG_EXTENDED);
-
-  const char *p = raw.data ? raw.data : "";
-  for (;;) {
-    const char *nl = strchr(p, '\n');
-    size_t len = nl ? (size_t)(nl - p) : strlen(p);
-    const char *seg = p;
-    size_t slen = len;
-    while (slen > 0 && isspace((unsigned char)*seg)) {
-      seg++;
-      slen--;
-    }
-    char *line = xstrdup_n(seg, slen);
-    regmatch_t m[1];
-    const char *trimmed = line;
-    if (regexec(&pref_re, line, 1, m, 0) == 0) {
-      trimmed = line + m[0].rm_eo;
-    }
-    strlist_push(out, xstrdup(trimmed));
-    free(line);
-    if (!nl) break;
-    p = nl + 1;
+  for (char *p = raw.data; p;) {
+    char *nl = strchr(p, '\n');
+    if (nl) *nl = '\0';
+    strlist_push(out, xstrdup(skip_cmd_prefix(skip_space(p))));
+    p = nl ? nl + 1 : NULL;
   }
-
-  regfree(&ws_re);
-  regfree(&pref_re);
   buf_free(&raw);
 }
 
-static bool seg_matches_any(const StrList *segs, const char *pat1, const char *pat2, const char *pat3) {
-  regex_t r1, r2, r3;
-  regcomp(&r1, pat1, REG_EXTENDED | REG_NOSUB);
-  if (pat2) regcomp(&r2, pat2, REG_EXTENDED | REG_NOSUB);
-  if (pat3) regcomp(&r3, pat3, REG_EXTENDED | REG_NOSUB);
-  bool hit = false;
+static bool any_seg(const StrList *segs, bool (*test)(const char *)) {
   for (size_t i = 0; i < segs->len; i++) {
-    const char *s = segs->items[i];
-    if (regexec(&r1, s, 0, NULL, 0) == 0 &&
-        (!pat2 || regexec(&r2, s, 0, NULL, 0) == 0) &&
-        (!pat3 || regexec(&r3, s, 0, NULL, 0) == 0)) {
-      hit = true;
-      break;
-    }
+    if (test(segs->items[i])) return true;
   }
-  regfree(&r1);
-  if (pat2) regfree(&r2);
-  if (pat3) regfree(&r3);
-  return hit;
+  return false;
 }
 
-static void collect_write_targets(const StrList *segs, const char *filter_pat, bool require_heredoc, StrList *targets) {
-  regex_t f_re, hd_re, devnull_re, tgt_re, pref_re;
-  regcomp(&f_re, filter_pat, REG_EXTENDED | REG_NOSUB);
-  if (require_heredoc) regcomp(&hd_re, "<<", REG_EXTENDED | REG_NOSUB);
-  regcomp(&devnull_re, "[0-9]*>>?[[:space:]]*/dev/null", REG_EXTENDED);
-  regcomp(&tgt_re, ">>?[[:space:]]*[^&[:space:]>;|]+|^tee[[:space:]]+(-a[[:space:]]+)?[^-[:space:]<]+", REG_EXTENDED);
-  regcomp(&pref_re, "^(>>?|tee([[:space:]]+-a)?)[[:space:]]*", REG_EXTENDED);
-
-  for (size_t i = 0; i < segs->len; i++) {
-    const char *s = segs->items[i];
-    if (regexec(&f_re, s, 0, NULL, 0) != 0) continue;
-    if (require_heredoc && regexec(&hd_re, s, 0, NULL, 0) != 0) continue;
-
-    Buf cleaned;
-    buf_init(&cleaned);
-    const char *cp = s;
-    regmatch_t dm[1];
-    while (regexec(&devnull_re, cp, 1, dm, 0) == 0) {
-      buf_put_n(&cleaned, cp, (size_t)dm[0].rm_so);
-      cp += dm[0].rm_eo;
-      if (dm[0].rm_eo == 0) break;
+static bool edits_in_place(const char *seg) {
+  if (strncmp(seg, "perl", 4) != 0 && strncmp(seg, "ruby", 4) != 0) return false;
+  const char *p = seg + 4;
+  while (isspace((unsigned char)*p)) {
+    p = skip_space(p);
+    if (*p++ != '-') return false;
+    for (; isalnum((unsigned char)*p); p++) {
+      if (*p == 'i') return true;
     }
-    buf_put(&cleaned, cp);
-
-    const char *tp = cleaned.data ? cleaned.data : "";
-    regmatch_t tm[1];
-    while (regexec(&tgt_re, tp, 1, tm, 0) == 0) {
-      char *tok = xstrdup_n(tp + tm[0].rm_so, (size_t)(tm[0].rm_eo - tm[0].rm_so));
-      regmatch_t pm[1];
-      const char *tval = tok;
-      if (regexec(&pref_re, tok, 1, pm, 0) == 0) tval = tok + pm[0].rm_eo;
-      strlist_push(targets, xstrdup(tval));
-      free(tok);
-      if (tm[0].rm_eo == 0) break;
-      tp += tm[0].rm_eo;
-    }
-    buf_free(&cleaned);
+    p += strcspn(p, SPACES);
   }
+  return false;
+}
 
-  regfree(&f_re);
-  if (require_heredoc) regfree(&hd_re);
-  regfree(&devnull_re);
-  regfree(&tgt_re);
-  regfree(&pref_re);
+static bool has_inline_flag(const char *s) {
+  for (const char *p = strchr(s, '-'); p; p = strchr(p + 1, '-')) {
+    if ((p[1] == 'c' || p[1] == 'e') && p > s && is_blank_char(p[-1]) && is_blank_char(p[2])) return true;
+  }
+  return false;
+}
+
+static bool runs_sed_in_place(const char *s) {
+  for (const char *p = strstr(s, "sed"); p; p = strstr(p + 1, "sed")) {
+    if (p > s && !isspace((unsigned char)p[-1]) && !strchr(";&|(`", p[-1])) continue;
+    const char *q = p + 3;
+    while (is_blank_char(*q)) q++;
+    if (q == p + 3 || *q++ != '-') continue;
+    if (strncmp(q, "-in-place", 9) == 0) return true;
+    for (; isalpha((unsigned char)*q); q++) {
+      if (*q == 'i') return true;
+    }
+  }
+  return false;
+}
+
+static bool is_cat_or_tee(const char *s) {
+  return (strncmp(s, "cat", 3) == 0 || strncmp(s, "tee", 3) == 0) && (!s[3] || isspace((unsigned char)s[3]));
+}
+
+static bool opens_heredoc(const char *seg) {
+  return is_cat_or_tee(seg) && strstr(seg, "<<") != NULL;
+}
+
+static const char *echo_args(const char *s) {
+  for (;;) {
+    size_t n = strncmp(s, "echo", 4) == 0 ? 4 : strncmp(s, "printf", 6) == 0 ? 6 : 0;
+    if (n && isspace((unsigned char)s[n])) return s + n;
+    s += strcspn(s, "&" SPACES);
+    if (!*s++) return NULL;
+  }
+}
+
+static bool runs_echo(const char *seg) {
+  return echo_args(seg) != NULL;
+}
+
+static const char *redirect_operand(const char *gt) {
+  return skip_space(gt + (gt[1] == '>' ? 2 : 1));
+}
+
+static bool echoes_to_file(const char *seg) {
+  static const char *const roots[] = { "Users", "home", "private", "tmp", "var", "opt", "etc", NULL };
+  const char *end;
+  for (const char *args = echo_args(seg); args; args = echo_args(end)) {
+    end = args + strcspn(args, "&");
+    for (const char *p = args; (p = memchr(p, '>', (size_t)(end - p))) != NULL; p++) {
+      const char *op = redirect_operand(p);
+      if (*op == '/') {
+        size_t len = strcspn(op + 1, "/");
+        if (op[1 + len] && span_in(op + 1, len, roots)) return true;
+      } else if (*op && *op != '&' && *op != '>') {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static char *drop_devnull(const char *s) {
+  Buf out;
+  buf_init(&out);
+  const char *p = s;
+  for (const char *gt = strchr(p, '>'); gt; gt = strchr(gt, '>')) {
+    const char *op = redirect_operand(gt);
+    if (strncmp(op, "/dev/null", 9) != 0) {
+      gt++;
+      continue;
+    }
+    while (gt > p && isdigit((unsigned char)gt[-1])) gt--;
+    buf_put_n(&out, p, (size_t)(gt - p));
+    p = gt = op + 9;
+  }
+  buf_put(&out, p);
+  return buf_take(&out);
+}
+
+static const char *tee_operand(const char *s) {
+  if (strncmp(s, "tee", 3) != 0 || !isspace((unsigned char)s[3])) return NULL;
+  const char *p = skip_space(s + 3);
+  if (strncmp(p, "-a", 2) == 0 && isspace((unsigned char)p[2])) p = skip_space(p + 2);
+  return *p && *p != '-' && *p != '<' ? p : NULL;
+}
+
+static const char *next_redirect(const char *s, const char *stop) {
+  for (const char *p = strchr(s, '>'); p; p = strchr(p + 1, '>')) {
+    const char *op = redirect_operand(p);
+    if (*op && !strchr(stop, *op)) return op;
+  }
+  return NULL;
+}
+
+static void collect_write_targets(const StrList *segs, bool (*writes)(const char *), StrList *targets) {
+  for (size_t i = 0; i < segs->len; i++) {
+    if (!writes(segs->items[i])) continue;
+    char *cleaned = drop_devnull(segs->items[i]);
+    const char *p = cleaned;
+    for (;;) {
+      const char *stop = "-<" SPACES;
+      const char *op = tee_operand(p);
+      if (!op) {
+        stop = "&>;|" SPACES;
+        op = next_redirect(p, stop);
+      }
+      if (!op) break;
+      size_t len = strcspn(op, stop);
+      strlist_push(targets, xstrdup_n(op, len));
+      p = op + len;
+    }
+    free(cleaned);
+  }
+}
+
+static bool in_scratch(const char *path) {
+  const char *p = strncmp(path, "/private", 8) == 0 ? path + 8 : path;
+  if (strncmp(p, "/tmp/claude-", 12) == 0) {
+    size_t digits = strspn(p + 12, "0123456789");
+    if (digits > 0 && p[12 + digits] == '/') return true;
+  }
+  for (p = strstr(path, "/scratchpad"); p; p = strstr(p + 1, "/scratchpad")) {
+    if (!p[11] || p[11] == '/') return true;
+  }
+  return false;
+}
+
+static char *assigned_value(const char *cmd, const char *name) {
+  size_t n = strlen(name);
+  for (const char *p = strstr(cmd, name); p; p = strstr(p + 1, name)) {
+    if (p[n] != '=' || (p > cmd && !strchr(";&" SPACES, p[-1]))) continue;
+    size_t len = strcspn(p + n + 1, ";&" SPACES);
+    if (len > 0) return xstrdup_n(p + n + 1, len);
+  }
+  return NULL;
 }
 
 static bool offset_in_quotes(const char *s, size_t pos);
@@ -1313,7 +1445,7 @@ static size_t and_chain_end(const char *cmd, size_t from) {
   return i;
 }
 
-static bool relative_writes_in_scratch(const char *cmd, const regex_t *scratch_re) {
+static bool relative_writes_in_scratch(const char *cmd) {
   regex_t cd_re, redir_re;
   regcomp(&cd_re, "(^|[;&|({[:space:]])(cd|z|pushd|popd)([[:space:]]|$)", REG_EXTENDED);
   regcomp(&redir_re, ">>?[[:space:]]*[^&[:space:]>/]|(^|[;&|[:space:]])tee[[:space:]]+(-a[[:space:]]+)?[^-[:space:]/<]", REG_EXTENDED | REG_NOSUB);
@@ -1339,7 +1471,7 @@ static bool relative_writes_in_scratch(const char *cmd, const regex_t *scratch_r
     char *dir = cd_operand(cmd + after + strspn(cmd + after, " \t"), &end);
     end += strspn(end, " \t");
     bool plain = dir && dir[0] && !strpbrk(dir, "$`\\") && !strstr(dir, "..");
-    bool inside = plain && (dir[0] == '/' ? regexec(scratch_re, dir, 0, NULL, 0) == 0
+    bool inside = plain && (dir[0] == '/' ? in_scratch(dir)
                                           : entered && cmd[at] == 'c' && !strchr("-~", dir[0]));
     free(dir);
     ok = inside && cmd[at] != 'p' && (chained || (!entered && starts)) && strncmp(end, "&&", 2) == 0;
@@ -1372,46 +1504,35 @@ static bool writes_only_scratch(const StrList *targets, const char *cmd) {
 }
 
 static bool writes_only_scratch_from(const StrList *targets, const char *cmd) {
-  regex_t var_re, scratch_re;
-  regcomp(&var_re, "^\\$\\{?([A-Za-z_][A-Za-z0-9_]*)\\}?(/.*)?$", REG_EXTENDED);
-  regcomp(&scratch_re, "^(/private)?/tmp/claude-[0-9]+/|/scratchpad(/|$)", REG_EXTENDED | REG_NOSUB);
   bool found = false;
   bool ok = true;
 
   for (size_t i = 0; i < targets->len; i++) {
     char *target = strip_outer_quotes(targets->items[i]);
-    regmatch_t vm[3];
-    if (regexec(&var_re, target, 3, vm, 0) == 0) {
-      char *vname = xstrdup_n(target + vm[1].rm_so, (size_t)(vm[1].rm_eo - vm[1].rm_so));
-      char *rest = (vm[2].rm_so >= 0) ? xstrdup_n(target + vm[2].rm_so, (size_t)(vm[2].rm_eo - vm[2].rm_so)) : xstrdup("");
-      Buf assign_pat;
-      buf_init(&assign_pat);
-      buf_printf(&assign_pat, "(^|[[:space:];&])%s=([^[:space:];&]+)", vname);
-      regmatch_t am[3];
-      bool resolved = re_match_whole(cmd, assign_pat.data, 0, am, 3);
-      buf_free(&assign_pat);
+    const char *name = target + (target[0] == '$') + (target[0] == '$' && target[1] == '{');
+    size_t len = target[0] == '$' ? name_len(name) : 0;
+    const char *rest = name + len + (len > 0 && name[len] == '}');
+    if (len > 0 && (!*rest || *rest == '/')) {
+      char *vname = xstrdup_n(name, len);
+      char *raw_val = assigned_value(cmd, vname);
       free(vname);
-      if (!resolved) {
-        free(rest);
+      if (!raw_val) {
         free(target);
         ok = false;
         break;
       }
-      char *raw_val = xstrdup_n(cmd + am[2].rm_so, (size_t)(am[2].rm_eo - am[2].rm_so));
       char *val = strip_outer_quotes(raw_val);
       free(raw_val);
       Buf combined;
       buf_init(&combined);
       buf_printf(&combined, "%s%s", val, rest);
       free(val);
-      free(rest);
       free(target);
       target = buf_take(&combined);
     }
     bool relative = target[0] && !strchr("/~-", target[0]) && !strpbrk(target, "$`");
-    bool in_scratch = regexec(&scratch_re, target, 0, NULL, 0) == 0 ||
-                      (relative && relative_writes_in_scratch(cmd, &scratch_re));
-    if (strstr(target, "..") != NULL || !in_scratch) {
+    bool scratch = in_scratch(target) || (relative && relative_writes_in_scratch(cmd));
+    if (strstr(target, "..") != NULL || !scratch) {
       free(target);
       ok = false;
       break;
@@ -1420,8 +1541,6 @@ static bool writes_only_scratch_from(const StrList *targets, const char *cmd) {
     found = true;
   }
 
-  regfree(&var_re);
-  regfree(&scratch_re);
   return ok && found;
 }
 
@@ -1866,9 +1985,19 @@ static const char *shell_basename(void) {
 }
 
 static bool is_python_or_env_mgr(const char *w) {
-  return match_exact_re(
-      w,
-      "^(python|python[23]|python[23]\\.[0-9]+.*|.*/python|.*/python[23]|.*/python[23]\\.[0-9]+.*|pip|pip3|pip3\\.[0-9]+.*|virtualenv|pipenv|poetry)$");
+  static const char *const managers[] = { "pip", "pip3", "virtualenv", "pipenv", "poetry", NULL };
+  if (str_in(w, managers) || (strncmp(w, "pip3.", 5) == 0 && isdigit((unsigned char)w[5]))) return true;
+  for (const char *p = w; p; p = strchr(p, '/')) {
+    if (*p == '/') p++;
+    if (strncmp(p, "python", 6) != 0) continue;
+    const char *v = p + 6;
+    if (*v == '2' || *v == '3') {
+      v++;
+      if (v[0] == '.' && isdigit((unsigned char)v[1])) return true;
+    }
+    if (!*v) return true;
+  }
+  return false;
 }
 
 static char *replace_span(const char *s, regoff_t so, regoff_t eo, const char *repl) {
@@ -2105,7 +2234,7 @@ static char *grep_seg_to_bgrep(const char *seg, size_t len, bool *recursive_out)
   if (!split_tokens_q(seg, len, &raws, &vals)) goto done;
   size_t n = raws.len;
   size_t i = 0;
-  while (i < n && match_exact_re(vals.items[i], "^[A-Za-z_][A-Za-z0-9_]*=")) i++;
+  while (i < n && is_assignment(vals.items[i])) i++;
   if (i >= n) goto done;
 
   const char *prog = vals.items[i];
@@ -2412,8 +2541,8 @@ static char *curl_seg_to_ax(const char *seg, size_t len) {
   if (has_substitution(seg, len) || !split_tokens_q(seg, len, &raws, &vals)) goto done;
   size_t n = raws.len;
   size_t prog = 0;
-  while (prog < n && match_exact_re(vals.items[prog], "^[A-Za-z_][A-Za-z0-9_]*=.*")) prog++;
-  if (prog >= n || !match_exact_re(vals.items[prog], "^(.*/)?curl$")) goto done;
+  while (prog < n && is_assignment(vals.items[prog])) prog++;
+  if (prog >= n || strcmp(base_name(vals.items[prog]), "curl") != 0) goto done;
 
   for (size_t i = prog + 1; i < n; i++) {
     const char *v = vals.items[i];
@@ -2529,6 +2658,7 @@ done:
 }
 
 static char *shell_seg_to_bashka(const char *seg, size_t len) {
+  static const char *const shells[] = { "sh", "bash", "zsh", "dash", NULL };
   StrList raws, vals;
   strlist_init(&raws);
   strlist_init(&vals);
@@ -2536,9 +2666,9 @@ static char *shell_seg_to_bashka(const char *seg, size_t len) {
   if (has_substitution(seg, len) || !split_tokens_q(seg, len, &raws, &vals)) goto done;
   size_t n = raws.len;
   size_t i = 0;
-  while (i < n && match_exact_re(vals.items[i], "^[A-Za-z_][A-Za-z0-9_]*=.*")) i++;
+  while (i < n && is_assignment(vals.items[i])) i++;
   size_t prog = i;
-  if (i >= n || !match_exact_re(vals.items[i++], "^(.*/)?(ba|z|da)?sh$")) goto done;
+  if (i >= n || !str_in(base_name(vals.items[i++]), shells)) goto done;
   if (i < n && strcmp(vals.items[i], "-") == 0 && i + 1 == n) {
     i++;
   } else if (i < n) {
@@ -2567,7 +2697,7 @@ static char *rewrite_fetch_at(const char *cmd, size_t start, size_t *end) {
   bool was_curl = fetch != NULL;
   if (!fetch) {
     fetch = xstrdup_n(cmd + start, *end - start);
-    if (!re_match_line(fetch, "^ax[[:space:]](.*[[:space:]])?--body([[:space:]]|$)", 0)) {
+    if (!strstr(fetch, "--body") || !re_match_line(fetch, "^ax[[:space:]](.*[[:space:]])?--body([[:space:]]|$)", 0)) {
       free(fetch);
       return NULL;
     }
@@ -2595,14 +2725,16 @@ static char *rewrite_fetch_at(const char *cmd, size_t start, size_t *end) {
 }
 
 static bool invokes_curl(const char *seg) {
-  return re_match_line(seg,
+  return has_word(seg, "curl", "/") &&
+         re_match_line(seg,
                        "^((sudo|nohup|time|env|xargs|exec)([[:space:]]+(-[^[:space:]]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*))*[[:space:]]+"
                        "|command[[:space:]]+|timeout[[:space:]]+[0-9.]+[smh]?[[:space:]]+)?([^[:space:]]*/)?curl([[:space:]]|$)",
                        0);
 }
 
 static bool invokes_wrangler(const char *seg) {
-  return re_match_line(seg,
+  return strstr(seg, "wrangler") != NULL &&
+         re_match_line(seg,
                        "^((sudo|nohup|time|env|xargs|exec)([[:space:]]+(-C[[:space:]]+[^[:space:]]+|-[^[:space:]]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*))*[[:space:]]+"
                        "|-C[[:space:]]+[^[:space:]]+[[:space:]]+|command[[:space:]]+|timeout[[:space:]]+[0-9.]+[smh]?[[:space:]]+)?"
                        "((bunx|npx|pnpx|bun[[:space:]]+(x|run)|(pnpm|yarn)([[:space:]]+(exec|dlx|run))?|npm[[:space:]]+exec)([[:space:]]+-[^[:space:]]*)*[[:space:]]+)?"
@@ -2612,7 +2744,8 @@ static bool invokes_wrangler(const char *seg) {
 
 static bool runs_node_script(const char *seg) {
   regmatch_t m[1];
-  return re_match_whole(seg,
+  return has_word(seg, "node", "/") &&
+         re_match_whole(seg,
                         "^((do|then|else|if|elif|while|until|!|-C[[:space:]]+[^[:space:]]+|-[^CvV[:space:]][^[:space:]]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|timeout[[:space:]]+[0-9.]+[smh]?)[[:space:]]+)*"
                         "([^[:space:]]*/)?node([[:space:]]+|$)",
                         0, m, 1) &&
@@ -2625,6 +2758,7 @@ static bool runs_remote_script(const char *cmd) {
     "([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]|;&]*/)?(ba|z|da)?sh([[:space:];&|)]|$)",
     "(^|[;&|([:space:]/])((ba|z|da)?sh|eval|source|[.])[[:space:]]+(-[a-z]+[[:space:]]+)?\"?[$<][(][[:space:]]*(curl|ax)[[:space:]]",
   };
+  if (!has_word(cmd, "curl", ";&|(") && !has_word(cmd, "ax", ";&|(")) return false;
   for (size_t i = 0; i < sizeof patterns / sizeof patterns[0]; i++) {
     regex_t re;
     regmatch_t m[3];
@@ -2874,12 +3008,31 @@ done:
   return out;
 }
 
+static bool is_du_summary(const char *s) {
+  if (strncmp(s, "du", 2) != 0 || !is_blank_char(s[2])) return false;
+  s += 2;
+  while (is_blank_char(*s)) s++;
+  if (*s++ != '-') return false;
+  int units = 0;
+  bool summary = false;
+  for (; *s && strchr("csxhkm", *s); s++) {
+    if (strchr("hkm", *s)) units++;
+    if (*s == 's') summary = true;
+  }
+  if (units != 1 || !summary) return false;
+  while (*s && *s != '\n') {
+    if (!is_blank_char(*s)) return false;
+    while (is_blank_char(*s)) s++;
+    if (!*s || *s == '\n' || *s == '-') return false;
+    s += strcspn(s, SPACES);
+  }
+  return true;
+}
+
 static char *rewrite_du_at(const char *cmd, size_t start, size_t *end) {
   char *seg = xstrdup_n(cmd + start, *end - start);
-  bool summary = re_match_line(
-      seg, "^du[[:space:]]+-([csx]*s[csx]*[hkm][csx]*|[csx]*[hkm][csx]*s[csx]*)([[:space:]]+[^-[:space:]][^[:space:]]*)*$", 0);
   char *repl = NULL;
-  if (summary) {
+  if (is_du_summary(seg)) {
     Buf out;
     buf_init(&out);
     buf_printf(&out, "b%s", seg);
@@ -3398,7 +3551,7 @@ static bool rm_skips_word(const char *w) {
   static const char *const words[] = { "do", "then", "else", "{", "!", "sudo", "command", "env", "nohup", "time", "exec", "xargs", NULL };
   if (str_in(w, words) || w[0] == '-') return true;
   size_t digits = strspn(w, "0123456789");
-  return (digits > 0 && !w[digits]) || match_exact_re(w, "^[A-Za-z_][A-Za-z0-9_]*=.*");
+  return (digits > 0 && !w[digits]) || is_assignment(w);
 }
 
 static bool denies_recursive_rm(const StrList *segs, const char *cmd, const char *cwd, Buf *deny_out) {
@@ -3634,6 +3787,34 @@ done:
   return NULL;
 }
 
+static bool chains_cd(const char *cmd, bool keep_absolute) {
+  if (strncmp(cmd, "cd", 2) != 0 || !isspace((unsigned char)cmd[2])) return false;
+  const char *dir = skip_space(cmd + 2);
+  if (keep_absolute && dir[*dir == '"' || *dir == '\''] == '/') return false;
+  size_t len = strcspn(dir, ";&|" SPACES);
+  const char *after = skip_space(dir + len);
+  return len > 0 && (*after == ';' || strncmp(after, "&&", 2) == 0);
+}
+
+static char *rename_cmd_word(char *cmd, const char *word, const char *repl, bool (*takes)(const char *, size_t),
+                             const char *label, StrList *rewrites) {
+  size_t off = 0;
+  size_t at;
+  while (find_cmd_word(cmd, off, word, &at)) {
+    size_t end = at + strlen(word);
+    if (offset_in_quotes(cmd, at) || (takes && !takes(cmd, at))) {
+      off = end;
+      continue;
+    }
+    char *next = replace_span(cmd, (regoff_t)at, (regoff_t)end, repl);
+    off = at + strlen(repl);
+    free(cmd);
+    cmd = next;
+    strlist_push_unique(rewrites, label);
+  }
+  return cmd;
+}
+
 static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enforce_cosmetic, bool codex_mode, Buf *deny_out, char **rewritten_cmd, Buf *rewrite_json) {
   if (!orig_cmd || !orig_cmd[0]) return 0;
   char *cmd = xstrdup(orig_cmd);
@@ -3677,17 +3858,14 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
   if (pre_tool_use && !tool_off && strstr(cmd, "<<") == NULL) {
     regmatch_t m[8];
-    bool keep_absolute_cd = rewrite_json && re_match_whole(cmd, "^cd[[:space:]]+['\"]?/", 0, m, 1);
-    if (!enforce_cosmetic && !nested && !keep_absolute_cd && re_match_whole(cmd, "^cd[[:space:]]+[^[:space:];&|]+[[:space:]]*(&&|;)", 0, m, 2)) {
-      char *next = xmalloc(strlen(cmd));
-      next[0] = 'z';
-      strcpy(next + 1, cmd + 2);
-      free(cmd);
-      cmd = next;
+    size_t at;
+    if (!enforce_cosmetic && !nested && chains_cd(cmd, rewrite_json != NULL)) {
+      cmd[0] = 'z';
+      memmove(cmd + 1, cmd + 2, strlen(cmd) - 1);
       strlist_push_unique(&rewrites, "cd DIR -> z DIR");
     }
 
-    if (!enforce_cosmetic) {
+    if (!enforce_cosmetic && has_pair(cmd, "sed", "-n")) {
       regex_t sed_re;
       regcomp(&sed_re, "(^|[[:space:]|;&(])sed[[:space:]]+-n[[:space:]]+['\"]?([0-9]+)(,([0-9]+))?p['\"]?([[:space:]]|$)", REG_EXTENDED);
       while (regexec(&sed_re, cmd, 6, m, 0) == 0) {
@@ -3710,7 +3888,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         strlist_push_unique(&rewrites, "sed -n 'A,Bp' -> bat -pp -r A:B");
       }
       regfree(&sed_re);
+    }
 
+    if (!enforce_cosmetic) {
       bool in_repl = rewrite_json && is_code_mode_call(root);
       grep_keeps_no_match = rewrite_json && !codex_mode && !nested;
       cmd = rewrite_segments(cmd, rewrite_grep_at,
@@ -3731,68 +3911,19 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         cmd = rewrite_segments(cmd, rewrite_fetch_at, "curl -> ax, | sh -> | bashka", &rewrites);
       }
 
-      regex_t rg_re;
-      regcomp(&rg_re, "(^|[;&|][[:space:]]*)rg([[:space:]]|$)", REG_EXTENDED);
-      size_t roff = 0;
-      while (roff < strlen(cmd) && regexec(&rg_re, cmd + roff, 3, m, roff ? REG_NOTBOL : 0) == 0) {
-        size_t so = roff + (size_t)m[0].rm_so;
-        size_t eo = roff + (size_t)m[0].rm_eo;
-        size_t rg_so = roff + (size_t)m[1].rm_eo;
-        if (offset_in_quotes(cmd, rg_so)) {
-          roff = eo;
-          continue;
-        }
-        Buf r;
-        buf_init(&r);
-        buf_put_n(&r, cmd + roff + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-        buf_put(&r, "bgrep");
-        buf_put_n(&r, cmd + roff + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
-        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, r.data);
-        roff = so + r.len;
-        buf_free(&r);
-        free(cmd);
-        cmd = next;
-        strlist_push_unique(&rewrites, "rg -> bgrep");
-      }
-      regfree(&rg_re);
-
+      cmd = rename_cmd_word(cmd, "rg", "bgrep", NULL, "rg -> bgrep", &rewrites);
       cmd = rewrite_segments(cmd, rewrite_du_at, "du -s -> bdu -s", &rewrites);
       cmd = rewrite_segments(cmd, rewrite_ls_at, "ls -> eza", &rewrites);
       cmd = rewrite_segments(cmd, rewrite_find_at, "find -> bfd", &rewrites);
 
-      regex_t fd_re;
-      regcomp(&fd_re, "(^|[;&|][[:space:]]*)fd([[:space:]]|$)", REG_EXTENDED);
-      size_t fdoff = 0;
-      while (fdoff < strlen(cmd) && regexec(&fd_re, cmd + fdoff, 3, m, fdoff ? REG_NOTBOL : 0) == 0) {
-        size_t so = fdoff + (size_t)m[0].rm_so;
-        size_t eo = fdoff + (size_t)m[0].rm_eo;
-        size_t fd_so = fdoff + (size_t)m[1].rm_eo;
-        if (offset_in_quotes(cmd, fd_so) || !bfd_takes(cmd, fd_so)) {
-          fdoff = eo;
-          continue;
-        }
-        Buf r;
-        buf_init(&r);
-        buf_put_n(&r, cmd + fdoff + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
-        buf_put(&r, "bfd");
-        buf_put_n(&r, cmd + fdoff + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
-        char *next = replace_span(cmd, (regoff_t)so, (regoff_t)eo, r.data);
-        fdoff = so + r.len;
-        buf_free(&r);
-        free(cmd);
-        cmd = next;
-        strlist_push_unique(&rewrites, "fd -> bfd");
-      }
-      regfree(&fd_re);
+      cmd = rename_cmd_word(cmd, "fd", "bfd", bfd_takes, "fd -> bfd", &rewrites);
     }
 
-    regex_t git_re;
-    regcomp(&git_re, "(^|[;&|][[:space:]]*)(git[[:space:]][^;&|<>()]*)", REG_EXTENDED);
     char *guard_cwd = get_cwd_fallback(root);
     size_t off = 0;
-    while (off < strlen(cmd) && regexec(&git_re, cmd + off, 3, m, off ? REG_NOTBOL : 0) == 0) {
-      size_t so = off + (size_t)m[2].rm_so;
-      size_t eo = off + (size_t)m[2].rm_eo;
+    while (find_cmd_word(cmd, off, "git", &at) && cmd[at + 3]) {
+      size_t so = at;
+      size_t eo = at + 4 + strcspn(cmd + at + 4, ";&|<>()");
       if (cmd[eo] == '>' || cmd[eo] == '<') {
         while (eo > so && isdigit((unsigned char)cmd[eo - 1])) eo--;
       }
@@ -3815,9 +3946,9 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       buf_free(&why);
     }
     free(guard_cwd);
-    regfree(&git_re);
 
-    if (!enforce_cosmetic && strstr(cmd, "/nix/store") == NULL) {
+    if (!enforce_cosmetic && (find_cmd_word(cmd, 0, "cp", &at) || find_cmd_word(cmd, 0, "fcp", &at)) &&
+        strstr(cmd, "/nix/store") == NULL) {
       regex_t cp_re;
       regcomp(&cp_re,
               "(^|[;&|][[:space:]]*)(cp([[:space:]]+-[rRpa]+)*|fcp([[:space:]]+-[rRpaf]+)+)[[:space:]]+([^-[:space:]])",
@@ -3840,7 +3971,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       regfree(&cp_re);
     }
 
-    if (is_zsh) {
+    if (is_zsh && strstr(cmd, "PIPESTATUS") != NULL) {
       regex_t ps_re;
       regcomp(&ps_re, "\\$\\{PIPESTATUS\\[([0-9]+)\\]\\}", REG_EXTENDED);
       while (regexec(&ps_re, cmd, 2, m, 0) == 0) {
@@ -3881,14 +4012,13 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
   if (!env_nonempty("EDIT_GUARD_OFF")) {
     bool only_scratch_heredoc = false;
-    if (strstr(cmd, "<<") != NULL &&
-        !re_match_line(cmd_no_hd, "[[:space:]]-c[[:space:]]|[[:space:]]-e[[:space:]]", 0)) {
+    if (strstr(cmd, "<<") != NULL && !has_inline_flag(cmd_no_hd)) {
       bool all_hd_are_cat_tee = true;
       bool saw_hd_seg = false;
       for (size_t i = 0; i < segs_blank.len; i++) {
         if (strstr(segs_blank.items[i], "<<") == NULL) continue;
         saw_hd_seg = true;
-        if (!re_match_line(segs_blank.items[i], "^(cat|tee)([[:space:]]|$)", 0)) {
+        if (!is_cat_or_tee(segs_blank.items[i])) {
           all_hd_are_cat_tee = false;
           break;
         }
@@ -3896,13 +4026,13 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       if (saw_hd_seg && all_hd_are_cat_tee) {
         StrList stgts;
         strlist_init(&stgts);
-        collect_write_targets(&segs, "^(cat|tee)([[:space:]]|$)", true, &stgts);
+        collect_write_targets(&segs, opens_heredoc, &stgts);
         only_scratch_heredoc = writes_only_scratch(&stgts, cmd);
         strlist_free(&stgts);
       }
     }
-    if (!only_scratch_heredoc &&
-        re_match_line(cmd, "<<|[[:space:]]-c[[:space:]]|[[:space:]]-e[[:space:]]", 0) &&
+    if (!only_scratch_heredoc && (strstr(cmd, "<<") != NULL || has_inline_flag(cmd)) &&
+        (strstr(cmd, "open(") != NULL || strstr(cmd, "write") != NULL) &&
         re_match_line(cmd, "open\\([^)]*,[[:space:]]*(mode[[:space:]]*=[[:space:]]*)?['\"][wax]|write_text\\(|writelines\\(|\\.write\\(|writeFile", 0)) {
       buf_put(deny_out,
               code_mode
@@ -3914,7 +4044,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     const JVal *poll_ti = root ? jobj_get(root, "tool_input") : NULL;
     const JVal *poll_bg = poll_ti ? jobj_get(poll_ti, "run_in_background") : NULL;
     bool in_background = poll_bg && poll_bg->type == J_BOOL && poll_bg->u.b;
-    if (!in_background &&
+    if (!in_background && strstr(cmd_no_hd, "sleep") != NULL &&
+        (strstr(cmd_no_hd, "until") != NULL || strstr(cmd_no_hd, "while") != NULL) &&
         re_match_line(cmd_no_hd,
                       "(^|[;&|(`[:space:]])(until|while)[[:space:]].*;[[:space:]]*do[[:space:]]"
                       "(.*[;&|(`[:space:]])?sleep[[:space:]]+[0-9]",
@@ -3924,7 +4055,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       rc = 2;
       goto done;
     }
-    if (re_match_line(cmd_no_hd, "(^|[;&|(`[:space:]])sed[[:space:]]+(-[a-zA-Z]*i|--in-place)", 0)) {
+    if (runs_sed_in_place(cmd_no_hd)) {
       buf_put(deny_out,
               code_mode
                   ? "in-place sed denied. In REPL scripts use edit(PATH, [[old, next]])."
@@ -3932,7 +4063,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       rc = 2;
       goto done;
     }
-    if (seg_matches_any(&segs_blank, "^(perl|ruby)([[:space:]]+-[^[:space:]]*)*[[:space:]]+-[0-9a-zA-Z]*i", NULL, NULL)) {
+    if (any_seg(&segs_blank, edits_in_place)) {
       buf_put(deny_out,
               code_mode
                   ? "in-place perl/ruby denied. In REPL scripts use edit(PATH, [[old, next]]) or 'sg -p PAT -r REPL --lang X DIR -U'."
@@ -3941,39 +4072,18 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       goto done;
     }
     if (strstr(cmd, "<<") != NULL) {
-      regex_t devnull_re;
-      regcomp(&devnull_re, "[0-9]*>>?[[:space:]]*/dev/null", REG_EXTENDED);
-      regex_t cat_re, hd_re, redir_re;
-      regcomp(&cat_re, "^(cat|tee)([[:space:]]|$)", REG_EXTENDED | REG_NOSUB);
-      regcomp(&hd_re, "<<", REG_EXTENDED | REG_NOSUB);
-      regcomp(&redir_re, "(>>?[[:space:]]*[^&[:space:]>]|^tee[[:space:]]+(-a[[:space:]]+)?[^-[:space:]<])", REG_EXTENDED | REG_NOSUB);
       bool has_hd_write = false;
-      for (size_t i = 0; i < segs_blank.len; i++) {
-        const char *s = segs_blank.items[i];
-        if (regexec(&cat_re, s, 0, NULL, 0) != 0 || regexec(&hd_re, s, 0, NULL, 0) != 0) continue;
-        Buf cl;
-        buf_init(&cl);
-        const char *cp = s;
-        regmatch_t dm[1];
-        while (regexec(&devnull_re, cp, 1, dm, 0) == 0) {
-          buf_put_n(&cl, cp, (size_t)dm[0].rm_so);
-          cp += dm[0].rm_eo;
-          if (dm[0].rm_eo == 0) break;
-        }
-        buf_put(&cl, cp);
-        if (cl.data && regexec(&redir_re, cl.data, 0, NULL, 0) == 0) has_hd_write = true;
-        buf_free(&cl);
-        if (has_hd_write) break;
+      for (size_t i = 0; i < segs_blank.len && !has_hd_write; i++) {
+        if (!opens_heredoc(segs_blank.items[i])) continue;
+        char *cleaned = drop_devnull(segs_blank.items[i]);
+        has_hd_write = tee_operand(cleaned) || next_redirect(cleaned, "&>");
+        free(cleaned);
       }
-      regfree(&devnull_re);
-      regfree(&cat_re);
-      regfree(&hd_re);
-      regfree(&redir_re);
 
       if (has_hd_write) {
         StrList tgts;
         strlist_init(&tgts);
-        collect_write_targets(&segs, "^(cat|tee)([[:space:]]|$)", true, &tgts);
+        collect_write_targets(&segs, opens_heredoc, &tgts);
         bool scratch_ok = writes_only_scratch(&tgts, cmd);
         strlist_free(&tgts);
         if (!scratch_ok) {
@@ -3986,10 +4096,10 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
       }
     }
-    if (seg_matches_any(&segs_blank, "(^|[&[:space:]])(echo|printf)[[:space:]][^&]*>>?[[:space:]]*([^&[:space:]>/]|/(Users|home|private|tmp|var|opt|etc)/)", NULL, NULL)) {
+    if (any_seg(&segs_blank, echoes_to_file)) {
       StrList tgts;
       strlist_init(&tgts);
-      collect_write_targets(&segs, "(^|[&[:space:]])(echo|printf)[[:space:]]", false, &tgts);
+      collect_write_targets(&segs, runs_echo, &tgts);
       bool scratch_ok = writes_only_scratch(&tgts, cmd);
       strlist_free(&tgts);
       if (!scratch_ok) {
@@ -4020,6 +4130,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
   bool uv_off = env_nonempty("UV_GUARD_OFF");
   bool jj_off = env_nonempty("JJ_GUARD_OFF");
   const char *home = getenv("HOME");
+  static const char *const git_writes[] = { "add", "commit", "checkout", "switch", "stash", "reset", "restore", "rebase",
+                                            "merge", "cherry-pick", "revert", "pull", "am", "rm", "mv", NULL };
   const char *jj_pr_route =
       "jj workspace: use 'jj pr NAME -m MSG -F BODY' (--land [--wait]). Stack: 'gh stack link A B C'.";
 
@@ -4120,7 +4232,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           rc = 2;
           goto done;
         }
-        if (re_match_line(fw, "(^['\"]?|/)rg['\"]?$", 0)) {
+        if (strstr(fw, "rg") != NULL && re_match_line(fw, "(^['\"]?|/)rg['\"]?$", 0)) {
           buf_put(deny_out,
                   "rg denied. Use 'bgrep -n PAT DIR', 'CMD | bgrep PAT', or mcp_fff_multi_grep for several identifiers.");
           free(fw);
@@ -4210,7 +4322,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         if (strncmp(js, "--bun ", 6) == 0) js += 6;
         size_t jfw_len = strcspn(js, " \t\n\r");
         char *jfw = xstrdup_n(js, jfw_len);
-        if (match_exact_re(jfw, "^(tsc|.*/tsc|vue-tsc|.*/vue-tsc)$")) {
+        const char *js_tool = base_name(jfw);
+        if (strcmp(js_tool, "tsc") == 0 || strcmp(js_tool, "vue-tsc") == 0) {
           buf_put(deny_out,
                   "tsc denied. Use 'bun check FILE', 'bun check -p DIR', 'bun check -b', or 'bun run typecheck'.");
           free(jfw);
@@ -4219,7 +4332,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           rc = 2;
           goto done;
         }
-        if (match_exact_re(jfw, "^(eslint|.*/eslint|oxlint|.*/oxlint)$")) {
+        if (strcmp(js_tool, "eslint") == 0 || strcmp(js_tool, "oxlint") == 0) {
           buf_put(deny_out,
                   "eslint/oxlint denied. Use 'bun lint --type-aware [--fix]' or 'bun run lint'.");
           free(jfw);
@@ -4228,7 +4341,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
           rc = 2;
           goto done;
         }
-        if (match_exact_re(jfw, "^(prettier|.*/prettier|oxfmt|.*/oxfmt)$")) {
+        if (strcmp(js_tool, "prettier") == 0 || strcmp(js_tool, "oxfmt") == 0) {
           buf_put(deny_out,
                   "prettier/oxfmt denied. Use 'bun fmt [--check]' or 'bun run format[:check]'.");
           free(jfw);
@@ -4334,7 +4447,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
       }
       const char *sub = (wi < words.len) ? words.items[wi] : "";
-      if (match_exact_re(sub, "^(add|commit|checkout|switch|stash|reset|restore|rebase|merge|cherry-pick|revert|pull|am|rm|mv)$")) {
+      if (str_in(sub, git_writes)) {
         if (in_jj_workspace(git_dir)) {
           buf_printf(deny_out,
                      "jj workspace: 'git %s' denied. Use jj (commit -m, new, edit, restore, rebase, git fetch); plain mv/rm for files.",
@@ -4441,20 +4554,17 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
   free(work_dir);
 
   if (!tool_off && is_zsh) {
-    regex_t sq_re;
-    regcomp(&sq_re, "'[^']*'", REG_EXTENDED);
     Buf no_sq;
     buf_init(&no_sq);
     const char *sp = cmd_no_hd;
-    regmatch_t sm[1];
-    while (regexec(&sq_re, sp, 1, sm, 0) == 0) {
-      buf_put_n(&no_sq, sp, (size_t)sm[0].rm_so);
-      sp += sm[0].rm_eo;
-      if (sm[0].rm_eo == 0) break;
+    for (const char *quote; (quote = strchr(sp, '\'')) != NULL;) {
+      const char *end = strchr(quote + 1, '\'');
+      if (!end) break;
+      buf_put_n(&no_sq, sp, (size_t)(quote - sp));
+      sp = end + 1;
     }
     buf_put(&no_sq, sp);
-    regfree(&sq_re);
-    if (no_sq.data && re_match_line(no_sq.data, "\\$\\{?PIPESTATUS", 0)) {
+    if (strstr(no_sq.data, "$PIPESTATUS") || strstr(no_sq.data, "${PIPESTATUS")) {
       buf_free(&no_sq);
       buf_put(deny_out,
               "PIPESTATUS denied in zsh. Use ${pipestatus[1]} (1-based).");
@@ -4636,7 +4746,7 @@ static int run_search_guard(const JVal *root) {
   Buf deny;
   buf_init(&deny);
   int rc = run_search_guard_cmd(cmd, cwd, is_code_mode_call(root), &deny);
-  if (rc == 2 && deny.len > 0) fprintf(stderr, "%s\n", deny.data);
+  if (rc == 2 && deny.len > 0) fd_printf(STDERR_FILENO, "%s\n", deny.data);
   buf_free(&deny);
   free(cwd);
   return rc;
@@ -4651,7 +4761,7 @@ static int run_pr_body_guard(const JVal *root) {
   Buf deny;
   buf_init(&deny);
   int rc = run_pr_body_guard_cmd(cmd, cwd, &deny);
-  if (rc == 2 && deny.len > 0) fprintf(stderr, "%s\n", deny.data);
+  if (rc == 2 && deny.len > 0) fd_printf(STDERR_FILENO, "%s\n", deny.data);
   buf_free(&deny);
   free(cwd);
   return rc;
@@ -4667,9 +4777,9 @@ static int run_shell_guard(const JVal *root, bool codex_mode) {
   buf_init(&rjson);
   int rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, NULL, &rjson);
   if (rc == 2 && deny.len > 0) {
-    fprintf(stderr, "%s\n", deny.data);
+    fd_printf(STDERR_FILENO, "%s\n", deny.data);
   } else if (rc == 0 && rjson.len > 0) {
-    fwrite(rjson.data, 1, rjson.len, stdout);
+    write_all(STDOUT_FILENO, rjson.data, rjson.len);
   }
   buf_free(&deny);
   buf_free(&rjson);
@@ -4697,9 +4807,9 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
     claude_deny(deny.data);
     rc = 0;
   } else if (rc == 2 && deny.len > 0) {
-    fprintf(stderr, "%s\n", deny.data);
+    fd_printf(STDERR_FILENO, "%s\n", deny.data);
   } else if (rc == 0 && rjson.len > 0) {
-    fwrite(rjson.data, 1, rjson.len, stdout);
+    write_all(STDOUT_FILENO, rjson.data, rjson.len);
   }
   free(rewritten);
   buf_free(&deny);
@@ -4714,7 +4824,7 @@ static void agy_allow_overwrite(const char *rewritten) {
   buf_put(&out, "{\"decision\":\"allow\",\"overwrite\":{\"CommandLine\":");
   jwrite_str(&out, rewritten);
   buf_put(&out, "}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
 }
 
@@ -4771,13 +4881,13 @@ static int run_agent_guard(const JVal *root) {
   jwrite_str(&out, ctx.data);
   buf_free(&ctx);
   buf_put(&out, "}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
   return 0;
 }
 
 static int agy_allow(void) {
-  printf("{\"decision\":\"allow\"}\n");
+  fd_printf(STDOUT_FILENO, "{\"decision\":\"allow\"}\n");
   return 0;
 }
 
@@ -4794,7 +4904,7 @@ static void agy_deny(const char *reason) {
   buf_put(&out, "{\"decision\":\"deny\",\"reason\":");
   jwrite_str(&out, s4);
   buf_put(&out, "}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
   free(s4);
 }
@@ -4874,18 +4984,21 @@ static char *save_repl_output(const JVal *root, const char *const *texts) {
   }
   buf_printf(&path, "/repl-%s.txt", id);
   int fd = open(path.data, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
-  FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
-  if (!f) {
-    if (fd >= 0) close(fd);
+  if (fd < 0) {
     buf_free(&path);
     return NULL;
   }
+  Buf all;
+  buf_init(&all);
   for (size_t i = 0; i < REPL_FIELDS; i++) {
-    if (texts[i][0]) fprintf(f, "== %s ==\n%s\n", repl_fields[i], texts[i]);
+    if (!texts[i][0]) continue;
+    buf_printf(&all, "== %s ==\n", repl_fields[i]);
+    buf_put(&all, texts[i]);
+    buf_putc(&all, '\n');
   }
-  bool failed = ferror(f) != 0;
-  if (fclose(f) != 0) failed = true;
-  if (failed) {
+  bool saved = write_all(fd, all.data, all.len);
+  buf_free(&all);
+  if (close(fd) != 0 || !saved) {
     unlink(path.data);
     buf_free(&path);
     return NULL;
@@ -4957,7 +5070,7 @@ static int run_repl_cap(const JVal *root) {
     }
   }
   buf_put(&out, "}}}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
   free(path);
   return 0;
@@ -5083,16 +5196,18 @@ static void agy_snapshot(const char *cwd) {
   bool has_jj = false;
   bool has_git = false;
   bool has_snap = false;
+  Buf path;
+  buf_init(&path);
   for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) {
-    char path[PATH_MAX];
-    int n = snprintf(path, sizeof(path), "%s/%s", cwd, markers[i]);
-    if (n > 0 && (size_t)n < sizeof(path) && access(path, F_OK) == 0) {
+    path.len = 0;
+    buf_printf(&path, "%s/%s", cwd, markers[i]);
+    struct stat mst;
+    if (stat(path.data, &mst) == 0) {
       if (!any_marker) {
         buf_put(&msg, "Workspace markers:");
         any_marker = true;
       }
-      struct stat mst;
-      bool is_dir = (markers[i][0] != '.' && stat(path, &mst) == 0 && S_ISDIR(mst.st_mode));
+      bool is_dir = (markers[i][0] != '.' && S_ISDIR(mst.st_mode));
       buf_printf(&msg, " %s%s", markers[i], is_dir ? "/" : "");
       if (strcmp(markers[i], ".jj") == 0) has_jj = true;
       if (strcmp(markers[i], ".git") == 0) has_git = true;
@@ -5100,25 +5215,20 @@ static void agy_snapshot(const char *cwd) {
     }
   }
   if (!any_marker) {
-    puts("{}");
+    fd_printf(STDOUT_FILENO, "{}\n");
+    buf_free(&path);
     buf_free(&msg);
     return;
   }
   if (has_git) {
-    char hpath[PATH_MAX];
-    int hn = snprintf(hpath, sizeof(hpath), "%s/.git/HEAD", cwd);
-    if (hn > 0 && (size_t)hn < sizeof(hpath)) {
-      FILE *hf = fopen(hpath, "r");
-      if (hf) {
-        char hbuf[128];
-        if (fgets(hbuf, sizeof(hbuf), hf)) {
-          size_t hl = strlen(hbuf);
-          while (hl > 0 && (hbuf[hl - 1] == '\n' || hbuf[hl - 1] == '\r')) hbuf[--hl] = '\0';
-          if (hl > 0) buf_printf(&msg, "\nVCS: %s (%s)", has_jj ? "jj+git" : "git", hbuf);
-        }
-        fclose(hf);
-      }
-    }
+    path.len = 0;
+    buf_printf(&path, "%s/.git/HEAD", cwd);
+    char *head = read_file_all(path.data, NULL);
+    size_t len = head ? strcspn(head, "\n") : 0;
+    if (len > 127) len = 127;
+    while (len > 0 && head[len - 1] == '\r') len--;
+    if (len > 0) buf_printf(&msg, "\nVCS: %s (%.*s)", has_jj ? "jj+git" : "git", (int)len, head);
+    free(head);
   } else if (has_jj) {
     buf_put(&msg, "\nVCS: jj");
   }
@@ -5132,8 +5242,9 @@ static void agy_snapshot(const char *cwd) {
   buf_put(&out, "{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":");
   jwrite_str(&out, msg.data);
   buf_put(&out, "}}]}\n");
-  fwrite(out.data, 1, out.len, stdout);
+  write_all(STDOUT_FILENO, out.data, out.len);
   buf_free(&out);
+  buf_free(&path);
   buf_free(&msg);
 }
 
@@ -5173,7 +5284,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
       buf_free(&sp);
       agy_snapshot(cwd);
     } else {
-      puts("{}");
+      fd_printf(STDOUT_FILENO, "{}\n");
     }
     return 0;
   }
@@ -5202,7 +5313,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     if (count_file_lines(target) > parse_max_lines()) {
       const char *outline = re_match_line(target, "[.](ts|tsx|swift)$", 0)
         ? "vesalius outline FILE" : "codedb DIR outline FILE";
-      printf("{\"decision\":\"allow\",\"reason\":\"Large file. Use %s then read the needed span with StartLine and EndLine.\"}\n", outline);
+      fd_printf(STDOUT_FILENO, "{\"decision\":\"allow\",\"reason\":\"Large file. Use %s then read the needed span with StartLine and EndLine.\"}\n", outline);
       return 0;
     }
     return agy_allow();
@@ -5237,6 +5348,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
     const char *g = guards[i];
     const char *base = strrchr(g, '/');
     base = base ? base + 1 : g;
+    struct stat st;
     Buf reason;
     buf_init(&reason);
     int grc = 0;
@@ -5283,7 +5395,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
       free(rw);
     } else if (strcmp(base, "pr-body-guard") == 0 || strcmp(base, "pr-body-guard.sh") == 0) {
       grc = run_pr_body_guard_cmd(active_cmd, cwd[0] ? cwd : ".", &reason);
-    } else if (access(g, F_OK) == 0) {
+    } else if (stat(g, &st) == 0) {
       Buf ext_payload;
       buf_init(&ext_payload);
       buf_put(&ext_payload, "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":");
@@ -5333,7 +5445,8 @@ static char *git_head_name(const char *cwd) {
     close(pipefd[1]);
     int devnull = open("/dev/null", O_RDWR);
     if (devnull >= 0) dup2(devnull, STDERR_FILENO);
-    execlp("git", "git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", (char *)NULL);
+    const char *argv[] = { "git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", NULL };
+    execvp("git", (char *const *)argv);
     _exit(127);
   }
   close(pipefd[1]);
@@ -5421,15 +5534,10 @@ static int run_statusline(const JVal *root) {
   bool ok = put_context_bar(&out, used);
   if (ok) {
     put_cost(&out, cost);
-    puts(out.data);
+    fd_printf(STDOUT_FILENO, "%s\n", out.data);
   }
   buf_free(&out);
   return ok ? 0 : 1;
-}
-
-static const char *base_name(const char *p) {
-  const char *s = strrchr(p, '/');
-  return s ? s + 1 : p;
 }
 
 int main(int argc, char **argv) {
@@ -5437,7 +5545,7 @@ int main(int argc, char **argv) {
   int arg_idx = 1;
   if (strcmp(raw_cmd, "claude-hooks") == 0) {
     if (argc < 2) {
-      fprintf(stderr, "usage: claude-hooks <subcommand> [args...]\n");
+      fd_printf(STDERR_FILENO, "usage: claude-hooks <subcommand> [args...]\n");
       return 2;
     }
     raw_cmd = argv[1];
@@ -5478,7 +5586,7 @@ int main(int argc, char **argv) {
   } else if (strcmp(cmd, "agy-guard") == 0) {
     rc = run_agy_guard(root, argc - arg_idx, argv + arg_idx);
   } else {
-    fprintf(stderr, "claude-hooks: unknown subcommand '%s'\n", cmd);
+    fd_printf(STDERR_FILENO, "claude-hooks: unknown subcommand '%s'\n", cmd);
     rc = 2;
   }
 

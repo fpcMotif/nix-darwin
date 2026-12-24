@@ -475,6 +475,8 @@ rewrite "<none>" "du -h ."
 rewrite "<none>" "du -s src"
 rewrite "<none>" "du -sh -I node_modules src"
 rewrite "<none>" "echo 'a|du -sh'"
+rewrite "<none>" $'git commit -m "docs\n\ndu -sh build\n"'
+rewrite $'bdu -sh "a\ndu -sh b"' $'du -sh "a\ndu -sh b"'
 rewrite "<none>" "echo 'a|fd foo'"
 rewrite "bfd -H -I -s -g '*.ts' src" "find src -name '*.ts'"
 rewrite "bfd -H -I -s -g \"8000083574*\" ." "find . -name \"8000083574*\""

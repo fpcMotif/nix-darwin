@@ -89,6 +89,15 @@ let
       { event = "PostToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/record.sh"; async = true; }
     ];
   };
+  directHook = import ../../modules/home/claude/direct-hook.nix { inherit lib; };
+  hooksDirectPolicy = basePolicy // {
+    add = basePolicy.add ++ map directHook [
+      { event = "PostToolUse"; matcher = "Edit|Write"; command = "$HOME/.claude/hooks/moved.sh"; }
+      { event = "PostToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/record.sh --flag"; async = true; }
+      { event = "PostToolUse"; matcher = "Bash"; command = "/opt/bin/history hook claude-code"; async = true; }
+      { event = "PreToolUse"; matcher = "Read"; command = "$HOME/.claude/hooks/quiet.sh 2>/dev/null"; }
+    ];
+  };
   # The production marker hooks, as the workspace-backend module contributes them.
   backendPolicy = backend:
     let
@@ -124,6 +133,7 @@ let
   hooksOld = mkOwnership hooksOldPolicy;
   hooksNew = mkOwnership hooksNewPolicy;
   hooksAsync = mkOwnership hooksAsyncPolicy;
+  hooksDirect = mkOwnership hooksDirectPolicy;
   rex = mkOwnership rexPolicy;
   aiCliZshInit = pkgs.writeText "ai-cli-zsh-init.zsh"
     (import ../../modules/home/ai-cli.nix {
@@ -143,7 +153,8 @@ pkgs.runCommand "unit-claude-settings-ownership"
       ${dojjo.command}/bin/claude-settings-ownership \
       ${hooksOld.command}/bin/claude-settings-ownership \
       ${hooksNew.command}/bin/claude-settings-ownership \
-      ${hooksAsync.command}/bin/claude-settings-ownership
+      ${hooksAsync.command}/bin/claude-settings-ownership \
+      ${hooksDirect.command}/bin/claude-settings-ownership
     ${pkgs.bash}/bin/bash ${./rex-agent-context-test.sh} \
       ${rex.command}/bin/claude-settings-ownership \
       ${../../modules/home/rex/agent-context.sh}

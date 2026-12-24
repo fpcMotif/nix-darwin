@@ -37,6 +37,7 @@ let
     "## Go"
     "## Rust"
     "## Zig"
+    "## C\n"
     "## Version control"
     "## Git hooks"
     "## Parallel checkouts"
@@ -57,6 +58,7 @@ let
     "## Go"
     "## Rust"
     "## Zig"
+    "## C\n"
   ];
   # The adapter line that links documents.md must name ADRs, or an
   # agent writing one never loads the ADR rules.
@@ -77,7 +79,7 @@ let
       (line:
         lib.hasInfix "~/${host.languages.typescript.target}" line
         && lib.all (language: lib.hasInfix "${language}.md" line) (lib.attrNames host.languages)
-        && lib.all (name: lib.hasInfix name line) [ "TypeScript" "Python" "Go" "Rust" "Zig" ])
+        && lib.all (name: lib.hasInfix name line) [ "TypeScript" "Python" "Go" "Rust" "Zig" "C" ])
       (lib.splitString "\n" host.startup.content);
   bannedTerms = [ "gemini" "deepwiki" "mgrep" "deep-research" "chezmoi" "dust" ];
   requiredTools = [ "bfd" "bgrep" "bdu" "bjq" "bawk" "bat" "eza" "procs" "btm" "ax" "delta" "hyperfine" ];
