@@ -731,6 +731,7 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   secret_check deny toolu_x $'for i in a; do \\\n  head -5 ~/.ssh/id_ed25519; \\\ndone'
   secret_check deny toolu_x "sh -c 'head -5 ~/.SSH/id_ed25519'"
   secret_check deny toolu_x $'sh -c \'head -5 \\\n  ~/.ssh/id_ed25519\''
+  secret_check deny toolu_x $'cat <<\'EOF\'\na\nEOF\nhead -5 \\\n  ~/.ssh/id_ed25519'
   secret_check deny toolu_x $'sh -c \'for i in a; do \\\n  head -5 ~/.ssh/id_ed25519; \\\ndone\''
   n=$((n + 1))
   pb_out=$(jq -cn --arg c "git init && jj pr feat -F /nonexistent.md" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>&1); rc=$?
@@ -826,6 +827,29 @@ rm_check deny  $'cat <<\'EOF\'\na \\\nEOF\nrm -rf ~' "$PROJ"
 rm_check deny  $'bash -c \'rm -rf \\\n  ~\'' "$PROJ"
 rm_check deny  $'bash -c \'ls # a \\\nrm -rf ~\'' "$PROJ"
 rm_check allow $'bash -c \'rm -rf \\\n  /tmp/x\'' "$PROJ"
+rm_check deny  $'cat <<\'EOF\'\na\nEOF\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<EOF\na\nEOF\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<\'EOF\'\na \\\nEOF\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<EOF\na \\\nEOF\nEOF\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<EOF\na\nEO\\\nF\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<-EOF\n\ta\n\tEOF\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<A <<\'B\'\n1\nA\nit\'s\nB\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<\\EOF\nit\'s\nEOF\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<\'E-F\'\na\nE-F\nrm -rf ~' "$PROJ"
+rm_check deny  $'cat <<E\\\nOF\na\nEOF\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'echo "$(cat <<\'EOF\'\nit\'s\nEOF\n)" && rm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<<x\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'cat <<\'EOF\'\n\nEOF\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'echo $((1 << y))\nrm -rf \\\n  ~' "$PROJ"
+rm_check deny  $'echo "<<EOF"\nrm -rf ~' "$PROJ"
+rm_check deny  $'ls # <<EOF\nrm -rf ~' "$PROJ"
+rm_check deny  $'echo ${x/<<y/z}\nrm -rf ~' "$PROJ"
+rm_check deny  $'bash -c \'cat <<EOF\na\nEOF\nrm -rf \\\n  ~\'' "$PROJ"
+rm_check allow $'cat <<\'EOF\'\nrm -rf \\\n  ~\nEOF' "$PROJ"
+rm_check allow $'cat <<EOF\nrm -rf \\\n  ~\nEOF\nls' "$PROJ"
+rm_check allow $'cat <<A <<B\n1\nA\nrm -rf \\\n  ~\nB' "$PROJ"
+rm_check allow $'cat <<\'EOF\'\na\nEOF\nrm -rf \\\n  /tmp/x' "$PROJ"
+rm_check allow $'cat <<\'E-F\'\nrm -rf ~\nE-F' "$PROJ"
 rm_reason() {
   want=$1; cmd=$2; n=$((n + 1))
   out=$(jq -cn --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c},cwd:"/Users/me/dev/app"}' | HOME=/Users/me "$HOOK" 2>&1 >/dev/null)
