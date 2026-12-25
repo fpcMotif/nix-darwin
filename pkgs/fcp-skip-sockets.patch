@@ -1,0 +1,27 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -38,10 +38,7 @@
+             FileType::Symlink => fs::symlink(fs::read_link(source)?, dest)?,
+             FileType::Fifo => fs::mkfifo(dest, fs::symlink_metadata(source)?.permissions())?,
+             FileType::Socket => {
+-                return Err(Error::new(format!(
+-                    "{}: sockets cannot be copied",
+-                    source.display(),
+-                )));
++                eprintln!("{}: socket skipped", source.display());
+             }
+             FileType::CharacterDevice | FileType::BlockDevice => {
+                 let metadata = fs::symlink_metadata(source)?;
+--- a/tests/tests.rs
++++ b/tests/tests.rs
+@@ -103,8 +103,8 @@
+     let fixture_file = "socket.json";
+     hydrate_fixture(fixture_file);
+     let result = copy_fixture(fixture_file);
+-    assert!(!result.success);
+-    assert!(result.stderr.contains("sockets cannot be copied"));
++    assert!(result.success);
++    assert!(result.stderr.contains("socket skipped"));
+ }
+ 
+ #[test]
