@@ -150,6 +150,11 @@ lib.fix (checks: {
     inputs = [ pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.findutils ];
     args = [ "${pkgs.martin.claude-hooks}/bin/repl-cap" ];
   };
+  unit-task-sweep = shellTest "unit-task-sweep" {
+    script = ../modules/home/claude/hooks/task-sweep-test.sh;
+    inputs = [ pkgs.jq pkgs.coreutils pkgs.gnugrep ];
+    args = [ "${pkgs.martin.claude-hooks}/bin/task-sweep" ];
+  };
   unit-pr-body-guard = shellTest "unit-pr-body-guard" {
     script = ../modules/home/claude/hooks/pr-body-guard-test.sh;
     inputs = [ pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.coreutils ];
