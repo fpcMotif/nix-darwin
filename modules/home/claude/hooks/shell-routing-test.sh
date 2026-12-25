@@ -16,8 +16,8 @@ expect "context says Bash starts in the session directory" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("Bash starts in the session directory: write each command bare")')" true
 expect "context drops retired rewrites" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("tsc --noEmit")')" false
-expect "context names the denied commands and their replacements" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("denies sed -i (use Edit) and other du forms (use bdu -d 1 DIR)") and (contains("dust") | not)')" true
+expect "context names the denied and nudged commands and their replacements" \
+  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("denies sed -i (use Edit). For other du forms (use bdu -d 1 DIR)") and contains("type that one next time") and (contains("dust") | not)')" true
 expect "context says quoted git init is denied" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("plain git init and git worktree add (quoted paths or extra flags are denied")')" true
 resumed=$(printf '{"source":"resume"}' | "$HOOK")
@@ -41,7 +41,7 @@ expect "codex subagent context uses apply_patch and bat -pp" \
   "$(printf '%s' "$codex_sub" | jq -r '.hookSpecificOutput.additionalContext | contains("apply_patch") and contains("bat -pp") and (contains("read with Read") | not)')" true
 
 cm_out=$(CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 "$HOOK" <<< '{}')
-expect "code mode session context carries REPL, fff, codedb, and vesalius routes"   "$(printf '%s' "$cm_out" | jq -r '.hookSpecificOutput.additionalContext | contains("a command string runs with $(CMD)") and contains("change directory with $`z ${DIR} && CMD`") and contains("file(PATH).slice(A, N)") and contains("edit(PATH, [[old, next]])") and contains("write(PATH, text)") and contains("vesalius outline FILE --repo REPO") and contains("codedb REPO outline FILE") and contains("tools.mcp__fff__grep({query, path, definitions_only})") and contains("tools.mcp__fff__multi_grep({patterns, constraints})") and contains("tools.mcp__fff__find_files({query, path})") and contains("fff takes no repo argument") and (contains("{repo") | not)')" true
+expect "code mode session context carries REPL, fff, codedb, and vesalius routes"   "$(printf '%s' "$cm_out" | jq -r '.hookSpecificOutput.additionalContext | contains("a command string runs with $(CMD)") and contains("run in another directory with tool flags") and contains("(z ${DIR} && CMD)") and contains("never .cwd()") and contains("file(PATH).slice(A, N)") and contains("edit(PATH, [[old, next]])") and contains("write(PATH, text)") and contains("vesalius outline FILE --repo REPO") and contains("codedb REPO outline FILE") and contains("tools.mcp__fff__grep({query, path, definitions_only})") and contains("tools.mcp__fff__multi_grep({patterns, constraints})") and contains("tools.mcp__fff__find_files({query, path})") and contains("fff takes no repo argument") and (contains("{repo") | not)')" true
 cm_codex=$(CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 "$HOOK" --codex <<< '{}')
 expect "codex ignores claude code mode flag"   "$(printf '%s' "$cm_codex" | jq -r '.hookSpecificOutput.additionalContext | contains("file(PATH).slice(A, N)")')" false
 
