@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1607,6 +1608,15 @@ static bool runs_sed_in_place(const char *s) {
     }
   }
   return false;
+}
+
+static bool streams_convex_logs(const char *seg) {
+  return re_match_line(seg,
+                       "^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*"
+                       "((bunx|npx|pnpx|bun|pnpm|npm|yarn)[[:space:]]+((--bun|x|exec|run|dlx)[[:space:]]+)*)?"
+                       "convex[[:space:]]+logs([[:space:]]|$)",
+                       0) &&
+         !re_match_line(seg, "[[:space:]](--help|-h)([[:space:]]|$)", 0);
 }
 
 static bool is_cat_or_tee(const char *s) {
@@ -4810,6 +4820,12 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       rc = 2;
       goto done;
     }
+    if (!in_background && any_seg(&segs, streams_convex_logs)) {
+      buf_put(deny_out,
+              "convex logs streams forever, and a tool timeout only moves it to the background. Prefix it with 'timeout 10' (exit 124 is normal), as in 'timeout 10 bunx convex logs --history 50'.");
+      rc = 2;
+      goto done;
+    }
     if (runs_sed_in_place(cmd_no_hd)) {
       buf_put(deny_out,
               code_mode
@@ -5842,6 +5858,91 @@ static int run_repl_cap(const JVal *root) {
   return 0;
 }
 
+#define SWEEP_COMMAND_CHARS 160
+#define SWEEP_REASK_SECONDS 1800
+
+static char *sweep_state_path(const JVal *root) {
+  const char *transcript = jobj_str(root, "transcript_path");
+  size_t len = transcript ? strlen(transcript) : 0;
+  if (len <= 6 || transcript[0] != '/' || strcmp(transcript + len - 6, ".jsonl") != 0) return NULL;
+  Buf path;
+  buf_init(&path);
+  buf_put_n(&path, transcript, len - 6);
+  if (!mkdir_p(path.data)) {
+    buf_free(&path);
+    return NULL;
+  }
+  buf_put(&path, "/task-sweep");
+  return buf_take(&path);
+}
+
+static bool sweep_asked_recently(const char *state, const char *id, long long now) {
+  size_t len = strlen(id);
+  for (const char *line = state; line && *line;) {
+    if (strncmp(line, id, len) == 0 && line[len] == ' ' &&
+        now - strtoll(line + len + 1, NULL, 10) < SWEEP_REASK_SECONDS) return true;
+    line = strchr(line, '\n');
+    if (line) line++;
+  }
+  return false;
+}
+
+static int run_task_sweep(const JVal *root) {
+  if (!root || env_nonempty("TASK_SWEEP_OFF")) return 0;
+  const char *event = jobj_str(root, "hook_event_name");
+  const JVal *tasks = jobj_get(root, "background_tasks");
+  if (!event || strcmp(event, "Stop") != 0 || !tasks || tasks->type != J_ARR) return 0;
+  char *path = sweep_state_path(root);
+  if (!path) return 0;
+  char *state = read_file_all(path, NULL);
+  long long now = (long long)time(NULL);
+  Buf asked, reason;
+  buf_init(&asked);
+  buf_init(&reason);
+  buf_put(&reason, "These background shell tasks are still running as you end the turn:\n");
+  for (size_t i = 0; i < tasks->u.arr.len; i++) {
+    const JVal *task = tasks->u.arr.items[i];
+    const char *type = jobj_str(task, "type");
+    const char *status = jobj_str(task, "status");
+    const char *id = jobj_str(task, "id");
+    const char *command = jobj_str(task, "command");
+    if (!type || strcmp(type, "shell") != 0 || !status || strcmp(status, "running") != 0) continue;
+    if (!id || !id[0] || strpbrk(id, " \n") || sweep_asked_recently(state, id, now)) continue;
+    buf_printf(&asked, "%s %lld\n", id, now);
+    if (!command) command = "";
+    bool cut = utf8_len(command) > SWEEP_COMMAND_CHARS;
+    buf_printf(&reason, "- %s: ", id);
+    buf_put_n(&reason, command, cut ? utf8_offset(command, SWEEP_COMMAND_CHARS) : strlen(command));
+    buf_put(&reason, cut ? "...\n" : "\n");
+  }
+  free(state);
+  bool saved = false;
+  if (asked.len > 0) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0600);
+    if (fd >= 0) {
+      saved = write_all(fd, asked.data, asked.len);
+      if (close(fd) != 0) saved = false;
+    }
+  }
+  if (saved) {
+    buf_put(&reason,
+            "Stop each one you started and no longer need with TaskStop (tools.TaskStop({task_id}) in a REPL script). "
+            "Keep one only if the user is using it or you are waiting for its result. "
+            "The user already has your answer, so reply with one line naming what you stopped and what you kept.");
+    Buf out;
+    buf_init(&out);
+    buf_put(&out, "{\"decision\":\"block\",\"reason\":");
+    jwrite_str(&out, reason.data);
+    buf_put(&out, "}\n");
+    write_all(STDOUT_FILENO, out.data, out.len);
+    buf_free(&out);
+  }
+  buf_free(&asked);
+  buf_free(&reason);
+  free(path);
+  return 0;
+}
+
 static int run_external_guard(const char *script_path, const char *payload, Buf *reason_out) {
   int in_pipe[2], err_pipe[2];
   if (pipe(in_pipe) != 0) return 0;
@@ -6350,6 +6451,8 @@ int main(int argc, char **argv) {
     rc = run_read_guard(root);
   } else if (strcmp(cmd, "repl-cap") == 0) {
     rc = run_repl_cap(root);
+  } else if (strcmp(cmd, "task-sweep") == 0) {
+    rc = run_task_sweep(root);
   } else if (strcmp(cmd, "statusline") == 0) {
     rc = run_statusline(root);
   } else if (strcmp(cmd, "agy-guard") == 0) {
