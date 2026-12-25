@@ -4716,7 +4716,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         strstr(cmd, "/nix/store") == NULL) {
       regex_t cp_re;
       regcomp(&cp_re,
-              "(^|[;&|][[:space:]]*)(cp([[:space:]]+-[rRpa]+)*|fcp([[:space:]]+-[rRpaf]+)+)[[:space:]]+([^-[:space:]])",
+              "(^|[;&|][[:space:]]*)(cp([[:space:]]+-[rRpac]+)*|fcp([[:space:]]+-[rRpacf]+)+)[[:space:]]+([^-[:space:]])",
               REG_EXTENDED);
       size_t cp_off = 0;
       while (cp_off < strlen(cmd) && regexec(&cp_re, cmd + cp_off, 6, m, cp_off ? REG_NOTBOL : 0) == 0) {
@@ -4731,7 +4731,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         cp_off = so + strlen("fcp ");
         free(cmd);
         cmd = next;
-        strlist_push_unique(&rewrites, was_fcp ? "fcp -R -> fcp (it takes no flags)" : "cp [-rRpa] -> fcp");
+        strlist_push_unique(&rewrites, was_fcp ? "fcp -R -> fcp (it takes no flags)" : "cp [-rRpac] -> fcp");
       }
       regfree(&cp_re);
     }

@@ -35,6 +35,10 @@ final: _prev:
     else
       _prev.tmux;
 
+  fcp = _prev.fcp.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./fcp-skip-sockets.patch ];
+  });
+
   codex = final.callPackage ./codex.nix { };
   typescript = final.callPackage ./typescript.nix { };
   tsrs = final.callPackage ./tsrs-bin.nix { };
