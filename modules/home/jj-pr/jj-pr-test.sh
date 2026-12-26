@@ -91,10 +91,15 @@ case "$1 $2" in
       *--json*)
         if [ "$mode" = late ] && [ ! -f "$GH_STATE/checks-asked" ]; then
           touch "$GH_STATE/checks-asked"
-          echo 0
+          checks='[]'
         else
-          echo 1
+          case "$mode" in
+            fail | cancel) bucket=$mode ;;
+            *) bucket=pass ;;
+          esac
+          checks="[{\"name\":\"lint\",\"bucket\":\"skipping\"},{\"name\":\"ci\",\"bucket\":\"$bucket\"}]"
         fi
+        jq -r "$(flag -q "$@")" <<<"$checks"
         ;;
       *) [ "$mode" != fail ] ;;
     esac
@@ -322,6 +327,14 @@ if grep -qF "merge-async" "$GH_LOG"; then fail "PR merged although its checks fa
 [ "$(remote_at main)" = "$main_before" ] || fail "remote main moved although checks failed"
 pass "--land --wait leaves the PR open when its checks fail"
 
+: >"$GH_LOG"
+echo cancel >"$GH_STATE/checks-mode"
+expect_failure "$work/out" "$jj_pr" feat/k --land --wait
+expect_output "$work/out" "checks did not pass on feat/k: ci (cancel)" "a cancelled check is not reported"
+if grep -qF "merge-async" "$GH_LOG"; then fail "PR merged although its check was cancelled"; fi
+[ "$(remote_at main)" = "$main_before" ] || fail "remote main moved although a check was cancelled"
+pass "--land --wait leaves the PR open when a check is cancelled"
+
 "$jj_pr" feat/k -n --land --wait >"$work/out" 2>&1
 expect_output "$work/out" "wait     merge only after the checks pass" "dry run does not report the wait step"
 pass "dry run reports the wait plan"
@@ -329,7 +342,7 @@ pass "dry run reports the wait plan"
 : >"$GH_LOG"
 echo late >"$GH_STATE/checks-mode"
 "$jj_pr" feat/k --land --wait >"$work/out" 2>&1
-[ "$(grep -cF -- "--json name" "$GH_LOG")" -eq 2 ] || fail "did not ask again for checks that register late"
+[ "$(grep -cF -- "--json name -q length" "$GH_LOG")" -eq 2 ] || fail "did not ask again for checks that register late"
 watch_line=$(grep -nF "pr checks feat/k -R acme/widget --watch" "$GH_LOG" | cut -d: -f1)
 merge_line=$(grep -nF "merge-async -f" "$GH_LOG" | cut -d: -f1)
 [ -n "$watch_line" ] && [ -n "$merge_line" ] && [ "$watch_line" -lt "$merge_line" ] || fail "merge did not follow the watched checks"
