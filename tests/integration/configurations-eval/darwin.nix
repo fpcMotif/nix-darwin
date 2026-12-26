@@ -31,22 +31,6 @@ in
     )
     "Darwin should keep Codex machine defaults in /etc without locking the user model choice")
 
-  (helpers.assertTest "darwin-agent-routing-gpt-6-only"
-    (
-      let
-        crush = darwinHome.xdg.configFile."crush/crush.json".text;
-        zed = builtins.toJSON darwinHome.programs.zed-editor.userSettings;
-        rendered = crush + zed;
-      in
-      lib.all (model: lib.hasInfix model rendered) [
-        "gpt-6-astra"
-        "gpt-6-sol"
-        "gpt-6-luna"
-      ]
-      && !(lib.hasInfix "gpt-5." rendered)
-    )
-    "Darwin Crush and Zed adapters should render only GPT-6 semantic routes")
-
   # BetterMouse and BetterDisplay self-update via Sparkle in /Applications,
   # so both stay GUI-managed outside Nix (ADR-0011, ADR-0012).
   (helpers.assertTest "darwin-bettermouse-not-nix-managed"

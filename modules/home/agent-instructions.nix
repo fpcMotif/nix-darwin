@@ -2,23 +2,7 @@
 
 let
   inherit (config.martin.agentSurface) guideCatalog;
-  modelRouting = import ../shared/agent-model-routing.nix { inherit lib; };
-  toml = pkgs.formats.toml { };
-  yaml = pkgs.formats.yaml { };
   darwinFiles = {
-    ".codex/fast.config.toml" = toml.generate "codex-fast.config.toml"
-      modelRouting.adapters.codex.profiles.fast;
-    ".codex/fast-low.config.toml" = toml.generate "codex-fast-low.config.toml"
-      modelRouting.adapters.codex.profiles.fast-low;
-    ".codex/plan.config.toml" = toml.generate "codex-plan.config.toml"
-      modelRouting.adapters.codex.profiles.plan;
-    ".codex/deep.config.toml" = toml.generate "codex-deep.config.toml"
-      modelRouting.adapters.codex.profiles.deep;
-    ".config/agent-routing/omp.yml" = yaml.generate "omp-routing.yml"
-      modelRouting.adapters.omp.normal;
-    ".config/agent-routing/omp-economy.yml" = yaml.generate "omp-economy.yml"
-      modelRouting.adapters.omp.economy;
-    ".config/agent-routing/README.md" = ../../config/omp/README.md;
     ".omp/agent/agents/codex-plan-deployer.md" = ./agent-instructions/omp/agent/agents/codex-plan-deployer.md;
     ".omp/agent/agents/codex-spark-worker.md" = ./agent-instructions/omp/agent/agents/codex-spark-worker.md;
     ".omp/agent/agents/designer.md" = ./agent-instructions/omp/agent/agents/designer.md;

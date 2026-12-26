@@ -13,7 +13,6 @@
     ./shell/zoxide.nix
     ./ai-cli.nix
     ./pi.nix
-    ./ai-model-routing.nix
     ./agent-surface.nix
     ./skill-placement.nix
     ./skill-bundle.nix

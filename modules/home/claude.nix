@@ -164,8 +164,6 @@ let
   # Rewritten every switch; a runtime-added rule not listed here is dropped.
   # Order is deny → ask → allow, first match wins, regardless of specificity.
   claudeAllowRules = [
-    "Bash(cliproxyapi -codex-login)"
-    "Bash(cliproxyapi:*)"
     "Bash(lsof:*)"
     "Bash(xargs kill -9)"
     "Bash(nix:*)"
