@@ -46,6 +46,7 @@ final: _prev:
 
   martin = {
     mkAppFromZip = final.callPackage ./lib/mk-app-from-zip.nix { };
+    appify = final.callPackage ./lib/appify.nix { };
 
     hammerspoon = final.callPackage ./hammerspoon.nix { };
     mole = final.callPackage ./mole.nix { };
