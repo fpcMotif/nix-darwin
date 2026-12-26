@@ -8,32 +8,32 @@
 }:
 
 let
-  version = "0.180.0-alpha.22";
+  version = "0.181.0-alpha.22";
 
   sources = {
     aarch64-darwin = {
       asset = "codex-aarch64-apple-darwin";
-      hash = "sha256-9Iz8qX+ADupZNmq89PqzfyfYdGL68SI1tizIWCv752c=";
+      hash = "sha256-/A0rLm1W+4YUBkONuLro3YIrSGVrbGZU6m95ql4q/wA=";
       host.asset = "codex-code-mode-host-aarch64-apple-darwin";
-      host.hash = "sha256-R9HhaqhE/xvXFY7erHsgopRzvyu8zTB4cq2WQoOgo2U=";
+      host.hash = "sha256-eW7NK7OPU1AOfG2sPEutfgQdkfLDcI5bi+LhRaxo4Ys=";
     };
     x86_64-darwin = {
       asset = "codex-x86_64-apple-darwin";
-      hash = "sha256-+fzzos3U0d/RxV9eqi9O5uYufvRqbm/l5gx90UJ8KII=";
+      hash = "sha256-bJBsjp+9glGQGSn6F9fuNI/hWZNb1AglxltFpAD1Law=";
       host.asset = "codex-code-mode-host-x86_64-apple-darwin";
-      host.hash = "sha256-6j+20YL16RPZdFK8ki6mun5JozB/xOEdWf7xpr4FomM=";
+      host.hash = "sha256-p4DuAaX+ItN3QcFy15JqDyNdzuLjOcQrpD0SkyE+EnA=";
     };
     aarch64-linux = {
       asset = "codex-aarch64-unknown-linux-musl";
-      hash = "sha256-7yzBtZlRSGBe1yiJPlCkSrsHPaUgzFYATcIvdJq/pnE=";
+      hash = "sha256-4mDhdkwhTvtxAV9QZOB7514SEqrsfyKLcw/Cw5zj6LY=";
       host.asset = "codex-code-mode-host-aarch64-unknown-linux-musl";
-      host.hash = "sha256-A8Iq2pJq6mrwKhStZ6hnE4Fl5gOG9nGOCeiF47/I4nQ=";
+      host.hash = "sha256-UG3EHzWDt+8AImoCCA0vb8Ey9lOFTjZxFDsOi2C2zU4=";
     };
     x86_64-linux = {
       asset = "codex-x86_64-unknown-linux-musl";
-      hash = "sha256-k8WEWM4ucs0NYdb3u+lFwwB8phT6+tE/UbcH9kTeXFU=";
+      hash = "sha256-wGvf8bz5Ye2M/H4vOxQGQPa9ljCbrt0hKe7unskXd+Q=";
       host.asset = "codex-code-mode-host-x86_64-unknown-linux-musl";
-      host.hash = "sha256-S287Izn+EnXswMmndxLzCEsBkbKzbATUF2YzCPv389A=";
+      host.hash = "sha256-u2AvqbZdWw1E0yvPzQUcRBAlSYQ1RXsGW1ULKQd8JgI=";
     };
   };
 

@@ -5,11 +5,11 @@
 
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "nub";
-  version = "0.11.5";
+  version = "0.11.9";
 
   src = fetchurl {
     url = "https://github.com/nubjs/nub/releases/download/v${finalAttrs.version}/nub-darwin-arm64.tar.gz";
-    hash = "sha256-VY0LC07qcX6i0SUd2ssgEvUuXfNT8qQC2yydP+xvoGQ=";
+    hash = "sha256-tP3q7jPlNe1HXy4hnN1QN5vFvSrLsPdorKkvsXRMoRg=";
   };
 
   # Flat tarball (bin/nub, bin/nubx, runtime/); stay at the extraction root
