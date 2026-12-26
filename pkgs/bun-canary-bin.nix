@@ -4,12 +4,12 @@
 }:
 
 let
-  version = "1.5.0-canary.20261221.1";
+  version = "1.5.0-canary.20261225.1";
 
   sources = {
     "aarch64-darwin" = {
       url = "https://registry.npmjs.org/@oven/bun-darwin-aarch64/-/bun-darwin-aarch64-${version}.tgz";
-      hash = "sha256-erzDyyNZ17vL3RoMYFMPUAd0LvmM6UzwnLy59uOF2cM=";
+      hash = "sha256-Nn55Zexk5MBy5bb+FnPTfpu932pSejaQR/jwyUb5KJw=";
     };
   };
 
