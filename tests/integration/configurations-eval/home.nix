@@ -289,15 +289,7 @@ in
   (helpers.assertTest "${prefix}-agent-guide-files"
     (lib.all
       (path: builtins.hasAttr path homeData.file && !homeData.file.${path}.force)
-      (guideTargets ++ lib.optionals (prefix == "darwin") [
-        ".codex/fast.config.toml"
-        ".codex/fast-low.config.toml"
-        ".codex/plan.config.toml"
-        ".codex/deep.config.toml"
-        ".config/agent-routing/omp.yml"
-        ".config/agent-routing/omp-economy.yml"
-        ".config/agent-routing/README.md"
-      ]))
+      guideTargets)
     "${prefix} catalog guides and agent profiles must use non-forced Home Manager files")
 
   (helpers.assertTest "${prefix}-agent-guide-backup"

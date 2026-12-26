@@ -440,7 +440,6 @@ lib.fix (checks: {
       fi
       touch "$out"
     '';
-  unit-ai-model-routing = callTest ./unit/ai-model-routing-test.nix { };
   unit-atuin-port-hook = shellTest "unit-atuin-port-hook" {
     script = ./unit/atuin-port-hook-test.sh;
     inputs = [ pkgs.martin.atuin-bin pkgs.coreutils pkgs.findutils ];

@@ -1,14 +1,7 @@
 { lib, pkgs, ... }:
 
 let
-  routing = import ../shared/agent-model-routing.nix { inherit lib; };
   codexLsp = import ../shared/codex-lsp.nix { inherit lib pkgs; };
-  openAiFavorite = job: {
-    provider = "openai-subscribed";
-    model = routing.modelId job;
-    enable_thinking = true;
-    effort = routing.effort job;
-  };
 
   defaultFormatted = {
     prettier.allowed = false;
@@ -81,10 +74,7 @@ in
       };
 
       agent_servers = {
-        pi-acp = {
-          favorite_models = map routing.bareSelector routing.adapters.zedFavorites;
-          type = "registry";
-        };
+        pi-acp.type = "registry";
         opencode.type = "registry";
         codex-acp.type = "registry";
         claude-acp.type = "registry";
@@ -104,7 +94,7 @@ in
         thinking_display = "preview";
         default_profile = "write";
 
-        favorite_models = map openAiFavorite routing.adapters.zedFavorites ++ [
+        favorite_models = [
           {
             provider = "zed.dev";
             model = "claude-fable-5";
