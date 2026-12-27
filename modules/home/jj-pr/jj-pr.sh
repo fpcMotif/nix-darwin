@@ -307,6 +307,10 @@ if $wait; then
   [ "$registered" -gt 0 ] || die "no checks appeared on $name; the PR stays open. Land it with --land alone"
   gh pr checks "$name" -R "$repo" --watch --fail-fast ||
     die "checks failed on $name; the PR stays open"
+  unpassed=$(gh pr checks "$name" -R "$repo" --json name,bucket \
+    -q '.[] | select(.bucket != "pass" and .bucket != "skipping") | "\(.name) (\(.bucket))"') ||
+    die "cannot read the checks on $name; the PR stays open"
+  [ -z "$unpassed" ] || die "checks did not pass on $name: ${unpassed//$'\n'/, }; the PR stays open"
 fi
 if $land; then
   merge_pr

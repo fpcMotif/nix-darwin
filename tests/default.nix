@@ -199,7 +199,7 @@ lib.fix (checks: {
   '';
   unit-jj-pr = shellTest "unit-jj-pr" {
     script = ../modules/home/jj-pr/jj-pr-test.sh;
-    inputs = [ pkgs.git pkgs.gnugrep pkgs.jujutsu pkgs.coreutils ];
+    inputs = [ pkgs.git pkgs.gnugrep pkgs.jujutsu pkgs.coreutils pkgs.jq ];
     args = [ (lib.getExe pkgs.martin.jj-pr) ];
   };
   unit-gh-repo-facts = shellTest "unit-gh-repo-facts" {
