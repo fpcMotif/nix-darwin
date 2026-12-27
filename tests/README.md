@@ -27,7 +27,6 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-build-workflow`               | Both `build.yml` check jobs read the `checks.<system>` names with `builtins.attrNames` and build them all. The workflow names no check by hand. |
 | `unit-claude-settings-ownership`          | Runs the production jq reconciler in temporary homes; checks own/default/add semantics, safe stale-key cleanup, dry-run immutability, and byte-identical no-ops. |
 | `unit-cleanup-legacy-dotfiles`      | Darwin-only: runs host "f"'s `cleanupLegacyDotfiles` activation text in a fixture home. A symlink into `/nix/store` survives. The activation removes a hand-placed file and a non-store symlink. It still prunes a per-project skill link. |
-| `unit-ai-model-routing`             | One semantic job policy renders OMP, Pi, Codex, Crush, and Zed adapters. Search and check use Sol; general and plan use Astra and fall back to economy, which uses Luna. GPT-5 ids are rejected. |
 | `unit-atuin-port-hook`              | Exercises the atuin-port-hook bridge for agy, droid, cursor, and crush hook payloads without leaking into human history. |
 | `unit-skill-router`                 | Runs the full `tools/skill-router` `bun test` suite offline inside the Nix sandbox via injected seams (ADR-0007) and `bunfig.toml` spawn gating (`SKILL_ROUTER_NO_REAL_SPAWN`). |
 | `unit-skill-drift`                  | Cross-source drift checks for the agent-skill curation lists: every exclusion term still names a live skill in the pinned `mattpocock-skills` buckets, no vendored fork under `modules/home/skills/` shadows a promoted upstream id, and every personal skill dir appears in `skills/hosts.nix`. It reads upstream ids from `modules/home/skill-bundle/mattpocock.nix`. Pure `readDir` with no IFD, so it evaluates the Linux hosts from Darwin. |
@@ -43,6 +42,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-agy-guard`                    | The Antigravity shell guard applies the Claude shell-guard rules to agent shell commands. |
 | `unit-browser-file-guard`           | The browser file guard hook blocks `file://` URLs sent to the built-in browser pane and passes other URLs. |
 | `unit-repl-cap`                     | The REPL cap hook shortens script results over 20,000 characters in total, saves the text it received to a file, and passes other tools through. |
+| `unit-task-sweep`                   | The task sweep hook blocks a stop once while shell tasks still run, names each new one, and asks again after 30 minutes. Subagents and finished tasks pass. |
 | `unit-pr-body-guard`                | The PR body guard hook blocks `jj pr` and `gh pr create` or `edit` when the body lacks the `pr` skill's Summary, Evidence, and Merge Danger headings. |
 | `unit-statusline`                   | The statusline prints the git branch, context bar, and cost, and gives git's own name for detached, ambiguous, and worktree checkouts. |
 | `unit-context-handoff`              | The context-handoff hook passes the previous transcript path to the next session. |
