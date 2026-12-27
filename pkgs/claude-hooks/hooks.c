@@ -3087,6 +3087,34 @@ static bool runs_node_script(const char *seg) {
          !match_exact_re(seg + m[0].rm_eo, "^(-v|--version|-h|--help|-c|--check)([[:space:]]|$)");
 }
 
+#define BURNER_LEAD \
+  "^([^&]*&[[:space:]]*)?" \
+  "((do|then|else|nice|sudo|nohup|time|env|exec|command|caffeinate|g?timeout|-[^[:space:]]*|[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]]+)*"
+
+static bool burns_cpu(const char *seg) {
+  return (has_word(seg, "yes", "/") &&
+          re_match_line(seg,
+                        BURNER_LEAD "(/[^[:space:]]*/)?yes(&|([[:space:]]+[^[:space:]<>&]+)*[[:space:]]+[1&]?)?>>?[[:space:]]*/dev/null([[:space:];&]|$)",
+                        0)) ||
+         (strstr(seg, "stress") != NULL &&
+          re_match_line(seg, BURNER_LEAD "(nix[[:space:]]+run[[:space:]]+[^[:space:]]*#|/[^[:space:]]*/bin/)?stress(-ng)?([[:space:]]|$)", 0));
+}
+
+static bool has_empty_loop(const StrList *segs) {
+  bool in_loop = false;
+  for (size_t i = 0; i < segs->len; i++) {
+    const char *seg = segs->items[i];
+    if (re_match_line(seg, "^(.*[[:space:]])?(while[[:space:]]+(:|true)|until[[:space:]]+false)[[:space:]]*$", 0)) {
+      in_loop = true;
+    } else if (in_loop && re_match_line(seg, "^done([[:space:]]|$)", 0)) {
+      return true;
+    } else if (!re_match_line(seg, "^(do([[:space:]]+(:|true))?|:|true)?[[:space:]]*$", 0)) {
+      in_loop = false;
+    }
+  }
+  return false;
+}
+
 static bool runs_remote_script(const char *cmd) {
   static const char *const patterns[] = {
     "(^|[;&|([:space:]])(curl|ax)[[:space:]][^|;]*[|][[:space:]]*((sudo|env)[[:space:]]+)?"
@@ -4884,6 +4912,13 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     }
   }
 
+  if (!tool_off && (any_seg(&segs_blank, burns_cpu) || has_empty_loop(&segs_blank))) {
+    buf_put(deny_out,
+            "CPU burner denied. Reproduce a timing bug by injecting the delay (proxy or fake clock). "
+            "If only real load will do, ask the user to run it.");
+    rc = 2;
+    goto done;
+  }
   if (!tool_off && runs_remote_script(cmd_no_hd)) {
     buf_put(deny_out,
             "Remote installers run through bashka. Audit: 'ax --body URL | bashka --check'. "
