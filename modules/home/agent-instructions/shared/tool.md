@@ -26,6 +26,7 @@ Launch once, let runner wait, inspect for a reason, verify first.
 - **Launch**: Short jobs foreground, independent work background (keep ID/path). Finish shell work before subagents or `claude -p` exit.
 - **No polling**: Skip `sleep`, `ps`/`pgrep`/`top`, status loops, watcher agents. Inspect on request, failure, or missed deadline.
 - **Condition**: Poll readiness only via one bounded check with deadline. Verify terminal status and output.
+- **Timing bugs**: Reproduce by injecting the delay (proxy or fake clock). Ask before generating load.
 
 ## Code search
 
