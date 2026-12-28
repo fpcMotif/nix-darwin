@@ -173,6 +173,7 @@ let
     "Bash(just:*)"
     "Bash(make:*)"
     "Bash(cargo:*)"
+    "Bash(mbx:*)"
     "Bash(rustc:*)"
     "Bash(rustup:*)"
     "Bash(rustfmt:*)"

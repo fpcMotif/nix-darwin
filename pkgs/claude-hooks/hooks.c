@@ -3637,6 +3637,8 @@ done:
   return out;
 }
 
+static char *rewrite_cargo_at(const char *cmd, size_t start, size_t *end);
+
 static char *rewrite_segments(char *cmd, SegRewriter rewriter, const char *label, StrList *rewrites) {
   for (;;) {
     bool changed = false;
@@ -3664,9 +3666,10 @@ static char *rewrite_segments(char *cmd, SegRewriter rewriter, const char *label
         at_start = false;
         continue;
       }
-      if (c == '\'' || c == '"') {
-        if (c == '\'') in_sq = true;
-        else in_dq = true;
+      bool opens_quote = c == '\'' || c == '"';
+      if (opens_quote && !(at_start && rewriter == rewrite_cargo_at)) {
+        in_sq = c == '\'';
+        in_dq = c == '"';
         at_start = false;
         i++;
         continue;
@@ -3709,6 +3712,8 @@ static char *rewrite_segments(char *cmd, SegRewriter rewriter, const char *label
         changed = true;
         break;
       }
+      in_sq = c == '\'';
+      in_dq = c == '"';
       at_start = false;
       i++;
     }
@@ -4144,6 +4149,9 @@ static StrList outline_notes;
 static bool nudge_on = false;
 static bool guard_bodies_fully = false;
 static const char *wrapping_cmd = NULL;
+static bool swaps_land = true;
+static bool shim_lands = false;
+static bool needs_shim = false;
 
 static bool nudge(const char *next_time) {
   if (!nudge_on) return false;
@@ -4249,6 +4257,8 @@ static int guard_nested_code(const WrapScan *outer, const char *cmd, const char 
   const char *outer_dir = nested_dir;
   const char *outer_cmd = wrapping_cmd;
   char *outer_typed = typed_cmd;
+  bool outer_land = swaps_land;
+  swaps_land = swaps_land && next != NULL;
   if (!wrapping_cmd) wrapping_cmd = cmd;
   typed_cmd = join_continuations(body);
   bool code_mode = is_code_mode_call(outer->root);
@@ -4267,6 +4277,7 @@ static int guard_nested_code(const WrapScan *outer, const char *cmd, const char 
   nested_dir = outer_dir;
   wrapping_cmd = outer_cmd;
   nested_rewrites = outer_rewrites;
+  swaps_land = outer_land;
   return rc;
 }
 
@@ -4626,7 +4637,10 @@ static char *rewrite_wrapped_at(const char *cmd, size_t start, size_t *end) {
     buf_init(&json);
     char *next = NULL;
     char *dir = dir_at_offset(cmd, start, outer.dir);
+    bool outer_land = swaps_land;
+    swaps_land = swaps_land && outer.rewrites_on && raw_is_literal(raws.items[at]);
     int rc = guard_nested_code(&outer, cmd, dir, body, NULL, &inner, &next, &json);
+    swaps_land = outer_land;
     wrap_scan = outer;
     wrap_scan.rc = rc;
     if (rc == 0 && next && outer.rewrites_on && raw_is_literal(raws.items[at])) {
@@ -4694,6 +4708,179 @@ done:
   strlist_free(&raws);
   strlist_free(&vals);
   return NULL;
+}
+
+#define MBX_SHIM_DIR "/Library/Application Support/mbx/bin"
+#define MBX_SHIM_PATH "PATH=\"$HOME" MBX_SHIM_DIR ":$PATH\""
+
+typedef struct {
+  size_t start;
+  size_t end;
+  char *dir;
+  char *toolchain;
+  bool swaps;
+  bool shim_takes;
+  bool private_target;
+} RustBuild;
+
+static void rust_build_free(RustBuild *b) {
+  free(b->dir);
+  free(b->toolchain);
+}
+
+static size_t token_offset(const char *s, const StrList *raws, size_t index) {
+  size_t at = 0;
+  for (size_t k = 0; k <= index; k++) {
+    while (isspace((unsigned char)s[at])) at++;
+    if (k < index) at += strlen(raws->items[k]);
+  }
+  return at;
+}
+
+static char *cargo_dir(const char *raw, const char *val) {
+  bool literal = raw_is_literal(raw);
+  bool quoted = !literal && raw[0] == '"';
+  const char *from = literal ? val : raw + quoted;
+  size_t tail = strlen("/cargo") + quoted;
+  size_t n = strlen(from);
+  if (n <= tail || strncmp(from + n - tail, "/cargo", strlen("/cargo")) != 0) return NULL;
+  bool home = strncmp(raw, "~/", 2) == 0;
+  char *path = xstrdup_n(from + home, n - tail - home);
+  if ((path[0] != '/' && (literal || path[0] != '$')) || strpbrk(path, literal ? "\"\\$`" : "'\"\\`(")) {
+    free(path);
+    return NULL;
+  }
+  if (!home) return path;
+  Buf out;
+  buf_init(&out);
+  buf_printf(&out, "$HOME%s", path);
+  free(path);
+  return buf_take(&out);
+}
+
+static bool find_rust_build(const char *seg, size_t len, const char *tool, RustBuild *b) {
+  static const char *const leads[] = { "do", "then", "else", "if", "elif", "while", "until", "!", "sudo", "time", "nohup", "exec",
+                                       "command", "builtin", "env", "nice", "caffeinate", "timeout", "gtimeout", "xargs", NULL };
+  static const char *const lead_values[] = { "-u", "-C", "-I", "-s", NULL };
+  static const char *const cargo_values[] = { "--config", "--color", "-C", "-Z", NULL };
+  static const char *const builds[] = { "build", "b", "check", "c", "test", "t", "run", "r", "bench", "clippy", "doc", "d", "fix",
+                                        "rustc", "rustdoc", "install", "nextest", "package", "publish", NULL };
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  split_tokens_q(seg, len, &raws, &vals);
+  bool found = false;
+  bool led = false;
+  bool launched = false;
+  bool by_rustup = false;
+  *b = (RustBuild){ 0 };
+  size_t i = 0;
+  for (; i < vals.len; i++) {
+    const char *v = vals.items[i];
+    if (is_assignment(v) || str_in(v, leads)) {
+      led = true;
+      if (strncmp(v, "CARGO_TARGET_DIR=", 17) == 0) b->private_target = true;
+    } else if (led && str_in(v, lead_values)) {
+      i++;
+    } else if (!led || !match_exact_re(v, "^(-.*|[0-9.]+[smhd]?)$")) {
+      break;
+    }
+  }
+  size_t first = i;
+  if (i + 1 < vals.len) {
+    const char *launcher = base_name(vals.items[i]);
+    const char *verb = vals.items[i + 1];
+    by_rustup = strcmp(launcher, "rustup") == 0 && strcmp(verb, "run") == 0;
+    bool runs_rest = by_rustup || (strcmp(launcher, "direnv") == 0 && strcmp(verb, "exec") == 0);
+    launched = runs_rest || strcmp(launcher, "mise") == 0 || strcmp(launcher, "nix") == 0;
+    if (launched) {
+      for (size_t j = i + 1; j < vals.len; j++) {
+        const char *before = vals.items[j - 1];
+        if (strcmp(base_name(vals.items[j]), tool) != 0) continue;
+        if (!runs_rest && strcmp(before, "--") != 0 && strcmp(before, "-c") != 0 && strcmp(before, "--command") != 0) continue;
+        i = j;
+        break;
+      }
+    }
+  }
+  if (i >= vals.len || strcmp(base_name(vals.items[i]), tool) != 0) goto done;
+  size_t sub = i + 1;
+  if (sub < vals.len && vals.items[sub][0] == '+') sub++;
+  size_t after_toolchain = sub;
+  while (sub < vals.len && vals.items[sub][0] == '-') sub += str_in(vals.items[sub], cargo_values) ? 2 : 1;
+  if (sub >= vals.len || !span_in(vals.items[sub], strcspn(vals.items[sub], ")`"), builds)) goto done;
+  found = true;
+  for (size_t k = sub + 1; k < vals.len && strcmp(vals.items[k], "--") != 0; k++) {
+    if (strncmp(vals.items[k], "--target-dir", 12) == 0) b->private_target = true;
+  }
+  bool plain = strcmp(raws.items[i], tool) == 0;
+  if (!plain) b->dir = cargo_dir(raws.items[i], vals.items[i]);
+  if (after_toolchain > i + 1) b->toolchain = xstrdup(raws.items[i + 1] + 1);
+  else if (by_rustup && i == first + 3) b->toolchain = xstrdup(raws.items[first + 2]);
+  b->swaps = (plain || b->dir) && sub == after_toolchain && (!by_rustup || i == first + 3);
+  b->shim_takes = plain && !launched;
+  b->start = token_offset(seg, &raws, by_rustup ? first : i);
+  b->end = token_offset(seg, &raws, after_toolchain - 1) + strlen(raws.items[after_toolchain - 1]);
+done:
+  strlist_free(&raws);
+  strlist_free(&vals);
+  return found;
+}
+
+static char *rewrite_cargo_at(const char *cmd, size_t start, size_t *end) {
+  RustBuild b;
+  char *swapped = NULL;
+  if (find_rust_build(cmd + start, *end - start, "cargo", &b) && b.swaps) {
+    Buf out;
+    buf_init(&out);
+    buf_put_n(&out, cmd + start, b.start);
+    size_t dir_len = b.dir ? strlen(b.dir) : 0;
+    bool is_shim = dir_len >= strlen(MBX_SHIM_DIR) && strcmp(b.dir + dir_len - strlen(MBX_SHIM_DIR), MBX_SHIM_DIR) == 0;
+    if ((b.dir && !is_shim) || b.toolchain)
+      buf_printf(&out, "env PATH=\"%s:$PATH\" ", b.dir && !is_shim ? b.dir : "$HOME/.cargo/bin");
+    buf_put(&out, "mbx");
+    if (b.toolchain) buf_printf(&out, " +%s", b.toolchain);
+    *end = start + b.end;
+    swapped = buf_take(&out);
+  }
+  rust_build_free(&b);
+  return swapped;
+}
+
+static char *note_private_target_at(const char *cmd, size_t start, size_t *end) {
+  RustBuild b;
+  if (find_rust_build(cmd + start, *end - start, "mbx", &b) && b.private_target) {
+    strlist_push_unique(&outline_notes,
+                        "Next time leave out --target-dir and CARGO_TARGET_DIR: mbx keeps a warm target per checkout at "
+                        "./target, and a private one starts cold.");
+  }
+  rust_build_free(&b);
+  return NULL;
+}
+
+static bool mbx_shim_ready(void) {
+  const char *home = getenv("HOME");
+  if (!home) return false;
+  Buf path;
+  buf_init(&path);
+  buf_printf(&path, "%s" MBX_SHIM_DIR "/cargo", home);
+  bool ready = access(path.data, X_OK) == 0;
+  buf_free(&path);
+  return ready;
+}
+
+static bool misses_mbx(const char *seg, bool shimmed) {
+  if (strstr(seg, "cargo") == NULL) return false;
+  size_t len = strlen(seg);
+  while (len > 0 && strchr(")\"` \t", seg[len - 1]) != NULL) len--;
+  RustBuild b;
+  bool misses = find_rust_build(seg, len, "cargo", &b);
+  if (misses && b.shim_takes) {
+    if (!shimmed && shim_lands) needs_shim = true;
+    misses = !shimmed && !shim_lands;
+  }
+  rust_build_free(&b);
+  return misses;
 }
 
 static char *rename_cmd_word(char *cmd, const char *word, const char *repl, bool (*takes)(const char *, size_t),
@@ -4773,6 +4960,8 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
   if (!nested) {
     strlist_init(&outline_notes);
     nudge_on = pre_tool_use && rewrite_json && !enforce_cosmetic;
+    needs_shim = false;
+    shim_lands = pre_tool_use && !tool_off && (rewrite_json || rewritten_cmd) && strstr(cmd, "cargo") != NULL && mbx_shim_ready();
   }
 
   if (strstr(cmd, "sh ") != NULL) {
@@ -4876,6 +5065,11 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
       cmd = rename_cmd_word(cmd, "fd", "bfd", bfd_takes, "fd -> bfd", &rewrites);
     }
+
+    if (swaps_land && (rewrite_json || rewritten_cmd) && strstr(cmd, "cargo") != NULL) {
+      cmd = rewrite_segments(cmd, rewrite_cargo_at, "cargo -> mbx", &rewrites);
+    }
+    if (nudge_on && strstr(cmd, "mbx") != NULL) cmd = rewrite_segments(cmd, note_private_target_at, "", &rewrites);
 
     char *guard_cwd = get_cwd_fallback(root);
     size_t off = 0;
@@ -5081,6 +5275,16 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
     buf_put(deny_out,
             "CPU burner denied. Reproduce a timing bug by injecting the delay (proxy or fake clock). "
             "If only real load will do, ask the user to run it.");
+    rc = 2;
+    goto done;
+  }
+  bool shimmed = names_escape(cmd, MBX_SHIM_PATH);
+  for (size_t i = 0; !tool_off && i < segs.len; i++) {
+    if (!misses_mbx(segs.items[i], shimmed)) continue;
+    buf_put(deny_out,
+            "This cargo build has no automatic mbx form. Type 'mbx build ...' or 'mbx test ...' with the same arguments, flags after "
+            "the subcommand. For another toolchain: 'env PATH=\"$HOME/.cargo/bin:$PATH\" mbx +TOOLCHAIN build ...'. "
+            "If mbx itself fails, run 'mbx doctor' and report what it says.");
     rc = 2;
     goto done;
   }
@@ -5562,6 +5766,12 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
   if (nested_rewrites) {
     for (size_t i = 0; i < rewrites.len; i++) strlist_push_unique(nested_rewrites, rewrites.items[i]);
+  }
+  if (!nested && needs_shim) {
+    char *next = replace_span(cmd, 0, 0, "export " MBX_SHIM_PATH "; ");
+    free(cmd);
+    cmd = next;
+    strlist_push_unique(&rewrites, "cargo -> mbx");
   }
   bool rewrote = strcmp(cmd, orig_cmd) != 0;
   if (rewrote && rewritten_cmd) *rewritten_cmd = xstrdup(cmd);
