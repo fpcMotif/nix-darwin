@@ -20,7 +20,7 @@ report() {
 
 run_edit() {
   local want=$1 name=$2 hook_input=$3 out rc got=allow
-  out=$(printf '%s' "$hook_input" | (cd "$repo" && "$LOCK" edit) 2>&1)
+  out=$( (cd "$repo" && "$LOCK" edit) <<<"$hook_input" 2>&1)
   rc=$?
   [ "$rc" -eq 2 ] && got=deny
   [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ] && got="error($rc)"

@@ -1,7 +1,8 @@
 # Tests
 
 `just check` builds every check; `just check-one NAME` builds one. CI builds
-every name in `tests/default.nix` with no workflow edit.
+every name in `tests/default.nix` with no workflow edit. `mise run ci` runs the
+first two CI steps on this machine: arbitre on the workflows, then every check.
 
 ## What each test does
 
@@ -24,7 +25,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-doc-recipes`                  | Every `` `just NAME` `` in the maintained docs and agent guides names a recipe the justfile defines, and every `scripts/*.sh` or `scripts/*.py` path they name exists. |
 | `unit-nix-lint-rules`               | Runs `statix`, `deadnix`, and regex bans (`<nixpkgs>`, `builtins.fetch*`, `mkIf true`, `optional true`, `with lib;`, scoped `import nixpkgs`) across `.nix` files outside `references/`. |
 | `unit-doc-checks-fixtures`          | The three docs checks pass a clean fixture tree and fail broken ones, naming the offending file. |
-| `unit-build-workflow`               | Both `build.yml` check jobs read the `checks.<system>` names with `builtins.attrNames` and build them all. The workflow names no check by hand. |
+| `unit-build-workflow`               | Both `build.yml` check jobs run `mise run checks`, which reads the `checks.<system>` names with `builtins.attrNames` and builds them all. The workflow names no check by hand, and `mise.toml` and `pkgs/arbitre-bin.nix` pin the same arbitre. |
 | `unit-claude-settings-ownership`          | Runs the production jq reconciler in temporary homes; checks own/default/add semantics, safe stale-key cleanup, dry-run immutability, and byte-identical no-ops. |
 | `unit-cleanup-legacy-dotfiles`      | Darwin-only: runs host "f"'s `cleanupLegacyDotfiles` activation text in a fixture home. A symlink into `/nix/store` survives. The activation removes a hand-placed file and a non-store symlink. It still prunes a per-project skill link. |
 | `unit-atuin-port-hook`              | Exercises the atuin-port-hook bridge for agy, droid, cursor, and crush hook payloads without leaking into human history. |
@@ -42,6 +43,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-agy-guard`                    | The Antigravity shell guard applies the Claude shell-guard rules to agent shell commands. |
 | `unit-browser-file-guard`           | The browser file guard hook blocks `file://` URLs sent to the built-in browser pane and passes other URLs. |
 | `unit-repl-cap`                     | The REPL cap hook shortens script results over 20,000 characters in total, saves the text it received to a file, and passes other tools through. |
+| `unit-repl-guard`                   | The REPL guard hook denies `.cwd()`, `cd`, and a top-level `z` in REPL shell strings, and passes tool directory flags and subshells. |
 | `unit-task-sweep`                   | The task sweep hook blocks a stop once while shell tasks still run, names each new one, and asks again after 30 minutes. Subagents and finished tasks pass. |
 | `unit-pr-body-guard`                | The PR body guard hook blocks `jj pr` and `gh pr create` or `edit` when the body lacks the `pr` skill's Summary, Evidence, and Merge Danger headings. |
 | `unit-statusline`                   | The statusline prints the git branch, context bar, and cost, and gives git's own name for detached, ambiguous, and worktree checkouts. |

@@ -73,8 +73,8 @@ lib.fix (checks: {
   };
   unit-build-workflow = shellTest "unit-build-workflow" {
     script = ./unit/build-workflow-test.sh;
-    inputs = [ pkgs.gnugrep pkgs.shellcheck pkgs.martin.arbitre-bin ];
-    args = [ ../.github/workflows/build.yml ../.github ];
+    inputs = [ pkgs.gnugrep pkgs.gnused pkgs.shellcheck pkgs.martin.arbitre-bin ];
+    args = [ ../.github/workflows/build.yml ../.github ../mise.toml ../pkgs/arbitre-bin.nix ];
   };
   unit-rolling-pins = shellTest "unit-rolling-pins" {
     script = ./unit/rolling-pins-test.sh;
