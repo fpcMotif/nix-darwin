@@ -473,11 +473,12 @@ let
     CODEDB_INSTALL_DEEPWIKI = "0";
   };
 
-  claudeHookBins = [ "pre-bash" "read-guard" "browser-file-guard" "context-handoff" "shell-routing" "agent-guard" "repl-cap" "task-sweep" ];
+  claudeHookBins = [ "pre-bash" "read-guard" "browser-file-guard" "context-handoff" "shell-routing" "agent-guard" "repl-cap" "repl-guard" "task-sweep" ];
   claudeGuardHooks = [
     { event = "PreToolUse"; matcher = "Bash"; command = "$HOME/.claude/hooks/pre-bash"; }
     { event = "PreToolUse"; matcher = "Read"; command = "$HOME/.claude/hooks/read-guard"; }
     { event = "PreToolUse"; matcher = "Agent|Task"; command = "$HOME/.claude/hooks/agent-guard"; }
+    { event = "PreToolUse"; matcher = "REPL"; command = "$HOME/.claude/hooks/repl-guard"; }
     { event = "PostToolUse"; matcher = "REPL"; command = "$HOME/.claude/hooks/repl-cap"; }
     { event = "Stop"; matcher = ""; command = "$HOME/.claude/hooks/task-sweep"; }
     { event = "PreToolUse"; matcher = "mcp__Claude_Browser__preview_start|mcp__Claude_Browser__navigate|mcp__Claude_Browser__browser_batch"; command = "$HOME/.claude/hooks/browser-file-guard"; }
