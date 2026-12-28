@@ -253,7 +253,7 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
         "shell-guard rewrites and runs curl->ax, curl | sh->ax | bashka, sed -n->bat, du -sh->bdu -sh, "
         "zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra "
         "flags are denied: run jj git init --colocate or jj workspace add). "
-        "It denies sed -i (use Edit). For other du forms (use bdu -d 1 DIR), curl, node, and python it runs the command "
+        "It denies sed -i (use Edit). For other du forms (use bdu -d 1 DIR), curl, node, python, git grep, and read-only git in jj repos it runs the command "
         "and names the preferred one: type that one next time.";
   Buf msg, out;
   buf_init(&msg);
@@ -4155,6 +4155,53 @@ static bool nudge(const char *next_time) {
   return true;
 }
 
+static const char *jj_read_form(const StrList *words, size_t sub_at, bool other_dir) {
+  const char *sub = words->items[sub_at];
+  if (strcmp(sub, "status") == 0) return other_dir ? "'jj -R DIR st'" : "'jj st'";
+  if (strcmp(sub, "ls-tree") == 0)
+    return other_dir ? "'jj -R DIR file list -r REV root:PATH'" : "'jj file list -r REV DIR'";
+  if (strcmp(sub, "log") == 0) {
+    for (size_t i = sub_at + 1; i < words->len; i++) {
+      const char *w = words->items[i];
+      if (w[0] == '-' && w[1] && strchr("SGL", w[1])) return NULL;
+    }
+    return other_dir ? "'jj -R DIR log -r ::@ -n N'" : "'jj log -r ::@ -n N'";
+  }
+  if (strcmp(sub, "diff") == 0) {
+    if (git_words_have(words, sub_at + 1, "--check")) return NULL;
+    return other_dir ? "'jj -R DIR diff', or 'jj -R DIR diff --from A --to B'"
+                     : "'jj diff', or 'jj diff --from A --to B'";
+  }
+  if (strcmp(sub, "show") == 0) {
+    for (size_t i = sub_at + 1; i < words->len; i++) {
+      const char *w = words->items[i];
+      if (w[0] != '-' && strchr(w, ':'))
+        return other_dir ? "'jj -R DIR file show -r REV root:PATH'" : "'jj file show -r REV FILE'";
+    }
+    return other_dir ? "'jj -R DIR show REV'" : "'jj show REV'";
+  }
+  return NULL;
+}
+
+static void nudge_git_read(const StrList *words, size_t sub_at, const char *git_dir, bool other_dir, bool in_repl) {
+  if (!nudge_on || sub_at >= words->len) return;
+  bool in_jj = in_jj_workspace(git_dir);
+  Buf tip;
+  buf_init(&tip);
+  if (strcmp(words->items[sub_at], "grep") == 0) {
+    buf_printf(&tip, "search with %s'bgrep -n PAT DIR'%s",
+               in_repl && !other_dir ? "tools.mcp__fff__multi_grep({patterns, constraints}) or " : "",
+               !in_jj      ? ". Keep git grep for another revision."
+               : other_dir ? ", or another revision with 'jj -R DIR file search -n -r REV -p PAT root:PATH'."
+                           : ", or another revision with 'jj file search -n -r REV -p PAT DIR'.");
+  } else if (in_jj) {
+    const char *form = jj_read_form(words, sub_at, other_dir);
+    if (form) buf_printf(&tip, "use %s.", form);
+  }
+  if (tip.len) nudge(tip.data);
+  buf_free(&tip);
+}
+
 static bool names_escape(const char *cmd, const char *escape) {
   return strstr(cmd, escape) != NULL || (wrapping_cmd && strstr(wrapping_cmd, escape) != NULL);
 }
@@ -5385,6 +5432,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
       }
       const char *sub = (wi < words.len) ? words.items[wi] : "";
+      if (!tool_off) nudge_git_read(&words, wi, git_dir, strcmp(git_dir, work_dir) != 0, is_code_mode_call(root));
       if (str_in(sub, git_writes)) {
         if (in_jj_workspace(git_dir)) {
           buf_printf(deny_out,

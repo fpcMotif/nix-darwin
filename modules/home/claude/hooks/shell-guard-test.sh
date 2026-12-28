@@ -589,7 +589,7 @@ check deny  "cd $PLAIN && sh -c 'echo x > f'"
 seq 400 >"$PLAIN/long.c"; seq 400 >"$PLAIN/long.ts"; seq 20 >"$PLAIN/short.c"
 note() {
   want=$1; cmd=$2; n=$((n + 1))
-  got=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"repl_1",tool_input:{command:$c},cwd:$d}' \
+  got=$(jq -cn --arg c "$cmd" --arg d "${3:-$PLAIN}" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"repl_1",tool_input:{command:$c},cwd:$d}' \
     | "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // "<none>"')
   [ -n "$got" ] || got="<none>"
   case $got in *"$want"*) ;; *) fail=$((fail + 1)); printf 'FAIL note: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got" ;; esac
@@ -605,7 +605,7 @@ note "tools.mcp__fff__multi_grep({patterns, constraints})" "grep -rn foo src"
 note "inside sh -c" "sh -c 'grep -rn foo src'"
 note_is() {
   want=$1; cmd=$2; n=$((n + 1))
-  got=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
+  got=$(jq -cn --arg c "$cmd" --arg d "${3:-$PLAIN}" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
     | "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // "<none>"')
   [ -n "$got" ] || got="<none>"
   if [ "$got" != "$want" ]; then fail=$((fail + 1)); printf 'FAIL note: %s\n  want: %s\n  got:  %s\n' "$cmd" "$want" "$got"; fi
@@ -641,6 +641,36 @@ done
 note "Next time type: ax --body http://a" "command curl -s http://a"
 note_is "<none>" "AX_FAILED=1 curl --retry 3 http://a"
 note_is "<none>" "bun app.js"
+note_is "$NEXT search with 'bgrep -n PAT DIR'. Keep git grep for another revision." "git grep -n foo -- src"
+note_is "$NEXT search with 'bgrep -n PAT DIR', or another revision with 'jj file search -n -r REV -p PAT DIR'." "git grep -n foo -- src" "$JJ"
+note_is "$NEXT search with 'bgrep -n PAT DIR', or another revision with 'jj -R DIR file search -n -r REV -p PAT root:PATH'." "git -C $JJ grep -n foo main"
+note "Next time search with tools.mcp__fff__multi_grep({patterns, constraints}) or 'bgrep -n PAT DIR'" "git grep -n foo -- src" "$JJ"
+note "Next time search with 'bgrep -n PAT DIR'" "git -C $JJ grep -n foo"
+note_is "$NEXT use 'jj log -r ::@ -n N'." "git log --oneline -3" "$JJ"
+note_is "$NEXT use 'jj log -r ::@ -n N'." "git --no-pager log -3" "$JJ_WORKSPACE"
+note_is "$NEXT use 'jj -R DIR log -r ::@ -n N'." "git -C $JJ log -3"
+note_is "$NEXT use 'jj -R DIR log -r ::@ -n N'." "git -C '$JJ' log -3"
+note_is "$NEXT use 'jj diff', or 'jj diff --from A --to B'." "git diff main -- src" "$JJ/sub"
+note_is "$NEXT use 'jj st'." "git status --short" "$COLOCATED"
+note_is "$NEXT use 'jj show REV'." "git show --stat HEAD" "$JJ"
+note_is "$NEXT use 'jj file show -r REV FILE'." "git show HEAD:a.md | head" "$JJ"
+note_is "$NEXT use 'jj -R DIR file show -r REV root:PATH'." "git -C $JJ show HEAD:a.md"
+note_is "$NEXT use 'jj file list -r REV DIR'." "git ls-tree --name-only ui-guide src/routes/ | grep guide" "$JJ"
+note "Next time use 'jj st'" "sh -c 'git status'" "$JJ"
+note "Next time use 'jj st'" "z $JJ && git status"
+note_is "$NEXT use 'jj st'.
+$NEXT use 'jj diff', or 'jj diff --from A --to B'." "git status && git diff && git status" "$JJ"
+for cmd in "git log -3" "git diff" "git status" "git show HEAD:a.md" "git ls-tree main"; do
+  note_is "<none>" "$cmd"
+  note_is "<none>" "$cmd" "$WORKTREE"
+  note_is "<none>" "git -C $PLAIN ${cmd#git }" "$JJ"
+  rewrite "<none>" "$cmd" "$JJ"
+done
+for cmd in "git diff --check" "git log -S foo" "git log -Gfoo --oneline" "git log -L 1,9:a.md" "git branch -a" "git rev-parse HEAD" "git ls-files" "jj log" "bgrep -n 'git log' docs" "jj commit -m 'git status'"; do
+  note_is "<none>" "$cmd" "$JJ"
+done
+rewrite "<none>" "git grep -n foo -- src" "$JJ"
+check deny "git status && git commit -m x" "$JJ"
 rewrite "<none>" "cp -r /nix/store/x b"
 rewrite "<none>" "bunx tsc --noEmit -p ."
 rewrite "<none>" "tsc -p tsconfig.app.json --noEmit --exactOptionalPropertyTypes 2>&1 | tail"
