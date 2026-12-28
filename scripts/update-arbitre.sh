@@ -12,3 +12,4 @@ done
 
 au_bump_release --name arbitre --file pkgs/arbitre-bin.nix --version "$latest" \
   --attr .#martin.arbitre-bin "${assets[@]}"
+au_inplace_sed mise.toml -e "s|^\"github:jdx/arbitre\" = .*|\"github:jdx/arbitre\" = \"${latest}\"|"
