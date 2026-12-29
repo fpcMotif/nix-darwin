@@ -5,8 +5,8 @@ Nix manages machine defaults in `/etc/codex/config.toml` (`modules/home/agent-in
 ## Layered rules and profiles
 
 - `~/.codex/AGENTS.md` supplies policy; `~/.codex/guidance/` holds personal conventions; skills supply procedures; MCP tools execute actions.
-- Change semantic job routing in `modules/shared/agent-model-routing.nix`, not rendered `<name>.config.toml` profiles.
-- Legacy `[profiles.<name>]` tables conflict with generated `<name>.config.toml` files; verify profiles with `codex -p <name> mcp list` (checks config syntax, not server readiness).
+- Set the model and its reasoning effort in `~/.codex/config.toml`. Nix writes no per-job routing and no `<name>.config.toml` profiles.
+- Check a profile you add yourself with `codex -p <name> mcp list` (checks config syntax, not server readiness).
 
 ## Skill ownership
 
