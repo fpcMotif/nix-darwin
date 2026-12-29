@@ -561,6 +561,9 @@ let
       { path = [ "statusLine" "command" ]; value = "${homeDir}/.claude/statusline"; }
       { path = [ "env" "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" ]; value = "1"; }
       { path = [ "env" "BASH_DEFAULT_TIMEOUT_MS" ]; value = "15000"; }
+      { path = [ "env" "DISABLE_TELEMETRY" ]; value = "1"; }
+      { path = [ "env" "DISABLE_ERROR_REPORTING" ]; value = "1"; }
+      { path = [ "env" "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY" ]; value = "1"; }
       { path = [ "env" "ANTHROPIC_DEFAULT_OPUS_MODEL" ]; value = "claude-opus-5-6"; }
       { path = [ "env" "ANTHROPIC_DEFAULT_SONNET_MODEL" ]; value = "claude-sonnet-5-6"; }
       { path = [ "claudeMdExcludes" ]; value = [ "${homeDir}/AGENTS.md" "${homeDir}/devv/AGENTS.md" ]; }
