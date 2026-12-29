@@ -42,6 +42,7 @@ every name in `tests/default.nix` with no workflow edit.
 | `unit-agy-guard`                    | The Antigravity shell guard applies the Claude shell-guard rules to agent shell commands. |
 | `unit-browser-file-guard`           | The browser file guard hook blocks `file://` URLs sent to the built-in browser pane and passes other URLs. |
 | `unit-repl-cap`                     | The REPL cap hook shortens script results over 20,000 characters in total, saves the text it received to a file, and passes other tools through. |
+| `unit-repl-guard`                   | The REPL guard hook blocks scripts that move the shared shell to another folder (`.cwd()`, `cd`, or `z` outside a subshell) and passes subshells, tool flags, and quoted text. |
 | `unit-task-sweep`                   | The task sweep hook blocks a stop once while shell tasks still run, names each new one, and asks again after 30 minutes. Subagents and finished tasks pass. |
 | `unit-pr-body-guard`                | The PR body guard hook blocks `jj pr` and `gh pr create` or `edit` when the body lacks the `pr` skill's Summary, Evidence, and Merge Danger headings. |
 | `unit-statusline`                   | The statusline prints the git branch, context bar, and cost, and gives git's own name for detached, ambiguous, and worktree checkouts. |

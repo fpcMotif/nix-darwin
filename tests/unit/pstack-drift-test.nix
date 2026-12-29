@@ -39,6 +39,7 @@ let
     "plugin-dev:"
     "/setup-pstack"
     "lists its path per runtime"
+    "read the [platform mapping]"
     "claude-opus-5"
     "claude-fable-5"
     "claude-sonnet-5"

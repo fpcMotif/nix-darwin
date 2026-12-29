@@ -155,6 +155,9 @@ let
   # local because cross-runtime routing is pstack's own feature upstream.
   pstackPlatformLine = runtime: ref:
     "On ${runtime}, read the [platform mapping](../poteto-mode/references/${ref}-tools.md), including its per-skill notes, before following this skill.\n\n";
+  pstackPlatformLineWithFallback = runtime: ref:
+    lib.removeSuffix "\n\n" (pstackPlatformLine runtime ref)
+    + " If the relative link is missing, find `poteto-mode` in the skill catalog and open `references/${ref}-tools.md` from its directory.\n\n";
   pstackPlatformCuts = [
     {
       from = pstackPlatformLine "Codex" "codex";
@@ -165,11 +168,8 @@ let
     { from = pstackPlatformLine "Antigravity" "agy"; to = ""; }
     { from = pstackPlatformLine "OpenCode 2" "opencode"; to = ""; }
     { from = pstackPlatformLine "Vibe" "vibe"; to = ""; }
-    {
-      from = lib.removeSuffix "\n\n" (pstackPlatformLine "Freehand" "freehand")
-        + " If the relative link is missing, find `poteto-mode` in the skill catalog and open `references/freehand-tools.md` from its directory.\n\n";
-      to = "";
-    }
+    { from = pstackPlatformLineWithFallback "Freehand" "freehand"; to = ""; }
+    { from = pstackPlatformLineWithFallback "DeepSeek Harness" "dsh"; to = ""; }
     # poteto-mode carries the same routing as one 13-runtime paragraph.
     {
       from = "On Codex, read [`references/codex-tools.md`](references/codex-tools.md) for the Codex equivalent of a Claude tool, model, or skill named by these workflows. ";
@@ -474,12 +474,14 @@ let
         "`search_web` or `curl` via `run_command`"
         "or a manual `git worktree add` path named in `Prompt`"
         "use `Workspace: \"share\"` or `git worktree add` for writing workers"
+        "pass it anything that `gh` or `curl` has to fetch"
       ];
       to = [
         "Run `bgrep -n PAT DIR` (or `mcp_fff_grep`) to search file contents and `fd` (or `mcp_fff_find_files`) to find files via `run_command`"
         "`search_web` or `ax URL` via `run_command`"
         "or `agent-checkout create-many` paths named in `Prompt` (JJ workspaces in `.jj` repos)"
         "use `Workspace: \"share\"` or `agent-checkout create-many` for writing workers"
+        "pass it anything that `gh` or `ax` has to fetch"
       ];
       rewritten = lib.replaceStrings from to raw;
     in
