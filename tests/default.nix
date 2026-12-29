@@ -429,8 +429,9 @@ lib.fix (checks: {
       cp ${../modules/home/claude/playbooks}/*.md "$HOME/.agents/playbooks/"
       report=$(check-playbooks "$TMPDIR/work")
       printf '%s\n' "$report"
-      printf '%s' "$report" | grep -qF "Every project playbook matches this pstack's playbooks."
-      check-playbooks --show "$TMPDIR/work" | grep -qF 'extends: bug-fix'
+      grep -qF "Every project playbook matches this pstack's playbooks." <<<"$report"
+      shown=$(check-playbooks --show "$TMPDIR/work")
+      grep -qF 'extends: bug-fix' <<<"$shown"
       printf '%s\n' \
         '---' \
         'extends: feature' \

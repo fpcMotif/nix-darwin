@@ -47,7 +47,7 @@ assert_case() {
   rm -f "$LOG" "$STDIN_LOG"
   local stdout_file="$TMP/out" stderr_file="$TMP/err"
   local rc=0
-  (cd -- "$dir" >/dev/null && printf 'leaked-stdin\n' | "$BIN" "$@" >"$stdout_file" 2>"$stderr_file") || rc=$?
+  (cd -- "$dir" >/dev/null && "$BIN" "$@" <<<'leaked-stdin' >"$stdout_file" 2>"$stderr_file") || rc=$?
   local got_out got_err got_log got_stdin
   got_out=$(cat "$stdout_file")
   got_err=$(cat "$stderr_file")

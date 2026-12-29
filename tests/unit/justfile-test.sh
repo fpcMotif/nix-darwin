@@ -5,7 +5,7 @@ justfile=$1
 
 # The justfile comment above _daemon names the broken probe as a warning.
 code=$(grep -vE '^\s*#' "$justfile")
-has() { printf '%s\n' "$code" | grep -qF "$1"; }
+has() { grep -qF "$1" <<<"$code"; }
 
 # `nc -z` is TCP/UDP scan mode. Against a -U socket it exits non-zero even with a healthy daemon.
 # `_daemon` would then sudo on every build and always report the daemon "still down".
@@ -53,7 +53,7 @@ done
 # A hand-kept list lets a new check run only under a bare `nix flake check`,
 # which nothing in the repo invokes.
 check_recipe=$(awk '/^check:/ { body = 1; next } body && /^[^ \t]/ { exit } body' "$justfile")
-printf '%s\n' "$check_recipe" | grep -qF 'builtins.attrNames' || {
+grep -qF 'builtins.attrNames' <<<"$check_recipe" || {
   echo "justfile: check must enumerate checks.<system> with builtins.attrNames" >&2
   exit 1
 }
@@ -61,7 +61,7 @@ if printf '%s\n' "$check_recipe" | grep -nE 'checks\.[a-z0-9_]+-(darwin|linux)\.
   echo "justfile: check must not name individual checks; new ones would go unrun" >&2
   exit 1
 fi
-printf '%s\n' "$check_recipe" | grep -qF '.#darwinConfigurations.f.system' || {
+grep -qF '.#darwinConfigurations.f.system' <<<"$check_recipe" || {
   echo "justfile: check must still build the full darwin system" >&2
   exit 1
 }
