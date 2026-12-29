@@ -4,22 +4,22 @@
 }:
 
 let
-  version = "3.1.0";
+  version = "3.2.0";
 
   releaseBase = "https://github.com/jdx/arbitre/releases/download/v${version}";
 
   sources = {
     aarch64-darwin = {
       target = "darwin_arm64";
-      hash = "sha256-kwRZ2Y4wBsXR2zdYlxl18IDS5JYAQVpIyFbZXwI/UuQ=";
+      hash = "sha256-A1CnOrTuMnaGmdzfPQ2JwJgGF2IwTMaT1a5weniildg=";
     };
     aarch64-linux = {
       target = "linux_arm64";
-      hash = "sha256-4K2qSRxAWR5iIMJ8MFEkvPnd6NDI39kmSWWpLnuJMVY=";
+      hash = "sha256-PiZ0pYi87EcEewpyKxROBxKwT5P2Ka1u5LAjQ1bDeJQ=";
     };
     x86_64-linux = {
       target = "linux_amd64";
-      hash = "sha256-FY/GI2baNM80YeK2BspkAmxiu8HIWy5Ll9MaZO2aE+k=";
+      hash = "sha256-Z3P2qobsgNGmE/K14n6TulQQBYHjZJm9/6TfkyXQVfM=";
     };
   };
 

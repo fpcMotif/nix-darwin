@@ -184,6 +184,9 @@ glue_plan='these 9 derivations will be built:
   /nix/store/444455556666777788889999aaaa0000-worktrunk-init.zsh.drv
   /nix/store/55556666777788889999aaaa00001111-omp-routing.yml.drv
   /nix/store/6666777788889999aaaa000011112222-pstack-skill-how.drv
+  /nix/store/aaaa1111222233334444555566667777-pstack-poteto-mode-scripts.drv
+  /nix/store/bbbb1111222233334444555566667777-check-playbooks.drv
+  /nix/store/cccc1111222233334444555566667777-home-files-builder.drv
   /nix/store/777788889999aaaa0000111122223333-config.toml.drv
   /nix/store/88889999aaaa00001111222233334444-worktrunk-marker.drv'
 out=$(printf '%s\n' "$glue_plan" | au_plan_offenders)
@@ -200,6 +203,8 @@ rust_plan='these 10 derivations will be built:
   /nix/store/6666ffff7777aaaa8888bbbb9999cccc-rustfmt-preview-1.99.0-aarch64-apple-darwin.drv
   /nix/store/7777aaaa8888bbbb9999cccc0000dddd-rust-analyzer-preview-1.99.0-aarch64-apple-darwin.drv
   /nix/store/8888bbbb9999cccc0000dddd1111eeee-rust-minimal-1.99.0.drv
+  /nix/store/aaaa0000bbbb1111cccc2222dddd3333-rustc-1.103.0-nightly-2026-12-28-aarch64-apple-darwin.drv
+  /nix/store/bbbb0000cccc1111dddd2222eeee3333-rust-minimal-1.103.0-nightly-2026-12-28.drv
   /nix/store/9999cccc0000dddd1111eeee2222ffff-rustc-1.98.1.drv
   /nix/store/0000dddd1111eeee2222ffff3333aaaa-cargo-1.98.0.drv'
 out=$(printf '%s\n' "$rust_plan" | au_plan_offenders)
