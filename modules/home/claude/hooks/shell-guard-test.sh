@@ -633,6 +633,69 @@ note_is "$CP_NOTE 'fcp' in place of 'cp -r'" "make -j8 all && cp -r a b && ./run
 note_is "$CP_NOTE 'fcp a b; fcp' in place of 'cp a b; cp'" "true; cp a b; cp c d"
 note_is "<none>" "fcp a b"
 rewrite "bat -pp small.md" "cat small.md"
+RUST_ARGS="build --release --locked --manifest-path '/Users/me/dclean'/Cargo.toml --target-dir '/private/tmp/t' 2>&1 | tail -5"
+rewrite "mbx $RUST_ARGS; eza -laB '/private/tmp/t'/release/dclean" "cargo $RUST_ARGS; ls -la '/private/tmp/t'/release/dclean"
+rewrite "mbx test --workspace" "cargo test --workspace"
+rewrite "z x && mbx clippy --all-targets -- -D warnings" "cd x && cargo clippy --all-targets -- -D warnings"
+rewrite "RUSTFLAGS='-C target-cpu=native' mbx b -r" "RUSTFLAGS='-C target-cpu=native' cargo b -r"
+RUSTUP='env PATH="$HOME/.cargo/bin:$PATH" mbx'
+rewrite "$RUSTUP +nightly check" "cargo +nightly check"
+rewrite "A=1 $RUSTUP +1.99.1 test -p a && mbx check" "A=1 cargo +1.99.1 test -p a && cargo check"
+rewrite "$RUSTUP +stable test" "rustup run stable cargo test"
+rewrite "$RUSTUP test" "~/.cargo/bin/cargo test"
+rewrite "env PATH=\"/etc/profiles/per-user/me/bin:\$PATH\" mbx build -p a" "/etc/profiles/per-user/me/bin/cargo build -p a"
+rewrite "env PATH=\"/a b/bin:\$PATH\" mbx test" "'/a b/bin'/cargo test"
+rewrite "RUSTC=x env PATH=\"\${tc}:\$PATH\" mbx test" "RUSTC=x \${tc}/cargo test"
+rewrite "mbx build" "\"\$HOME/Library/Application Support/mbx/bin/cargo\" build"
+rewrite "bash -c '$RUSTUP +nightly t'" "bash -c 'cargo +nightly t'"
+rewrite "time timeout 60 mbx nextest run" "time timeout 60 cargo nextest run"
+rewrite "env -u RUSTC_WRAPPER mbx check" "env -u RUSTC_WRAPPER cargo check"
+rewrite "if mbx check; then mbx test; fi" "if cargo check; then cargo test; fi"
+rewrite "for p in a b; do mbx test -p \$p; done" "for p in a b; do cargo test -p \$p; done"
+rewrite "(mbx check) && { mbx run; }" "(cargo check) && { cargo run; }"
+rewrite "x=\$(mbx build 2>&1)" "x=\$(cargo build 2>&1)"
+rewrite "bash -c 'mbx test -p a'" "bash -c 'cargo test -p a'"
+rewrite "mise exec -- mbx check" "mise exec -- cargo check"
+rewrite "nix develop .#x -c mbx build" "nix develop .#x -c cargo build"
+rewrite "<none>" "mbx build --release"
+rewrite "<none>" "mbx reserve -- cargo build"
+for cmd in "cargo fmt --check" "cargo add serde" "cargo metadata --no-deps" "cargo --version" "cargo tree" "which cargo rustc" \
+  "echo 'x; cargo build'" "bgrep -n 'cargo build' docs" "jj commit -m 'cargo build'" "nix develop -c bgrep cargo test"; do
+  rewrite "<none>" "$cmd"
+  check allow "$cmd"
+done
+bare_cargo() {
+  cmd=$1; n=$((n + 1))
+  out=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$HOOK" 2>&1 >/dev/null); rc=$?
+  case "$rc $out" in "2 "*"mbx build"*) ;; *) fail=$((fail + 1)); printf 'FAIL bare cargo: %s\n  rc=%s %s\n' "$cmd" "$rc" "$out" ;; esac
+}
+SHIM='export PATH="$HOME/Library/Application Support/mbx/bin:$PATH"; '
+SHIM_HOME=$TMP/shim-home; NO_SHIM_HOME=$TMP/no-shim-home
+mkdir -p "$SHIM_HOME/Library/Application Support/mbx/bin" "$NO_SHIM_HOME"
+printf '#!/bin/sh\n' >"$SHIM_HOME/Library/Application Support/mbx/bin/cargo"
+chmod +x "$SHIM_HOME/Library/Application Support/mbx/bin/cargo"
+for typed in "cargo -q build" "cargo --config net.offline=true build" "bash -c \"cargo test -p \$P\"" "echo \"\$(cargo build)\"" \
+  "echo \"\$(cargo test 2>&1)\"" "echo \`cargo build\`" $'cargo test <<EOF\nx\nEOF' $'cat >/dev/null <<\'EOF\'\ncargo build\nEOF\ncargo test' \
+  $'bash <<\'EOF\'\ncargo build\nEOF' "echo 'cargo build' | sh"; do
+  HOME=$SHIM_HOME rewrite "$SHIM$typed" "$typed"
+  HOME=$SHIM_HOME rewrite "<none>" "$SHIM$typed"
+  HOME=$NO_SHIM_HOME bare_cargo "$typed"
+done
+HOME=$SHIM_HOME rewrite "<none>" $'cat >/dev/null <<\'EOF\'\ncargo build\nEOF'
+HOME=$SHIM_HOME shown "shell-guard ran mbx instead of cargo" "cargo -q build"
+for cmd in "echo \"\$(~/.cargo/bin/cargo build)\"" "nix develop -c cargo -q build" "./cargo build" "$SHIM/opt/bin/cargo -q build"; do
+  HOME=$SHIM_HOME bare_cargo "$cmd"
+done
+check deny "cargo build --release"
+check deny "z x && cargo test"
+check allow "mbx build --release"
+COLD="Next time leave out --target-dir and CARGO_TARGET_DIR"
+note "$COLD" "mbx build --target-dir /tmp/t"
+note "$COLD" "cargo build --target-dir=/tmp/t"
+note "$COLD" "CARGO_TARGET_DIR=/tmp/t cargo test"
+note_is "<none>" "mbx build --release"
+note_is "<none>" "mbx run -- --target-dir x"
+shown "shell-guard ran mbx instead of cargo" "cargo build"
 NEXT="shell-guard left this command as typed. Next time"
 for cmd in "curl -s -o /dev/null -w '%{http_code}' http://a" "curl --retry 3 http://a" "python3 app.py" "node app.js" "du -h ." "sh -c 'node x.mjs'"; do
   note "$NEXT" "$cmd"
