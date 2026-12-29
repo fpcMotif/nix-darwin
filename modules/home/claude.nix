@@ -79,6 +79,7 @@ let
     "stately@stately"
     "semguard@semguard"
     "claude-platform@builtin"
+    "elyx@elyx"
     autoresearchPluginId
     convexPluginId
     mattpocockPluginId

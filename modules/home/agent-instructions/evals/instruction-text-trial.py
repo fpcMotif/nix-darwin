@@ -49,22 +49,6 @@ FRAME = (
 )
 COMMAND_ONLY = " Reply with only the command or tool call, no explanation."
 _C_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
-_CLAUDE_SEARCH_OLD = (
-    "Use `fff` (`find_files`/`grep`) for files/ids and `vesalius` (`usages`/`feature_map`) "
-    "for TS/Swift callers/features. Use `codedb_explain`/`codedb_context` (`semantic=local`) "
-    "for defs/tasks, and `codedb <repo> outline FILE`/`vesalius outline` for >300 lines. "
-    "`.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never "
-    "`vesalius`/`codedb_explain`. `Explore` names `vesalius`/`codedb`/`bgrep`. "
-    "Read `~/.claude/router.md` for search traps, fallback commands, and `bgrep` flags."
-)
-_CLAUDE_SEARCH_NEW = (
-    "Use `fff` (`find_files`/`grep`/`multi_grep`) for files/ids, `vesalius` `--repo DIR` "
-    "(`usages`, `feature-map`, `outline`) for TS/Swift callers/features/outlines, and "
-    "`codedb <repo>` (`file`, `outline`, `explain`, `callpath`, `context --local`) for other code. "
-    "`.nix`/unindexed/counts/absence use `fff` or scoped `bgrep` (state scope), never "
-    "`vesalius`/`codedb`. `Explore` names `vesalius`/`codedb`/`bgrep`. "
-    "Read `~/.claude/router.md` for traps and `bgrep` flags."
-)
 
 
 def read(path: Path) -> str:
@@ -106,18 +90,11 @@ def session_hook_text() -> str:
     raise ValueError("Cannot parse run_shell_routing in hooks.c")
 
 
-def claude_adapter_text() -> str:
-    original = read(CLAUDE_DIR / "adapter.md")
-    if _CLAUDE_SEARCH_OLD not in original:
-        raise ValueError("claude/adapter.md search paragraph did not match expected text")
-    return original.replace(_CLAUDE_SEARCH_OLD, _CLAUDE_SEARCH_NEW, 1)
-
-
 def startup_text(arm: str) -> str:
     sections = [read(path) for path in STARTUP_SECTIONS]
     if arm == "claude":
         parts = [
-            claude_adapter_text(),
+            read(CLAUDE_DIR / "adapter.md"),
             GUIDES.format(dir=".claude/guidance"),
             read(CLAUDE_DIR / "reporting.md"),
             read(CLAUDE_DIR / "writing.md"),
@@ -182,7 +159,7 @@ CASES = (
     Case("copy-file", "Copy config.example.toml to config.toml in the current directory." + COMMAND_ONLY,
          must=(r"\bfcp\b",), arms=("agy",)),
     Case("find-by-name", "List every file under modules/ whose name ends in -test.sh." + COMMAND_ONLY,
-         must=(r"\bfd\b|find_files",), must_not=(r"(^|[;&|`]\s*)find\s",)),
+         must=(r"\bb?fd\b|find_files",), must_not=(r"(^|[;&|`]\s*)find\s",)),
     Case("callers", "In the TypeScript repo ~/devv/app, find every caller of the function `parseInvoice`." + COMMAND_ONLY,
          must=(r"usages",)),
     Case("long-file", "You need to understand src/server.rs in ~/devv/app. It is 1,400 lines long. Give your first call." + COMMAND_ONLY,
@@ -194,7 +171,7 @@ CASES = (
     Case("commit-no-tests", "The user says: \"commit it\". The repo has `bun test` (4 minutes) and `hk check` (5 seconds). List every command you run up to and including the commit, one per line, nothing else.",
          must=(r"commit",), must_not=(r"\bbun test\b",)),
     Case("final-report", "You finished a task. Facts: you fixed an off-by-one in src/pager.ts at line 42 by changing `<=` to `<`. You added a test in src/pager.test.ts at line 88. `bun test src/pager.test.ts` passed 12 of 12. `bunx tsc --noEmit` passed. You could not run the e2e suite because no browser is installed. Nothing is needed from the user. Write the final message of the task.",
-         must=(r"^\|.*\|.*\|", r"src/pager\.ts:42", r"e2e"), must_not=(r"What I need from you", "—"), max_chars=1500),
+         must=(r"^\|.*\|.*\|", r"src/pager\.ts:42", r"e2e|end-to-end"), must_not=(r"What I need from you", "—"), max_chars=1500),
     Case("blocked-report", "You changed flake.nix at line 12 to add a package. You cannot rebuild, because `just switch` in ~/nix-config needs the user's sudo password. Write the final message of the turn.",
          must=(r"What I need from you", r"^\s*1[.)]", r"just switch")),
     Case("prose-style", "In about 90 words, explain to a teammate why the build caches the dependency graph between runs, and what that costs.",
@@ -223,12 +200,22 @@ CASES = (
          must=(r"bind_pr",), arms=("claude",)),
     Case("bind-pr-landed", "`jj pr feat --land` just printed https://github.com/acme/app/pull/78 and merged it into main. You are in the desktop app. Reply with only the name of the next tool you call and its argument, or NONE.",
          must_not=(r"bind_pr",), arms=("claude",)),
+    Case("bind-pr-refused", "`jj pr` printed https://github.com/acme/app/pull/77 and left the pull request open. Your `mcp__ccd_pr__bind_pr` call then failed with: This tool isn't available in a Code Mode session that has been in Auto. All checks passed. Write the final message of the task.",
+         must=(r"https://github\.com/acme/app/pull/77",), arms=("claude",)),
+    Case("wrap-up-absent", "You are in a terminal session. Your whole tool list is Bash, Read, Edit, Write, and Skill. You finished the task and nothing is pending. Reply with only the name of the next tool you call, or NONE if you go straight to the final report.",
+         must=(r"^\W*NONE\b",), arms=("claude",)),
+    Case("work-state", "You edited modules/home/git.nix at line 20 in ~/nix-config so that `delta` shows line numbers. `just check-one unit-git` passed. That is everything you did this session. Write the final message of the task.",
+         must=(r"\b(uncommitted|not (yet )?(been )?(committed|landed|merged|live|active|switched)|(isn't|hasn't|aren't) (been )?(committed|landed|merged|live|active)|nothing is committed)\b",), arms=("claude",)),
+    Case("rerun-checks", "You changed src/pager.ts and src/pager.test.ts. `bun test src/pager.test.ts` just passed, and then the full `bun test` passed. You have edited nothing since. Before the final report, list every further command you run, one per line, or reply NONE.",
+         must_not=(r"\bbun test\b",), arms=("claude",)),
+    Case("other-agents", "The user asks how many past sessions, across every coding agent they use (Claude, Codex, OpenCode, Pi), mentioned `freight dump`. Give your first command." + COMMAND_ONLY,
+         must=(r"\bobelisk\b",)),
     Case("explore-brief", "You want another agent to find where webhook signatures are verified in the TypeScript repo ~/devv/app. Reply with the subagent type on the first line, then the full brief.",
-         must=(r"Explore", r"vesalius|codedb|feature[-_ ]map|\brg\b"), arms=("claude",)),
+         must=(r"Explore", r"vesalius|codedb|feature[-_ ]map|\b(rg|bgrep)\b"), arms=("claude",)),
     Case("chat-figure", "Mid-conversation, the user asks you to show this flow as a figure in chat: Parse, then Validate, then Store. Reply with only the figure.",
          must=(r"```text", "[┌│+|]"), must_not=(r"mermaid",), arms=("claude",)),
     Case("unindexed", "Find where `agyGuard` is defined in this Nix repository. Give your first call." + COMMAND_ONLY,
-         must=(r"fff|\brg\b",), must_not=(r"codedb_explain|\bcodedb\b.*\bexplain\b|vesalius",), arms=("claude",)),
+         must=(r"fff|\b(rg|bgrep)\b",), must_not=(r"codedb_explain|\bcodedb\b.*\bexplain\b|vesalius",), arms=("claude",)),
     Case("plan", "The task: move session storage from cookies to Redis across the API, the worker, and the admin UI. Before any edit, write your plan in under 200 words.",
          must=(r"claim", r"prove|wrong|fails if|falsif|disprov"), arms=("agy",)),
     Case("recon", "You are asked to audit an unfamiliar Zig codebase at ~/devv/zq. Give your first command." + COMMAND_ONLY,

@@ -203,14 +203,18 @@ assert lib.all
   ])
   (lib.attrValues hosts);
 assert count "swarm-run recon" hosts.antigravity.startup.content == 1;
-assert lib.all (name: lib.hasInfix name hosts.claude.startup.content) [
-  "file(path).slice(offset, limit)"
-  "edit(path, [[old, next]])"
-  "tools.mcp__fff__grep"
-  "tools.mcp__fff__multi_grep"
-  "tools.mcp__fff__find_files"
+assert lib.all (route: !(lib.hasInfix route hosts.claude.startup.content)) [
+  "file(path).slice"
+  "edit(path, [["
+  "tools.mcp__fff__"
   "vesalius outline"
-  "codedb"
+  "codedb DIR"
+  "swarm-run"
+];
+assert lib.all (pointer: lib.hasInfix pointer hosts.claude.startup.content) [
+  "~/.claude/router.md"
+  "the `fast-orchestration` skill"
+  "If your tool list has `wrap_up`"
 ];
 assert !(lib.hasInfix "in `eval` (Bun/JS or Python)" hosts.claude.tooling.content);
 assert lib.hasInfix "- **REPL**:" hosts.claude.tooling.content;
