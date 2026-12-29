@@ -203,6 +203,7 @@ let
     "Bash(fd:*)"
     "Bash(bfd:*)"
     "Bash(eza:*)"
+    "Bash(blsd:*)"
     "Bash(bat:*)"
     "Bash(rg:*)"
     "Bash(bgrep:*)"

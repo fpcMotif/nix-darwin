@@ -18,5 +18,5 @@ In `eval`, call the mounted MCP globals `fff` (`help://eval/fff`), `codedb` (`he
 - **Known path**: Read the needed span directly; for files >300 lines, outline first (`vesalius.outline` for TS/Swift or `codedb` CLI outline).
 - **File names & identifiers**: Call `fff.find_files`, `fff.grep` (`definitions_only` for declarations), and `fff.multi_grep` with `repo` set to the checkout root; use native `grep` for a single quick check.
 - **Symbols, call chains & task context**: Call `codedb.codedb_explain`, `codedb.codedb_callpath`, and `codedb.codedb_context` (`semantic: "local"`) with `project` set to the checkout root; use `vesalius.usages` / `vesalius.feature_map` or native `lsp` for TS/Swift.
-- **Folder**: `codedb.codedb_list_dir` or `eza --tree -L 2 DIR`.
+- **Folder**: `codedb.codedb_list_dir` or `blsd --tree --depth 2 --gitignore DIR`.
 - **Fallback**: After an MCP call fails, use scoped `bgrep`, `bfd`, `glob`, or direct reads, and name the failure.

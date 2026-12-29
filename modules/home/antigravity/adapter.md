@@ -18,4 +18,4 @@ Issue independent lookups and edits in one turn; stop once answered. Pass an `Ed
 
 ## Shell
 
-- **Shell guard**: Rewrites `cd DIR && CMD`, `cp`, `sed -n 'A,Bp'`, `rg`, `grep -r`, `find DIR -name PAT`, `git init`, `git worktree add`, and `${PIPESTATUS[N]}` in place. Blocks `python`/`pip` (use `uv run`), `curl` (use `ax`), `tsc`/`eslint`/`prettier` (use `bun`), TUI commands, and non-scratchpad shell file writes (use `edit_file`/`write_file`).
+- **Shell guard**: Rewrites `cd DIR && CMD`, `cp`, `sed -n 'A,Bp'`, `ls`/`lsd`/`eza` (keeping `eza` for `-D`, `-f`, `-@`, `-O`, `--git-repos`, `--short-nix`), `rg`, `grep -r`, `find DIR -name PAT`, `git init`, `git worktree add`, and `${PIPESTATUS[N]}` in place. Blocks `python`/`pip` (use `uv run`), `curl` (use `ax`), `tsc`/`eslint`/`prettier` (use `bun`), TUI commands, and non-scratchpad shell file writes (use `edit_file`/`write_file`).

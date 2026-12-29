@@ -82,7 +82,7 @@ let
         && lib.all (name: lib.hasInfix name line) [ "TypeScript" "Python" "Go" "Rust" "Zig" "C" ])
       (lib.splitString "\n" host.startup.content);
   bannedTerms = [ "gemini" "deepwiki" "mgrep" "deep-research" "chezmoi" "dust" ];
-  requiredTools = [ "bfd" "bgrep" "bdu" "bjq" "bawk" "bat" "eza" "procs" "btm" "ax" "delta" "hyperfine" ];
+  requiredTools = [ "bfd" "bgrep" "bdu" "bjq" "bawk" "blsd" "bat" "eza" "procs" "btm" "ax" "delta" "hyperfine" ];
   noModelCache = text: lib.all (term: !(lib.hasInfix term text)) [
     "gpt-"
     "Gemini"

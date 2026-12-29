@@ -5,7 +5,7 @@ Use purpose-built tools when exposed, else fallback.
 | Job | Command |
 | --- | --- |
 | Read span | `bat -pp FILE`, `bat -pp --line-range A:B FILE` |
-| List dir | `eza -la DIR`, `eza --tree -L 2 DIR` |
+| List dir | `blsd -la DIR`, `blsd --tree --depth 2 --gitignore DIR` (`eza` for `-D`, `-f`, `-@`, `-O`, `--git-repos`, `--short-nix`) |
 | Find files | `bfd PATTERN DIR` |
 | Text search | `bgrep -n PAT DIR` |
 | Copy files | `fcp SRC DST` |

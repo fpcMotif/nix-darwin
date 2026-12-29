@@ -39,8 +39,12 @@ check deny  run_command "sed -i '' 's/a/b/' notes.txt"
 check deny  run_command "cat <<'EOF' > notes.txt
 hello
 EOF"
-check allow run_command "eza -la"
-printf '%s' "$LAST" | jq -e 'has("overwrite") | not' >/dev/null || { echo "unexpected overwrite on eza -la"; fail=$((fail + 1)); }
+check allow run_command "blsd -la"
+printf '%s' "$LAST" | jq -e 'has("overwrite") | not' >/dev/null || { echo "unexpected overwrite on blsd -la"; fail=$((fail + 1)); }
+n=$((n + 1))
+check_rewrite "eza --tree -L 2 src" "blsd --tree --gitignore --group-directories-first --depth 2 src"
+check allow run_command "eza -D src"
+printf '%s' "$LAST" | jq -e 'has("overwrite") | not' >/dev/null || { echo "unexpected overwrite on eza -D src"; fail=$((fail + 1)); }
 n=$((n + 1))
 check_rewrite "rg -n foo src/" "bgrep -n foo src/"
 check deny  run_command "$tmp/rg foo src/"
@@ -62,10 +66,10 @@ check_rewrite "find . -name '*.ts'" "bfd -H -I -s -g '*.ts' ."
 check_rewrite "find . -type f" "bfd -H -I -t f -g '*' ."
 check deny  run_command "find . -size +8M"
 check allow run_command "fd -e ts"
-check_rewrite "cd /tmp && ls" "z /tmp && eza"
-check_rewrite "echo hi && cd /tmp && ls" "echo hi && z /tmp && eza"
-check_rewrite "(cd /tmp && ls)" "(z /tmp && eza)"
-check_rewrite "cd '/a' && cd '/b' && ls" "z '/a' && z '/b' && eza"
+check_rewrite "cd /tmp && ls" "z /tmp && blsd"
+check_rewrite "echo hi && cd /tmp && ls" "echo hi && z /tmp && blsd"
+check_rewrite "(cd /tmp && ls)" "(z /tmp && blsd)"
+check_rewrite "cd '/a' && cd '/b' && ls" "z '/a' && z '/b' && blsd"
 check deny  run_command "cd /tmp"
 check allow run_command "z /tmp && ls"
 
