@@ -93,7 +93,7 @@ au_is_glue_drv_name() {
       return 0 ;;
     npm-config-hook|hm-session-vars.sh|set-environment|ca-certificates.crt|\
     martin-auto-switch|*-auto-switch|*.plist|*.json|*.md|*.sh|*.yaml|*.yml|*.zsh|*.toml|*.ts|*.jq|\
-    pstack-skill-*|worktrunk-marker|claude-settings-ownership|\
+    pstack-skill-*|pstack-poteto-mode-scripts|check-playbooks|home-files-builder|worktrunk-marker|claude-settings-ownership|\
     *-config|*-settings|*-keymaps|*-models|*-report|*-report.domain|\
     *-extension-update.domain|python3-*-env|nix.conf|hm-modules-messages|\
     activate-system-start|link|cleanup|launchd|darwin-rebuild|\
@@ -144,15 +144,15 @@ au_vendored_drv_names() {
     # Packages imported from flake inputs have no pkgs/*.nix file.
     printf '%s\n' agent-skill agent-skills claude-code crush oh-my-pi pi
     printf '%s\n' codex droid sourcegraph-amp zed-nightly-bin
-    printf '%s\n' direnv obelisk skill-router tmux
+    printf '%s\n' atuin-agent-plugins direnv fcp iets-classic obelisk skill-router tmux
   } | sort -u
 }
 
 # rust-overlay components unpack rust-lang's prebuilt archives. The match needs
 # the version and target triple, so a from-source nixpkgs rustc-1.98.1 still fails.
 au_is_rust_toolchain_drv_name() {
-  [[ "$1" =~ ^rust-minimal-[0-9.]+$ ]] \
-    || [[ "$1" =~ ^(rustc|cargo|rust-std|rust-src|clippy-preview|rustfmt-preview|rust-analyzer-preview)-[0-9.]+-(aarch64|x86_64)-(apple-darwin|unknown-linux-gnu)$ ]]
+  [[ "$1" =~ ^rust-minimal-[0-9.]+(-nightly-[0-9-]+)?$ ]] \
+    || [[ "$1" =~ ^(rustc|cargo|rust-std|rust-src|clippy-preview|rustfmt-preview|rust-analyzer-preview)-[0-9.]+(-nightly-[0-9-]+)?-(aarch64|x86_64)-(apple-darwin|unknown-linux-gnu)$ ]]
 }
 
 # Flagging only known offenders would let a new compile pass silently.

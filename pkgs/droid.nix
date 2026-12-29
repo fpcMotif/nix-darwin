@@ -6,7 +6,7 @@
 }:
 
 let
-  version = "1.39.0";
+  version = "1.42.0";
   x64BaselineVersion = "1.34.0";
 
   # Factory publishes per-platform binary-only npm packages. These URLs are pinned to
@@ -15,7 +15,7 @@ let
   sources = {
     "aarch64-darwin" = {
       url = "https://registry.npmjs.org/@factory/cli-darwin-arm64/-/cli-darwin-arm64-${version}.tgz";
-      hash = "sha256-3MxtHAeXiia3RSt4pQSq+kX+woB3if5mAE6duUM8y4U=";
+      hash = "sha256-JU3v3cc43jMVh8NPMbVuasRXpUBrhDctfJQclUPXcng=";
     };
     "x86_64-darwin" = {
       url = "https://registry.npmjs.org/@factory/cli-darwin-x64-baseline/-/cli-darwin-x64-baseline-${x64BaselineVersion}.tgz";
@@ -24,7 +24,7 @@ let
     };
     "aarch64-linux" = {
       url = "https://registry.npmjs.org/@factory/cli-linux-arm64/-/cli-linux-arm64-${version}.tgz";
-      hash = "sha256-I36qUxK1aqHbMNA6kr6Jn93fhXyuUZbCnrCotwRiTZI=";
+      hash = "sha256-fv8N6tNdvifwHmT0D4OuKy+pEciyLMG1Isd0c35fPOw=";
     };
     "x86_64-linux" = {
       url = "https://registry.npmjs.org/@factory/cli-linux-x64-baseline/-/cli-linux-x64-baseline-${x64BaselineVersion}.tgz";
