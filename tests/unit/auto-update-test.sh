@@ -14,7 +14,7 @@ fail() { echo "auto-update-test: $*" >&2; exit 1; }
 
 has_word() {
   local word=$1 newline_separated_list=$2
-  printf '%s\n' "$newline_separated_list" | grep -qxF "$word"
+  grep -qxF "$word" <<<"$newline_separated_list"
 }
 
 lacks_word() {
@@ -414,17 +414,17 @@ if [ -n "$github_dir" ]; then
       *) fail "auto-update.yml compares AU_BUMP_MODE to '$literal', which au_bump_mode never prints" ;;
     esac
   done <<<"$mode_literals"
-  guard_line=$(grep -nF 'guard-source-builds' "$github_dir/workflows/build.yml" | head -1 | cut -d: -f1)
+  guard_line=$(grep -nF -m1 'guard-source-builds' "$github_dir/workflows/build.yml" | cut -d: -f1)
   [ -n "$guard_line" ] || fail "build.yml lacks the source-build guard step"
-  sys_line=$(grep -nF 'Build darwinConfigurations.f' "$github_dir/workflows/build.yml" | head -1 | cut -d: -f1)
+  sys_line=$(grep -nF -m1 'Build darwinConfigurations.f' "$github_dir/workflows/build.yml" | cut -d: -f1)
   [ -n "$sys_line" ] || fail "build.yml lacks the darwinConfigurations.f build step"
   [ "$guard_line" -lt "$sys_line" ] \
     || fail "source-build guard must run BEFORE the full system build (guard:$guard_line build:$sys_line)"
 fi
 
 if [ -n "$pkgs_dir" ] && [ -n "$scripts_dir" ]; then
-  nix_url=$(grep -oE 'releases/download/v?\$\{version\}' "$pkgs_dir/fff-mcp.nix" | head -1)
-  sh_url=$(grep -oE 'releases/download/v?\$\{latest\}' "$scripts_dir/update-fff-mcp.sh" | head -1)
+  nix_url=$(grep -oE -m1 'releases/download/v?\$\{version\}' "$pkgs_dir/fff-mcp.nix")
+  sh_url=$(grep -oE -m1 'releases/download/v?\$\{latest\}' "$scripts_dir/update-fff-mcp.sh")
   [ -n "$nix_url" ] || fail "pkgs/fff-mcp.nix has no releases/download/\${version} URL"
   [ -n "$sh_url" ] || fail "update-fff-mcp.sh has no releases/download/\${latest} URL"
   [ "${nix_url%"\${version}"}" = "${sh_url%"\${latest}"}" ] \

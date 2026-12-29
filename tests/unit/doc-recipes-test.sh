@@ -15,7 +15,7 @@ fail=0
 while IFS= read -r doc; do
   [ -f "$root/$doc" ] || continue
   while IFS=: read -r line name; do
-    if ! printf '%s\n' "$recipes" | grep -qxF "$name"; then
+    if ! grep -qxF "$name" <<<"$recipes"; then
       echo "$doc:$line names \`just $name\`, which the justfile does not define" >&2
       fail=1
     fi

@@ -225,9 +225,9 @@ commit_b=$(in_dir "$jj_repo" jj log --no-graph -r 'b@' -T commit_id)
 [ "$commit_a" != "$commit_b" ] || fail "two workspaces share one working-copy commit"
 files_a=$(in_dir "$jj_repo" jj file list -r 'a@')
 files_b=$(in_dir "$jj_repo" jj file list -r 'b@')
-printf '%s\n' "$files_a" | grep -qxF only-a.txt || fail "workspace a lost its own file"
-printf '%s\n' "$files_a" | grep -qxF only-b.txt && fail "workspace a recorded workspace b's file"
-printf '%s\n' "$files_b" | grep -qxF only-a.txt && fail "workspace b recorded workspace a's file"
+grep -qxF only-a.txt <<<"$files_a" || fail "workspace a lost its own file"
+grep -qxF only-b.txt <<<"$files_a" && fail "workspace a recorded workspace b's file"
+grep -qxF only-a.txt <<<"$files_b" && fail "workspace b recorded workspace a's file"
 [ ! -e "$work/jjrepo.a/only-b.txt" ] || fail "workspace b's file appeared in workspace a"
 pass "two JJ workspaces keep independent files and working-copy commits"
 
