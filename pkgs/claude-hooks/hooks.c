@@ -242,13 +242,13 @@ static int run_shell_routing(const JVal *root, bool codex_mode) {
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for reads (avoid bare cat on files). "
         "Bash starts in the session directory: write each command bare, with relative paths. "
         "Use bdu -d 1 DIR for disk usage. shell-guard "
-        "rewrites cat->bat -pp (long files are denied), cd->z, grep -r->bgrep, curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, fd->bfd, find DIR -name PAT->bfd, "
+        "rewrites cat->bat -pp (long files are denied), cd->z, grep -r->bgrep, curl->ax, curl | sh->ax | bashka, cp->fcp, sed -n->bat, rg->bgrep, fd->bfd, find DIR -name PAT->bfd, ls/eza/lsd->blsd, "
         "zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra flags are denied: "
         "run jj git init --colocate or jj workspace add). It denies sed -i (use apply_patch)."
       : "Edit/Write for file edits (scratchpad writes allowed); uv run for Python, bun for JS scripts; "
         "jj/jj pr in jj repos; Search or bat -pp -r A:B for long reads. "
         "Type these directly: 'bgrep -n PAT DIR' to search (skips ignored files), 'bfd -g GLOB DIR' to find files, "
-        "'eza -la DIR' to list, 'fcp SRC DST' to copy files or folders (no flags), 'z DIR' to change directory. "
+        "'blsd -la DIR' or 'blsd --tree --depth 2 --gitignore DIR' to list (keep eza for -D/-f/-@/-O/--git-repos/--short-nix), 'fcp SRC DST' to copy files or folders (no flags), 'z DIR' to change directory. "
         "Bash starts in the session directory: write each command bare, with relative paths. "
         "shell-guard rewrites and runs curl->ax, curl | sh->ax | bashka, sed -n->bat, du -sh->bdu -sh, "
         "zsh PIPESTATUS, and plain git init and git worktree add (quoted paths or extra "
@@ -3237,6 +3237,91 @@ static bool redirects_stderr_only(const char *raw) {
   return strncmp(raw, "2>", 2) == 0;
 }
 
+static bool blsd_takes_lsd(const char *cmd, size_t start) {
+  char *seg = xstrdup_n(cmd + start, segment_end(cmd, start) - start);
+  bool unsupported = re_match_line(seg, "[[:space:]](-[A-Za-z0-9]*Z|--context|--date(=|[[:space:]]+)locale)([=[:space:]]|$)", 0);
+  free(seg);
+  return !unsupported;
+}
+
+static bool is_digits_str(const char *s) {
+  if (!s || !s[0]) return false;
+  for (size_t i = 0; s[i]; i++) {
+    if (!isdigit((unsigned char)s[i])) return false;
+  }
+  return true;
+}
+
+static bool is_when_val(const char *s) {
+  return s && (strcmp(s, "always") == 0 || strcmp(s, "auto") == 0 || strcmp(s, "never") == 0);
+}
+
+static bool push_pipe_globs(StrList *out, const char *val) {
+  if (!val || !val[0]) return false;
+  const char *p = val;
+  for (;;) {
+    const char *bar = strchr(p, '|');
+    size_t len = bar ? (size_t)(bar - p) : strlen(p);
+    if (len == 0) return false;
+    char *part = xstrdup_n(p, len);
+    strlist_push(out, sh_quote(part));
+    free(part);
+    if (!bar) break;
+    p = bar + 1;
+  }
+  return true;
+}
+
+static void append_blsd_long_flags(Buf *o, bool bytes_size, bool iso_date, bool on_i, bool on_n, bool on_git) {
+  buf_put(o, " --permission octal");
+  buf_put(o, bytes_size ? " --size bytes" : " --size short");
+  if (iso_date) buf_put(o, " --date iso");
+  buf_put(o, " --blocks ");
+  if (on_i) buf_put(o, "inode,");
+  buf_put(o, "permission,");
+  if (on_n) buf_put(o, "user,group,");
+  buf_put(o, "size,date,");
+  if (on_git) buf_put(o, "git,");
+  buf_put(o, "name");
+}
+
+static bool is_eza_only_seg(const char *seg) {
+  static const char *const eza_long[] = {
+    "only-dirs", "only-files", "show-symlinks", "follow-symlinks", "extended", "flags", "mounts", "context",
+    "git-repos", "git-repos-no-status", "short-nix", "loc", "code", "color-scale", "color-scale-mode",
+    "smart-group", "across", "modified", "accessed", "changed", "created", "absolute", "stdin",
+    "octal-permissions", "links", "binary", "blocksize", "group", "version", "help", NULL
+  };
+  StrList raws, vals;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  bool hit = false;
+  if (!split_tokens_q(seg, strlen(seg), &raws, &vals)) goto done;
+  for (size_t i = 1; i < vals.len && !hit; i++) {
+    const char *v = vals.items[i];
+    if (strcmp(v, "--") == 0) break;
+    if (v[0] != '-' || !v[1]) continue;
+    if (v[1] == '-') {
+      const char *eq = strchr(v + 2, '=');
+      char *key = eq ? xstrdup_n(v + 2, (size_t)(eq - (v + 2))) : xstrdup(v + 2);
+      hit = str_in(key, eza_long);
+      free(key);
+    } else {
+      for (size_t k = 1; v[k]; k++) {
+        if (strchr("LIwst", v[k]) != NULL) break;
+        if (strchr("Df@OMZxmuUHSgobv?", v[k]) != NULL) {
+          hit = true;
+          break;
+        }
+      }
+    }
+  }
+done:
+  strlist_free(&raws);
+  strlist_free(&vals);
+  return hit;
+}
+
 static char *rewrite_ls_at(const char *cmd, size_t start, size_t *end) {
   size_t len = *end - start;
   if (strncmp(cmd + start, "ls", 2) != 0 || (len > 2 && !isspace((unsigned char)cmd[start + 2]))) return NULL;
@@ -3277,23 +3362,27 @@ static char *rewrite_ls_at(const char *cmd, size_t start, size_t *end) {
   }
   if ((on['t'] && on['S']) || (on['d'] && on['R'])) goto done;
 
+  bool has_all = on['a'] || on['A'];
   Buf shorts, o;
   buf_init(&shorts);
   if (on['l']) buf_putc(&shorts, 'l');
-  if (on['a'] || on['A']) buf_putc(&shorts, 'a');
+  if (has_all) buf_putc(&shorts, 'A');
   if (on['d']) buf_putc(&shorts, 'd');
   if (on['R']) buf_putc(&shorts, 'R');
   if (on['1'] && !on['l']) buf_putc(&shorts, '1');
-  if (on['l'] && !on['h']) buf_putc(&shorts, 'B');
+  if (on['F']) buf_putc(&shorts, 'F');
+  else if (on['l']) buf_putc(&shorts, 'p');
+  if (on['L']) buf_putc(&shorts, 'L');
+  if (on['t']) buf_putc(&shorts, 't');
+  if (on['S']) buf_putc(&shorts, 'S');
+  if (on['r']) buf_putc(&shorts, 'r');
   buf_init(&o);
-  buf_put(&o, "eza");
+  buf_put(&o, "blsd");
   if (shorts.len) buf_printf(&o, " -%s", shorts.data);
-  if (on['F']) buf_put(&o, " --classify=always");
-  if (on['L']) buf_put(&o, " --dereference");
-  if (on['T'] && on['l']) buf_put(&o, " --time-style=full-iso");
-  if (on['t']) buf_put(&o, on['r'] ? " --sort=modified" : " --sort=age");
-  else if (on['S']) buf_put(&o, on['r'] ? " --sort=size" : " --sort=size --reverse");
-  else if (on['r']) buf_put(&o, " --reverse");
+  if (on['l']) append_blsd_long_flags(&o, !on['h'], !on['T'], false, false, false);
+  if (on['l'] && !on['t'] && !on['S'] && !on['d']) buf_put(&o, " --group-directories-first");
+  if (on['R'] && !has_all) buf_put(&o, " --gitignore");
+  else if (on['R'] && has_all) buf_put(&o, " -I .git -I .jj");
   for (size_t i = 0; i < rest.len; i++) buf_printf(&o, " %s", rest.items[i]);
   buf_free(&shorts);
   out = buf_take(&o);
@@ -3301,6 +3390,229 @@ static char *rewrite_ls_at(const char *cmd, size_t start, size_t *end) {
 done:
   strlist_free(&raws);
   strlist_free(&vals);
+  strlist_free(&rest);
+  return out;
+}
+
+static char *rewrite_eza_at(const char *cmd, size_t start, size_t *end) {
+  size_t len = *end - start;
+  if (strncmp(cmd + start, "eza", 3) != 0 || (len > 3 && !isspace((unsigned char)cmd[start + 3]))) return NULL;
+  if (has_substitution(cmd + start, len) || !output_is_read_whole(cmd, start, *end)) return NULL;
+  StrList raws, vals, ignores, rest;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  strlist_init(&ignores);
+  strlist_init(&rest);
+  char *out = NULL;
+  char *depth_arg = NULL;
+  char *width_arg = NULL;
+  bool on_l = false, on_A = false, on_1 = false, on_d = false, on_R = false, on_T = false;
+  bool on_r = false, on_i = false, on_n = false, on_F = false, on_L = false, on_N = false;
+  bool on_bytes = false, on_grid = false, on_total = false, on_git = false, on_gitignore = false;
+  bool on_nosym = false, on_header = false, end_opts = false;
+  int a_count = 0;
+  const char *group_dirs = NULL, *color_when = NULL, *icon_when = NULL, *link_when = NULL, *ind_style = NULL;
+  if (!split_tokens_q(cmd + start, len, &raws, &vals)) goto done;
+  for (size_t i = 1; i < raws.len; i++) {
+    const char *raw = raws.items[i];
+    const char *v = vals.items[i];
+    if (tok_is_redirect(raw)) {
+      if (!redirects_stderr_only(raw)) goto done;
+      strlist_push(&rest, xstrdup(raw));
+      if (tok_is_bare_redirect(raw) && i + 1 < raws.len) strlist_push(&rest, xstrdup(raws.items[++i]));
+      continue;
+    }
+    if (end_opts || v[0] != '-' || !v[1]) {
+      strlist_push(&rest, xstrdup(raw));
+      continue;
+    }
+    if (strcmp(v, "--") == 0) {
+      end_opts = true;
+      strlist_push(&rest, xstrdup(raw));
+      continue;
+    }
+    if (v[1] == '-') {
+      const char *eq = strchr(v + 2, '=');
+      size_t klen = eq ? (size_t)(eq - (v + 2)) : strlen(v + 2);
+      const char *ev = eq ? eq + 1 : NULL;
+      if (klen == 0) goto done;
+      char *key = xstrdup_n(v + 2, klen);
+      bool ok = true;
+      if (!ev && strcmp(key, "long") == 0) on_l = true;
+      else if (!ev && strcmp(key, "all") == 0) a_count++;
+      else if (!ev && strcmp(key, "almost-all") == 0) on_A = true;
+      else if (!ev && strcmp(key, "oneline") == 0) on_1 = true;
+      else if (!ev && strcmp(key, "grid") == 0) on_grid = true;
+      else if (!ev && strcmp(key, "recurse") == 0) on_R = true;
+      else if (!ev && strcmp(key, "tree") == 0) on_T = true;
+      else if (!ev && strcmp(key, "treat-dirs-as-files") == 0) on_d = true;
+      else if (!ev && strcmp(key, "dereference") == 0) on_L = true;
+      else if (!ev && strcmp(key, "reverse") == 0) on_r = true;
+      else if (!ev && strcmp(key, "inode") == 0) on_i = true;
+      else if (!ev && strcmp(key, "numeric") == 0) on_n = true;
+      else if (!ev && strcmp(key, "bytes") == 0) on_bytes = true;
+      else if (!ev && strcmp(key, "total-size") == 0) on_total = true;
+      else if (!ev && strcmp(key, "group-directories-first") == 0) group_dirs = "first";
+      else if (!ev && strcmp(key, "group-directories-last") == 0) group_dirs = "last";
+      else if (!ev && strcmp(key, "git-ignore") == 0) on_gitignore = true;
+      else if (!ev && strcmp(key, "git") == 0) on_git = true;
+      else if (!ev && strcmp(key, "no-quotes") == 0) on_N = true;
+      else if (!ev && strcmp(key, "no-symlinks") == 0) on_nosym = true;
+      else if (!ev && strcmp(key, "header") == 0) on_header = true;
+      else if (strcmp(key, "color") == 0 || strcmp(key, "icons") == 0 || strcmp(key, "hyperlink") == 0 ||
+               strcmp(key, "classify") == 0) {
+        const char *w = ev;
+        if (!w) {
+          if (i + 1 < raws.len && is_when_val(vals.items[i + 1])) w = vals.items[++i];
+          else if (i + 1 == raws.len || vals.items[i + 1][0] == '-') w = "always";
+          else ok = false;
+        } else if (!is_when_val(w)) {
+          ok = false;
+        }
+        if (ok) {
+          if (strcmp(key, "color") == 0) color_when = w;
+          else if (strcmp(key, "icons") == 0) icon_when = w;
+          else if (strcmp(key, "hyperlink") == 0) link_when = w;
+          else if (strcmp(w, "always") == 0) on_F = true;
+          else if (strcmp(w, "never") == 0) ind_style = "none";
+          else ok = false;
+        }
+      } else if (strcmp(key, "level") == 0 || strcmp(key, "width") == 0 || strcmp(key, "ignore-glob") == 0) {
+        const char *val = ev;
+        const char *vraw = raw;
+        if (!val) {
+          if (i + 1 >= raws.len) ok = false;
+          else {
+            vraw = raws.items[++i];
+            val = vals.items[i];
+          }
+        }
+        if (ok && strchr(vraw, '$') != NULL) ok = false;
+        if (ok && strcmp(key, "level") == 0) {
+          if (!is_digits_str(val)) ok = false;
+          else {
+            free(depth_arg);
+            depth_arg = xstrdup(val);
+          }
+        } else if (ok && strcmp(key, "width") == 0) {
+          if (!is_digits_str(val)) ok = false;
+          else {
+            free(width_arg);
+            width_arg = xstrdup(val);
+          }
+        } else if (ok) {
+          ok = push_pipe_globs(&ignores, val);
+        }
+      } else {
+        ok = false;
+      }
+      free(key);
+      if (!ok) goto done;
+      continue;
+    }
+    for (size_t k = 1; v[k]; k++) {
+      char c = v[k];
+      if (c == 'l') on_l = true;
+      else if (c == 'a') a_count++;
+      else if (c == 'A') on_A = true;
+      else if (c == '1') on_1 = true;
+      else if (c == 'd') on_d = true;
+      else if (c == 'R') on_R = true;
+      else if (c == 'T') on_T = true;
+      else if (c == 'r') on_r = true;
+      else if (c == 'i') on_i = true;
+      else if (c == 'n') on_n = true;
+      else if (c == 'F') {
+        if (!v[k + 1] && i + 1 < raws.len && is_when_val(vals.items[i + 1])) {
+          const char *w = vals.items[++i];
+          if (strcmp(w, "always") == 0) on_F = true;
+          else if (strcmp(w, "never") == 0) ind_style = "none";
+          else goto done;
+        } else {
+          on_F = true;
+        }
+      } else if (c == 'X') on_L = true;
+      else if (c == 'B') on_bytes = true;
+      else if (c == 'G') on_grid = true;
+      else if (c == 'h') on_header = true;
+      else if (c == 'L' || c == 'w' || c == 'I') {
+        const char *val = v[k + 1] ? v + k + 1 : NULL;
+        const char *vraw = raw;
+        if (!val) {
+          if (i + 1 >= raws.len) goto done;
+          vraw = raws.items[++i];
+          val = vals.items[i];
+        }
+        if (strchr(vraw, '$') != NULL) goto done;
+        if (c == 'L') {
+          if (!is_digits_str(val)) goto done;
+          free(depth_arg);
+          depth_arg = xstrdup(val);
+        } else if (c == 'w') {
+          if (!is_digits_str(val)) goto done;
+          free(width_arg);
+          width_arg = xstrdup(val);
+        } else if (!push_pipe_globs(&ignores, val)) {
+          goto done;
+        }
+        break;
+      } else {
+        goto done;
+      }
+    }
+  }
+  if ((on_R && (on_d || on_T)) || (on_git && !on_l) || (depth_arg && !on_T && !on_R)) goto done;
+  if (on_n) on_l = true;
+
+  bool has_all = a_count > 0 || on_A;
+  bool use_gitignore = on_gitignore || ((on_T || on_R) && !has_all);
+  bool filter_vcs_dirs = (on_T || on_R) && has_all && a_count < 2;
+  const char *eff_group = group_dirs ? group_dirs : ((on_T || (on_l && !on_d)) ? "first" : NULL);
+
+  Buf shorts, o;
+  buf_init(&shorts);
+  if (on_l) buf_putc(&shorts, 'l');
+  if (a_count >= 2) buf_putc(&shorts, 'a');
+  else if (has_all) buf_putc(&shorts, 'A');
+  if (on_d) buf_putc(&shorts, 'd');
+  if (on_R) buf_putc(&shorts, 'R');
+  if (on_1 && !on_l && !on_grid && !on_T) buf_putc(&shorts, '1');
+  if (on_r) buf_putc(&shorts, 'r');
+  if (on_i && !on_l) buf_putc(&shorts, 'i');
+  if (on_n) buf_putc(&shorts, 'n');
+  if (on_F) buf_putc(&shorts, 'F');
+  else if (on_l && !ind_style) buf_putc(&shorts, 'p');
+  if (on_L) buf_putc(&shorts, 'L');
+  if (on_N) buf_putc(&shorts, 'N');
+  buf_init(&o);
+  buf_put(&o, "blsd");
+  if (shorts.len) buf_printf(&o, " -%s", shorts.data);
+  if (on_T) buf_put(&o, " --tree");
+  else if (on_grid) buf_put(&o, " --grid");
+  if (on_l) append_blsd_long_flags(&o, on_bytes, true, on_i, on_n, on_git);
+  if (on_total) buf_put(&o, " --total-size");
+  if (use_gitignore) buf_put(&o, " --gitignore");
+  if (on_nosym) buf_put(&o, " --no-symlink");
+  if (on_header) buf_put(&o, " --header");
+  if (eff_group) buf_put(&o, strcmp(eff_group, "first") == 0 ? " --group-directories-first" : " --group-dirs last");
+  if (ind_style) buf_printf(&o, " --indicator-style %s", ind_style);
+  if (color_when) buf_printf(&o, " --color %s", color_when);
+  if (icon_when) buf_printf(&o, " --icon %s", icon_when);
+  if (link_when) buf_printf(&o, " --hyperlink %s", link_when);
+  if (depth_arg) buf_printf(&o, " --depth %s", depth_arg);
+  if (width_arg) buf_printf(&o, " -w %s", width_arg);
+  if (filter_vcs_dirs) buf_put(&o, " -I .git -I .jj");
+  for (size_t i = 0; i < ignores.len; i++) buf_printf(&o, " -I %s", ignores.items[i]);
+  for (size_t i = 0; i < rest.len; i++) buf_printf(&o, " %s", rest.items[i]);
+  buf_free(&shorts);
+  out = buf_take(&o);
+
+done:
+  free(depth_arg);
+  free(width_arg);
+  strlist_free(&raws);
+  strlist_free(&vals);
+  strlist_free(&ignores);
   strlist_free(&rest);
   return out;
 }
@@ -5060,7 +5372,13 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
 
       cmd = rename_cmd_word(cmd, "rg", "bgrep", NULL, "rg -> bgrep", &rewrites);
       cmd = rewrite_segments(cmd, rewrite_du_at, "du -s -> bdu -s", &rewrites);
-      cmd = rewrite_segments(cmd, rewrite_ls_at, "ls -> eza", &rewrites);
+      cmd = rewrite_segments(cmd, rewrite_ls_at,
+                             "ls -> blsd; next time use blsd directly (keep eza for -D/-f/-@/-O/--git-repos/--short-nix)",
+                             &rewrites);
+      cmd = rewrite_segments(cmd, rewrite_eza_at,
+                             "eza -> blsd; next time use blsd directly (keep eza for -D/-f/-@/-O/--git-repos/--short-nix)",
+                             &rewrites);
+      cmd = rename_cmd_word(cmd, "lsd", "blsd", blsd_takes_lsd, "lsd -> blsd", &rewrites);
       cmd = rewrite_segments(cmd, rewrite_find_at, "find -> bfd", &rewrites);
 
       cmd = rename_cmd_word(cmd, "fd", "bfd", bfd_takes, "fd -> bfd", &rewrites);
@@ -5567,6 +5885,11 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         rc = 2;
         goto done;
       }
+      if (strcmp(fw, "tree") == 0) {
+        (void)nudge("list trees with 'blsd --tree --depth 2 --gitignore DIR'.");
+      } else if (strcmp(fw, "eza") == 0 && !is_eza_only_seg(seg)) {
+        (void)nudge("list with 'blsd -la DIR' or 'blsd --tree --depth 2 --gitignore DIR' (keep eza for -D/-f/-@/-O/--git-repos/--short-nix).");
+      }
     }
 
     free(fw);
@@ -5829,8 +6152,7 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         if (i) buf_put(&why, ", ");
         buf_put(&why, rewrites.items[i]);
       }
-      bool only_ls = rewrites.len == 1 && strcmp(rewrites.items[0], "ls -> eza") == 0;
-      if (rewrote && !only_ls) {
+      if (rewrote) {
         buf_printf(&ctx, "shell-guard rewrote this command (%s) and ran ", why.data ? why.data : "");
         put_changed_part(&ctx, orig_cmd, cmd);
       }
