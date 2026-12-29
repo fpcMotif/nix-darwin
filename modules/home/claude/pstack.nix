@@ -480,7 +480,7 @@ let
         "Run `bgrep -n PAT DIR` (or `mcp_fff_grep`) to search file contents and `fd` (or `mcp_fff_find_files`) to find files via `run_command`"
         "`search_web` or `ax URL` via `run_command`"
         "or `agent-checkout create-many` paths named in `Prompt` (JJ workspaces in `.jj` repos)"
-        "use `Workspace: \"share\"` or `agent-checkout create-many` for writing workers"
+        "use `agent-checkout create-many` for writing workers in `.jj` repos, where `Workspace: \"share\"` fails, and `Workspace: \"share\"` in Git-only repos"
         "pass it anything that `gh` or `ax` has to fetch"
       ];
       rewritten = lib.replaceStrings from to raw;

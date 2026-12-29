@@ -7017,6 +7017,24 @@ static void agy_snapshot(const char *cwd) {
   buf_free(&msg);
 }
 
+static bool runs_tui(const char *cmd) {
+  regex_t re;
+  if (regcomp(&re, "(^|[;&|(])[[:space:]]*(btm|top|htop|less|more|watch|vi|vim|nvim)([[:space:]]|$)",
+              REG_EXTENDED | REG_NEWLINE) != 0) return false;
+  char *code = strip_heredocs(cmd);
+  regmatch_t m[3];
+  size_t off = 0;
+  bool hit = false;
+  while (!hit && code[off] && regexec(&re, code + off, 3, m, off ? REG_NOTBOL : 0) == 0) {
+    size_t at = off + (size_t)m[2].rm_so;
+    hit = !offset_in_quotes(code, at);
+    off = at + 1;
+  }
+  regfree(&re);
+  free(code);
+  return hit;
+}
+
 static int run_agy_guard(const JVal *root, int argc, char **argv) {
   if (!root) return agy_allow();
   const char *ev = jobj_str(root, "hookEventName");
@@ -7092,7 +7110,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
   const char *cmd = jobj_str(targs, "CommandLine");
   if (!cmd || !cmd[0]) return agy_allow();
 
-  if (re_match_line(cmd, "(^|[;&|(]|&&|\\|\\|)[[:space:]]*(btm|top|htop|less|more|watch|vi|vim|nvim)([[:space:]]|$)", 0)) {
+  if (runs_tui(cmd)) {
     agy_deny("Interactive TUI blocked; use one-shot: 'procs --sortd cpu | head -n 20', 'bat -pp -r A:B FILE'.");
     return 0;
   }

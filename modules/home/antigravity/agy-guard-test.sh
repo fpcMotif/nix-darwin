@@ -86,6 +86,16 @@ fi
 check deny  run_command "cd /tmp && sed -i '' 's/a/b/' notes.txt"
 printf '%s' "$LAST" | jq -e 'has("overwrite") | not' >/dev/null || { echo "unexpected overwrite on still-denied cmd"; fail=$((fail + 1)); }
 n=$((n + 1))
+check deny  run_command "git log | less"
+check deny  run_command "echo 'a (top 5)' && top"
+check deny  run_command "eza -la
+vim notes.txt"
+check allow run_command "echo '=== slowest (top 5) ==='"
+check allow run_command 'bun -e "console.log(\"=== rows (top 5) ===\")"'
+check allow run_command "uv run - <<'PY'
+top = sorted([3, 1])
+print(top)
+PY"
 check deny  run_command "curl https://x.test"
 check allow run_command "AX_FAILED=1 curl https://x.test"
 check allow edit_file   ""
