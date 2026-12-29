@@ -5738,6 +5738,51 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         }
       }
       buf_free(&gh_cmd);
+    } else if (strcmp(w0, "jj") == 0) {
+      size_t wi = 1;
+      while (wi < words.len) {
+        const char *opt = words.items[wi];
+        if ((strcmp(opt, "-R") == 0 || strcmp(opt, "--repository") == 0 ||
+             strcmp(opt, "--at-operation") == 0 || strcmp(opt, "--at-op") == 0 ||
+             strcmp(opt, "--config") == 0 || strcmp(opt, "--config-file") == 0 ||
+             strcmp(opt, "--color") == 0 || strcmp(opt, "--when") == 0) &&
+            wi + 1 < words.len) {
+          wi += 2;
+        } else if (opt[0] == '-') {
+          wi += 1;
+        } else {
+          break;
+        }
+      }
+      const char *sub1 = (wi < words.len) ? words.items[wi] : "";
+      const char *sub2 = (wi + 1 < words.len) ? words.items[wi + 1] : "";
+      if (strcmp(sub1, "workspace") == 0 && strcmp(sub2, "add") == 0) {
+        const char *dest = NULL;
+        size_t k = wi + 2;
+        while (k < words.len) {
+          const char *arg = words.items[k];
+          if ((strcmp(arg, "--name") == 0 || strcmp(arg, "-r") == 0 ||
+               strcmp(arg, "--revision") == 0 || strcmp(arg, "--sparse-patterns") == 0) &&
+              k + 1 < words.len) {
+            k += 2;
+          } else if (arg[0] == '-') {
+            k += 1;
+          } else {
+            dest = arg;
+            break;
+          }
+        }
+        if (dest &&
+            (strcmp(dest, "/tmp") == 0 || strncmp(dest, "/tmp/", 5) == 0 ||
+             strcmp(dest, "/private/tmp") == 0 || strncmp(dest, "/private/tmp/", 13) == 0)) {
+          buf_put(deny_out,
+                  "jj workspace add under /tmp denied. Use 'jj new trunk()' for single-agent work, or 'agent-checkout create-many' / '../REPO.NAME' for parallel checkouts.");
+          strlist_free(&words);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
+      }
     }
     strlist_free(&words);
   }
