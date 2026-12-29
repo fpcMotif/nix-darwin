@@ -170,3 +170,132 @@ end)
 
 -- ── rex-agents-hud: agent switcher & floating HUD (https://github.com/justinyanme/rex-agents-hud) ──
 load_if_exists(rex_config_dir .. "/rex-agents-hud/init.lua")
+
+rex.set("resume.trust.agy", {
+  command = { "agy", { "--resume", "--conversation", "-r" }, rex.match.uuid },
+  flags = {
+    ["--model"] = { "keep", values = 1 },
+    ["--effort"] = { "keep", values = 1 },
+    ["--mode"] = { "keep", values = 1 },
+    ["--add-dir"] = { "keep", values = 1 },
+    ["--project"] = { "keep", values = 1 },
+    ["--agent"] = { "keep", values = 1 },
+    ["--settings"] = { "keep", values = 1 },
+    ["--dangerously-skip-permissions"] = "keep",
+    ["--sandbox"] = "keep",
+    ["--remote-control"] = "keep",
+    ["--remote-agent"] = "keep",
+    ["--no-server"] = "keep",
+    ["--continue"] = "drop",
+    ["-c"] = "drop",
+  },
+  except = { "acp", "agent", "agents", "agentview", "changelog" },
+})
+
+rex.set("resume.trust.ssh", {
+  command = { "ssh", rex.match.any },
+  flags = {
+    ["-A"] = "keep",
+    ["-p"] = { "keep", values = 1 },
+    ["-i"] = { "keep", values = 1 },
+    ["-J"] = { "keep", values = 1 },
+  },
+  detect = true,
+})
+
+local function shell_quote(s)
+  return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+local quick_agents = {
+  { id = "agy", title = "Antigravity (agy)", subtitle = "Start agy in split", argv = { "agy" } },
+  { id = "agy_plan", title = "Antigravity (plan)", subtitle = "Start agy --mode plan in split", argv = { "agy", "--mode", "plan" } },
+  { id = "claude", title = "Claude Code", subtitle = "Start claude in split", argv = { "claude" } },
+  { id = "codex", title = "Codex CLI", subtitle = "Start codex in split", argv = { "codex" } },
+  { id = "pi", title = "Pi", subtitle = "Start pi in split", argv = { "pi" } },
+  { id = "plannotator_review", title = "Plannotator Review", subtitle = "Start plannotator review in split", argv = { "plannotator", "review" } },
+}
+
+rex.action{
+  name = "quick_agent_launch",
+  title = "Agents: Quick Launch in Split…",
+  category = "Agents",
+  run = function(ctx)
+    local items = {}
+    local by_id = {}
+    for _, item in ipairs(quick_agents) do
+      items[#items + 1] = { id = item.id, title = item.title, subtitle = item.subtitle }
+      by_id[item.id] = item.argv
+    end
+    local choice = rex.ui.pick{
+      title = "Launch agent",
+      placeholder = "Filter agents",
+      items = items,
+    }
+    if choice == nil then return end
+    local id = type(choice) == "table" and choice.id or choice
+    local argv = by_id[id]
+    if not argv then return end
+    in_split(argv)(ctx)
+  end,
+}
+rex.bind("alt+cmd+l", "quick_agent_launch")
+
+rex.action{
+  name = "quick_new_branch",
+  title = "VCS: New Branch or JJ Change…",
+  category = "VCS",
+  run = function(ctx)
+    local name = rex.ui.input{
+      title = "New branch or jj change",
+      placeholder = "feature/...",
+      confirm = "Create",
+    }
+    if name == nil then return end
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then return end
+    local cwd = pane_cwd(ctx)
+    local is_jj = rex.exec({ "test", "-d", cwd .. "/.jj" })
+    local cmd
+    if is_jj and is_jj.ok then
+      cmd = "jj new -m " .. shell_quote(name) .. "\r"
+    else
+      cmd = "git switch -c " .. shell_quote(name) .. "\r"
+    end
+    rex.block.call("com.superlogical.terminal", "write", {
+      session_id = ctx.session_id,
+      block_id = ctx.block_id,
+      data = cmd,
+    })
+  end,
+}
+rex.bind("alt+cmd+b", "quick_new_branch")
+
+local home = os.getenv("HOME") or ""
+local ws_lua_dir = home .. "/.local/share/rex-workspaces/lua"
+local ws_init = io.open(ws_lua_dir .. "/rex-workspaces/init.lua", "r")
+if ws_init then
+  ws_init:close()
+  package.path = ws_lua_dir .. "/?.lua;" .. ws_lua_dir .. "/?/init.lua;" .. package.path
+  local ws = require("rex-workspaces")
+  ws.setup({
+    repos = "find ~/devv -maxdepth 2 -name .git -exec dirname {} \\; 2>/dev/null; echo ~/nix-config",
+    layout = function(wt)
+      return rex.layout.horizontal(0.6, ws.pane(wt, "agy"), ws.pane(wt))
+    end,
+  })
+  rex.bind("alt+cmd+o", "workspaces_open_repo")
+  rex.bind("alt+cmd+w", "workspaces_open")
+  rex.bind("alt+shift+cmd+w", "workspaces_finish")
+end
+
+load_if_exists(rex_config_dir .. "/rex_durable.lua")
+
+local collab_root = home .. "/.agents/skills/rex-collab"
+local collab_board = io.open(collab_root .. "/integrations/board.lua", "r")
+if collab_board then
+  collab_board:close()
+  dofile(collab_root .. "/integrations/board.lua")(collab_root)
+end
+
+load_if_exists(rex_config_dir .. "/rephrase.lua")

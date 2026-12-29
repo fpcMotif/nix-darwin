@@ -548,7 +548,7 @@ let
     inputNeededNotifEnabled = true;
     agentPushNotifEnabled = true;
     disableDeepLinkRegistration = "disable";
-    disableRemoteControl = true;
+    disableRemoteControl = false;
   });
   claudeOwnedSettings = {
     own = [
@@ -582,7 +582,7 @@ let
     ];
     default = lib.mapAttrsToList (key: value: { path = [ "env" key ]; inherit value; }) claudeSeedEnv
       ++ [
-      { path = [ "disableRemoteControl" ]; value = true; }
+      { path = [ "disableRemoteControl" ]; value = false; }
       { path = [ "disableBundledSkills" ]; value = true; }
       { path = [ "disableWorkflows" ]; value = true; }
       { path = [ "disableArtifact" ]; value = true; }

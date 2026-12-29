@@ -9,6 +9,7 @@ starting, honor its STOP conditions, and update your row when done.
 | 1 | 2026-11-10 | `e0b6770` | Standard depth, whole repository | Quick selection: confirmed findings in correctness, security, and verification, each with a small fix. Plans 001-003. |
 | 2 | 2026-11-17 | `534fc39` | Standard depth, focus on bad code and structure | The maintainer chose all 16 findings. Plans 004-019. |
 | 3 | 2026-11-27 | `5442cca` | Standard depth, structure only | The maintainer chose all 13 findings. Plans 020-031. Two findings merged into plan 031, see "Run 3 notes". |
+| 4 | 2026-12-26 | `236d121c` | Direction, universal RLM memory and context rollover | Wire warm `obelisk --mcp` and post-compaction anchors across Pi, OMP, Antigravity, Claude, and Codex after `CLIProxyAPI` and central model-routing removal (#687). Plan 032. |
 
 ## Execution order & status
 
@@ -45,6 +46,7 @@ starting, honor its STOP conditions, and update your row when done.
 | [029](029-check-prefixes-say-whether-a-check-reads-a-host.md) | A check's prefix says whether it reads a real host, and the registry holds no test bodies | P3 | M | — | [#488](https://github.com/fpcMotif/nix-darwin/issues/488) | TODO |
 | [030](030-every-updater-is-named-after-its-package-file.md) | Every updater script is named after its package file, and a test keeps it so | P3 | M | after 019 | [#489](https://github.com/fpcMotif/nix-darwin/issues/489) | TODO |
 | [031](031-maintained-docs-name-real-paths.md) | Maintained docs name paths that exist, and a check keeps it so | P2 | M | after 024, 025, 029, 030 | [#490](https://github.com/fpcMotif/nix-darwin/issues/490) | TODO |
+| [032](032-wire-obelisk-mcp-and-compact-handoff.md) | Wire warm `obelisk --mcp` across all agent harnesses and emit Obelisk compaction anchors | P1 | M | `/Users/martinfan/devv/obelisk/plans/001`..`003` | — | TODO |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 
@@ -102,6 +104,12 @@ Run 3:
 - Plans 020, 021, 027, 029, 030, and 031 edit Markdown or move it, so they
   need docs work open for the `doc-lock` hook. Plans 024, 025, 026, and 029
   move comments with their code, which the hook allows.
+- Plan 032 depends on `/Users/martinfan/devv/obelisk` Plans 001-003 (`--eval`,
+  `judge()`, and `--mcp`) and `nix flake update obelisk`. Step 4 edits
+  `modules/home/history/guide.md`, so open docs work before running Plan 032.
+   Note that central model routing (`ai-model-routing.nix`, `agent-model-routing.nix`)
+  and `CLIProxyAPI` were removed in PR #687 (`236d121c`), superseding the
+  `ai-model-routing` move in Plan 025 and Crush label derivation in Plan 023.
 
 Runs 1 and 2:
 
