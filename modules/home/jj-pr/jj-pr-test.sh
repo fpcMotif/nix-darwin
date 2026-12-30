@@ -355,3 +355,13 @@ expect_failure "$work/out" "$jj_pr" feat/n -F "$body" --land
 expect_output "$work/out" "merge of feat/n ended failed: Merge conflict" "a failed merge is not reported"
 [ "$(remote_at main)" = "$main_before" ] || fail "remote main moved although the merge failed"
 pass "--land stops when GitHub reports the async merge failed"
+
+echo merged >"$GH_STATE/merge-mode"
+j new 'trunk()' >/dev/null 2>&1
+write p.txt p
+j commit -m "feat(p): add p" >/dev/null 2>&1
+j bookmark untrack main --remote origin >/dev/null 2>&1
+"$jj_pr" feat/p -F "$body" --land >"$work/out" 2>&1
+[ "$(remote_at main)" = "$(commit_id @-)" ] || fail "@ was left on the old main, which isn't tracked"
+[ -f p.txt ] || fail "the landed file is gone from the folder"
+pass "--land moves @ onto the merged main when main isn't tracked"
