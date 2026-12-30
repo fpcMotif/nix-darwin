@@ -312,7 +312,7 @@ if $land; then
   merge_pr
   j git fetch --remote "$remote"
   if [ -n "$(commit_ids "remote_bookmarks(exact:\"$base\", exact:\"$remote\")")" ]; then
-    j bookmark move "exact:$base" --to "exact:$base@$remote" --allow-backwards 2>/dev/null || true
+    j bookmark move "exact:$base" --to "remote_bookmarks(exact:\"$base\", exact:\"$remote\")" --allow-backwards
   fi
   if [ -n "$(commit_ids "@ & ~empty() & ~::$head_id")" ]; then
     j rebase -r @ -d "$base"
