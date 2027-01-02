@@ -650,6 +650,13 @@ in
         });
 
       ".local/bin/claude".source = pkgs.claude-code + "/bin/claude";
+      ".local/bin/adeck" = {
+        text = ''
+          #!/bin/sh
+          exec bun "$HOME/.agents/skills/artifacts/app/adeck.cjs" "$@"
+        '';
+        executable = true;
+      };
       ".claude/statusline".source = "${pkgs.martin.claude-hooks}/bin/statusline";
 
       ".claude/pstack-models.md".source = pstackModelsSheet;
