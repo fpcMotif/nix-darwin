@@ -4,12 +4,12 @@
 }:
 
 let
-  version = "28.0.0-nightly20261229d96d70a642";
+  version = "28.0.0-nightly2027010181335c4b9b";
 
   sources = {
     "aarch64-darwin" = {
       url = "https://nodejs.org/download/nightly/v${version}/node-v${version}-darwin-arm64.tar.xz";
-      hash = "sha256-RR9kpDeXgxz/urofX0HdT9XInpZ83vSnDoulEJpjGWg=";
+      hash = "sha256-eJuT8y9sntsi0zydW57s1qIkPKDULSveVx7n4bmwCd8=";
     };
   };
 
