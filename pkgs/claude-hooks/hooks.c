@@ -2871,6 +2871,241 @@ static bool str_in(const char *s, const char *const *set) {
   return false;
 }
 
+enum FlagFix { FLAG_KEEP, FLAG_CHANGED, FLAG_AMBIGUOUS };
+
+static bool names_encoding(const char *s) {
+  static const char *const starts[] = { "utf", "iso-", "iso_", "windows-", "latin", "gbk", "gb18030", "gb2312", "big5",
+                                        "euc-", "shift", "sjis", "koi8", "macintosh", "x-", NULL };
+  if (strcasecmp(s, "auto") == 0 || strcasecmp(s, "none") == 0 || strcasecmp(s, "ascii") == 0) return true;
+  if (s[strspn(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")] != '\0') return false;
+  for (size_t i = 0; starts[i]; i++) {
+    if (strncasecmp(s, starts[i], strlen(starts[i])) == 0) return true;
+  }
+  return false;
+}
+
+static bool is_replacement_template(const char *s) {
+  if (!s[0]) return true;
+  for (; (s = strchr(s, '$')) != NULL; s++) {
+    if (s[1] == '{' || isdigit((unsigned char)s[1])) return true;
+  }
+  return false;
+}
+
+static bool reads_as_grep_flags(const char *s) {
+  s += strspn(s, "nilcwvoqHaFsLhIEPuUxNSrR");
+  if (*s && strchr("ABCm", *s)) {
+    s++;
+    s += strspn(s, "0123456789");
+  } else if (*s && strchr("efgtT", *s)) {
+    s++;
+  }
+  return *s == '\0';
+}
+
+static enum FlagFix fix_bgrep_cluster(const char *v, const char *next, StrList *out, bool *takes_next) {
+  static const char *const takes_value = "ABCmefgtTjdMrE";
+  Buf letters;
+  buf_init(&letters);
+  bool grep_style = strchr(v, 'R') != NULL;
+  enum FlagFix verdict = FLAG_KEEP;
+  *takes_next = false;
+  for (size_t k = 1; v[k]; k++) {
+    char c = v[k];
+    const char *rest = v + k + 1;
+    if (c == 'r') {
+      if (rest[0] ? !reads_as_grep_flags(rest) : next && is_replacement_template(next)) goto keep;
+      if (!rest[0] && next && !(next[0] == '-' && next[1])) {
+        verdict = FLAG_AMBIGUOUS;
+        goto done;
+      }
+      grep_style = true;
+    } else if (c == 'E') {
+      if (names_encoding(rest[0] ? rest : next ? next : "")) goto keep;
+      grep_style = true;
+    } else if (strchr(takes_value, c)) {
+      break;
+    }
+  }
+  if (!grep_style) goto keep;
+  verdict = FLAG_CHANGED;
+  for (size_t k = 1; v[k]; k++) {
+    char c = v[k];
+    if (c == 'r' || c == 'E' || c == 'I') continue;
+    if (c == 'R') strlist_push_unique(out, "-L");
+    else if (c == 'h') strlist_push_unique(out, "--no-filename");
+    else if (c == 's') strlist_push_unique(out, "--no-messages");
+    else if (c == 'L') strlist_push_unique(out, "--files-without-match");
+    else if (strchr(takes_value, c)) {
+      buf_put(&letters, v + k);
+      *takes_next = v[k + 1] == '\0';
+      break;
+    } else {
+      buf_putc(&letters, c);
+    }
+  }
+  if (letters.len) {
+    Buf joined;
+    buf_init(&joined);
+    buf_printf(&joined, "-%s", letters.data);
+    strlist_push(out, buf_take(&joined));
+  }
+  goto done;
+
+keep:
+  for (size_t k = 1; v[k]; k++) {
+    if (!strchr(takes_value, v[k])) continue;
+    *takes_next = v[k + 1] == '\0';
+    break;
+  }
+done:
+  buf_free(&letters);
+  return verdict;
+}
+
+static size_t bgrep_word_index(const StrList *vals) {
+  static const char *const runners[] = { "xargs", "timeout", "command", "time", "nice", "nohup", "env", NULL };
+  static const char *const keywords[] = { "do", "then", "else", "elif", "if", "while", "until", "!", "{", NULL };
+  size_t i = 0;
+  while (i < vals->len && (str_in(vals->items[i], keywords) || is_assignment(vals->items[i]))) i++;
+  if (i < vals->len && str_in(vals->items[i], runners)) {
+    while (i < vals->len && strcmp(vals->items[i], "bgrep") != 0) i++;
+  }
+  return i < vals->len && strcmp(vals->items[i], "bgrep") == 0 ? i : vals->len;
+}
+
+static const char *grep_glob_flag(const char *v, const char **value) {
+  static const char *const names[] = { "--include", "--exclude-dir", "--exclude", NULL };
+  for (size_t i = 0; names[i]; i++) {
+    size_t n = strlen(names[i]);
+    if (strncmp(v, names[i], n) != 0 || (v[n] != '\0' && v[n] != '=')) continue;
+    *value = v[n] == '=' ? v + n + 1 : NULL;
+    return names[i];
+  }
+  return NULL;
+}
+
+static char *fix_bgrep_flags(const char *seg, size_t len, bool *ambiguous) {
+  static const char *const long_values[] = {
+    "--regexp", "--file", "--engine", "--max-count", "--threads", "--sort", "--sortr", "--max-depth", "--maxdepth",
+    "--max-filesize", "--glob", "--iglob", "--ignore-file", "--type", "--type-not", "--type-add", "--type-clear",
+    "--encoding", "--replace", "--path-separator", "--max-columns", "--after-context", "--before-context", "--context",
+    "--context-separator", "--color", "--field-match-separator", "--field-context-separator", "--hyperlink-format", NULL
+  };
+  StrList raws, vals, dirs;
+  strlist_init(&raws);
+  strlist_init(&vals);
+  strlist_init(&dirs);
+  Buf out;
+  buf_init(&out);
+  bool changed = false;
+  size_t pos = 0;
+  size_t dirs_at = 0;
+  if (ambiguous) *ambiguous = false;
+  if (!split_tokens_q(seg, len, &raws, &vals)) goto done;
+  size_t prog = bgrep_word_index(&vals);
+  if (prog >= vals.len) goto done;
+
+  bool skip_value = false;
+  for (size_t i = 0; i < raws.len; i++) {
+    const char *raw = raws.items[i];
+    const char *v = vals.items[i];
+    const char *next = i + 1 < vals.len && !tok_is_redirect(raws.items[i + 1]) ? vals.items[i + 1] : NULL;
+    size_t gap = pos;
+    while (pos < len && isspace((unsigned char)seg[pos])) pos++;
+    size_t rawlen = strlen(raw);
+    StrList repl;
+    strlist_init(&repl);
+    bool replaced = false;
+    bool stop = false;
+    if (i > prog && has_substitution(raw, rawlen)) {
+      stop = true;
+    } else if (i <= prog || skip_value) {
+      skip_value = false;
+    } else if (strcmp(v, "--") == 0) {
+      stop = true;
+    } else if (v[0] == '-' && v[1] == '-') {
+      const char *value = NULL;
+      const char *name = grep_glob_flag(v, &value);
+      if (name) {
+        const char *value_raw = value ? raw : next ? raws.items[i + 1] : "$";
+        bool joined = value != NULL;
+        if (!value) value = next;
+        size_t vlen = value ? strlen(value) : 0;
+        bool is_dir = strcmp(name, "--exclude-dir") == 0;
+        while (is_dir && vlen > 0 && value[vlen - 1] == '/') vlen--;
+        if (vlen > 0 && !strpbrk(value_raw, "$\x60") && !(is_dir && memchr(value, '/', vlen))) {
+          Buf g;
+          buf_init(&g);
+          if (strcmp(name, "--include") != 0) buf_putc(&g, '!');
+          buf_put_n(&g, value, vlen);
+          if (is_dir) buf_putc(&g, '/');
+          StrList *to = is_dir ? &dirs : &repl;
+          strlist_push(to, xstrdup("-g"));
+          strlist_push(to, sh_quote(g.data));
+          buf_free(&g);
+          replaced = true;
+        }
+        if (!joined && !replaced) skip_value = true;
+        if (!joined && replaced) {
+          size_t at = pos + rawlen;
+          while (at < len && isspace((unsigned char)seg[at])) at++;
+          rawlen = at + strlen(raws.items[i + 1]) - pos;
+          i++;
+        }
+      } else if (str_in(v, long_values)) {
+        skip_value = true;
+      }
+    } else if (v[0] == '-' && v[1]) {
+      enum FlagFix fix = fix_bgrep_cluster(v, next, &repl, &skip_value);
+      if (fix == FLAG_AMBIGUOUS) {
+        if (ambiguous) *ambiguous = true;
+        changed = false;
+        strlist_free(&repl);
+        goto done;
+      }
+      replaced = fix == FLAG_CHANGED;
+    }
+
+    if (replaced) {
+      changed = true;
+      for (size_t k = 0; k < repl.len; k++) buf_printf(&out, " %s", repl.items[k]);
+      if (v[1] == '-') dirs_at = out.len;
+    } else {
+      buf_put_n(&out, seg + gap, pos - gap + rawlen);
+    }
+    pos += rawlen;
+    strlist_free(&repl);
+    if (stop) break;
+  }
+  if (changed) {
+    buf_put_n(&out, seg + pos, len - pos);
+    if (dirs.len) {
+      Buf with_dirs;
+      buf_init(&with_dirs);
+      buf_put_n(&with_dirs, out.data, dirs_at);
+      for (size_t k = 0; k < dirs.len; k++) buf_printf(&with_dirs, " %s", dirs.items[k]);
+      buf_put(&with_dirs, out.data + dirs_at);
+      buf_free(&out);
+      out = with_dirs;
+    }
+  }
+
+done:
+  strlist_free(&raws);
+  strlist_free(&vals);
+  strlist_free(&dirs);
+  if (!changed) {
+    buf_free(&out);
+    return NULL;
+  }
+  return buf_take(&out);
+}
+
+static char *rewrite_bgrep_flags_at(const char *cmd, size_t start, size_t *end) {
+  return fix_bgrep_flags(cmd + start, *end - start, NULL);
+}
+
 static const char *curl_short_name(char c) {
   switch (c) {
     case 's': return "silent";
@@ -5371,6 +5606,10 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       }
 
       cmd = rename_cmd_word(cmd, "rg", "bgrep", NULL, "rg -> bgrep", &rewrites);
+      cmd = rewrite_segments(cmd, rewrite_bgrep_flags_at,
+                             "grep flags on bgrep -> bgrep flags; bgrep searches folders and reads extended regex by "
+                             "default, -r means --replace, -E means --encoding, and -g GLOB filters files",
+                             &rewrites);
       cmd = rewrite_segments(cmd, rewrite_du_at, "du -s -> bdu -s", &rewrites);
       cmd = rewrite_segments(cmd, rewrite_ls_at,
                              "ls -> blsd; next time use blsd directly (keep eza for -D/-f/-@/-O/--git-repos/--short-nix)",
@@ -5665,6 +5904,25 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         free(work_dir);
         rc = 2;
         goto done;
+      }
+      if (strstr(seg, "bgrep") != NULL) {
+        bool ambiguous = false;
+        char *fixed_flags = fix_bgrep_flags(seg, strlen(seg), &ambiguous);
+        if (ambiguous) {
+          buf_put(deny_out,
+                  "bgrep -r denied: it means --replace and rewrites the matches it prints. Folders are searched by "
+                  "default, so use 'bgrep -n PAT DIR', or '--replace TEXT' to replace.");
+        } else if (fixed_flags) {
+          buf_printf(deny_out, "grep flags on bgrep denied. Use: %s", fixed_flags);
+        }
+        bool grep_flags = ambiguous || fixed_flags != NULL;
+        free(fixed_flags);
+        if (grep_flags) {
+          free(fw);
+          free(work_dir);
+          rc = 2;
+          goto done;
+        }
       }
       if (invokes_wrangler(seg) && !names_escape(cmd, "CF_FAILED=1")) {
         buf_put(deny_out,
