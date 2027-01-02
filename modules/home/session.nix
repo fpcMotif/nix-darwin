@@ -57,7 +57,6 @@ in
 
     CDPATH = ".:$HOME:$HOME/Developer:$HOME/Downloads:$HOME/Documents";
 
-    AGENT_BROWSER_CDP_URL = "http://localhost:9222";
     BUN_INSTALL = "$HOME/.bun";
 
     CLAUDE_CODE_NO_FLICKER = "1";
