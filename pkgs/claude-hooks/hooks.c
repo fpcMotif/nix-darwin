@@ -1620,6 +1620,81 @@ static bool streams_convex_logs(const char *seg) {
          !re_match_line(seg, "[[:space:]](--help|-h)([[:space:]]|$)", 0);
 }
 
+static bool offset_in_quotes(const char *s, size_t pos);
+
+enum { SLEEP_MAX_SECONDS = 60 };
+
+static bool starts_command(const char *cmd, size_t at) {
+  static const char *const keywords[] = { "do", "then", "else", "if", NULL };
+  while (at > 0 && (cmd[at - 1] == ' ' || cmd[at - 1] == '\t')) at--;
+  if (at == 0 || strchr(";|&\n({\x60", cmd[at - 1])) return true;
+  for (size_t i = 0; keywords[i]; i++) {
+    size_t n = strlen(keywords[i]);
+    if (at >= n && strncmp(cmd + at - n, keywords[i], n) == 0 &&
+        (at == n || isspace((unsigned char)cmd[at - n - 1]) || cmd[at - n - 1] == ';')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static double sleep_seconds(const char *p) {
+  double total = 0;
+  for (;;) {
+    p += strspn(p, " \t");
+    if (!isdigit((unsigned char)*p) && *p != '.') return total;
+    char *unit;
+    double value = strtod(p, &unit);
+    if (unit == p) return total;
+    if (*unit == 'm') value *= 60;
+    else if (*unit == 'h') value *= 3600;
+    else if (*unit == 'd') value *= 86400;
+    if (*unit && strchr("smhd", *unit)) unit++;
+    if (*unit && !isspace((unsigned char)*unit) && !strchr(";|&)", *unit)) return total;
+    total += value;
+    p = unit;
+  }
+}
+
+static bool ends_in_background(const char *cmd, size_t at) {
+  int depth = 0;
+  int level = 0;
+  bool list_ended = false;
+  for (size_t i = at; cmd[i]; i++) {
+    if (offset_in_quotes(cmd, i)) continue;
+    char c = cmd[i];
+    if (c == '(') {
+      depth++;
+    } else if (c == ')') {
+      depth--;
+      if (depth < level) {
+        level = depth;
+        list_ended = false;
+      }
+    } else if (depth == level && !list_ended) {
+      if (c == ';' || c == '\n') {
+        list_ended = true;
+      } else if (c == '&' && cmd[i + 1] == '&') {
+        i++;
+      } else if (c == '&' && cmd[i + 1] != '>' && cmd[i - 1] != '>' && cmd[i - 1] != '<') {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static bool sleeps_too_long(const char *cmd) {
+  for (const char *p = cmd; (p = strstr(p, "sleep")) != NULL; p += 5) {
+    size_t at = (size_t)(p - cmd);
+    if (p[5] != ' ' && p[5] != '\t') continue;
+    if (at >= 5 && strncmp(p - 5, "/bin/", 5) == 0) at -= 5;
+    if (offset_in_quotes(cmd, at) || !starts_command(cmd, at)) continue;
+    if (sleep_seconds(p + 5) > SLEEP_MAX_SECONDS && !ends_in_background(cmd, at)) return true;
+  }
+  return false;
+}
+
 static bool is_cat_or_tee(const char *s) {
   return (strncmp(s, "cat", 3) == 0 || strncmp(s, "tee", 3) == 0) && (!s[3] || isspace((unsigned char)s[3]));
 }
@@ -5761,6 +5836,14 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
                       0)) {
       buf_put(deny_out,
               "Foreground sleep-poll denied. Use Monitor or run_in_background: true.");
+      rc = 2;
+      goto done;
+    }
+    if (!in_background && sleeps_too_long(cmd_no_hd)) {
+      buf_put(deny_out,
+              code_mode
+                  ? "sleep over 60 seconds denied. Await the command you are waiting for with .timeout(ms), or call Poll, which returns when it ends."
+                  : "sleep over 60 seconds denied. Start the job with run_in_background: true, which reports when it ends, or use Monitor.");
       rc = 2;
       goto done;
     }
