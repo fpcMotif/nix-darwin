@@ -167,6 +167,15 @@ check:
 check-one name:
     nix build --no-link --print-build-logs '.#checks.aarch64-darwin.{{name}}'
 
+[doc('Try the working-tree agent rules on your past commands and show what would change against main.')]
+try-rules days="7" base="main@origin": _no-sudo
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rev=$(jj log --no-graph -r '{{base}}' -T commit_id)
+    old=$(nix build --no-link --print-out-paths "git+file://$PWD?rev=$rev#martin.claude-hooks")
+    new=$(nix build --no-link --print-out-paths '.#martin.claude-hooks')
+    bun scripts/try-rules.ts "$old/bin" "$new/bin" --days '{{days}}'
+
 # Build and list every agent guide this config deploys, to read a change before a switch.
 guides:
     #!/usr/bin/env bash
