@@ -69,5 +69,6 @@ in
     TERMINFO = "$HOME/.terminfo";
   } // lib.optionalAttrs isDarwin {
     SHELL = "/bin/zsh";
+    AGENT_BROWSER_EXECUTABLE_PATH = "/Applications/canary.app/Contents/MacOS/Google Chrome Canary";
   };
 }
