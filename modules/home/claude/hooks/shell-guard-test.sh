@@ -938,6 +938,45 @@ if [ -x "$(dirname "$HOOK")/pre-bash" ]; then
   cm_long=$(jq -cn --arg c "(cd sub && cat sub_long.ts)" --arg d "$PLAIN" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"repl_x",tool_input:{command:$c},cwd:$d}' | "$PRE_BASH" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason')
   case "$cm_long" in *"vesalius outline FILE --repo REPO"*"file(PATH).slice(A, N)"*) ;; *) fail=$((fail + 1)); printf 'FAIL code mode long ts reason: %s
 ' "$cm_long" ;; esac
+  waits() {
+    want=$1; session=$2; id=$3; cmd=$4; extra=${5:-null}; n=$((n + 1))
+    out=$(jq -cn --arg c "$cmd" --arg d "$PLAIN" --arg i "$id" --arg t "$TMP/waits/$session.jsonl" --argjson x "$extra" \
+      '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:$i,transcript_path:$t,tool_input:{command:$c},cwd:$d} * ($x // {})' | "$PRE_BASH" 2>&1); rc=$?
+    got=allow; pb_denied "$rc" "$out" && got=deny
+    [ "$rc" -eq 0 ] && [ "$got" = "$want" ] || { fail=$((fail + 1)); printf 'FAIL waits want=%s got=%s rc=%s session=%s: %s\n  %s\n' "$want" "$got" "$rc" "$session" "$cmd" "$out"; }
+  }
+  waited() {
+    mkdir -p "$TMP/waits/$1"; : >"$TMP/waits/$1/short-waits"; now=$(date +%s); session=$1; shift
+    for row in "$@"; do printf '%s %s\n' "$((now - ${row%:*}))" "${row#*:}" >>"$TMP/waits/$session/short-waits"; done
+  }
+  waited a 140:20.0 115:20.0 90:20.0 65:20.0 40:20.0
+  waits allow a toolu_x "sleep 20; bat -pp small.md"
+  waited a 165:20.0 140:20.0 115:20.0 90:20.0 65:20.0 40:20.0
+  waits deny  a toolu_x "sleep 20; bat -pp small.md"
+  case "$out" in *"Short waits over 120 seconds"*run_in_background*) ;; *) fail=$((fail + 1)); printf 'FAIL short waits reason: %s\n' "$out" ;; esac
+  waits allow a toolu_x "sleep 5; bat -pp small.md"
+  waits allow a toolu_x "bat -pp small.md"
+  waits allow a toolu_x "./app & sleep 15; footprint app"
+  waits allow a toolu_x "sleep 20" '{"tool_input":{"run_in_background":true}}'
+  waits allow a toolu_x "sleep 20" '{"agent_id":"worker"}'
+  waits allow a toolu_x "echo 'sleep 20'"
+  waits allow a repl_x "sleep 20; bat -pp small.md"
+  waited a 300:60.0 200:60.0 100:60.0
+  waits deny  a toolu_x "for i in 1 2; do test -f a && break; sleep 10; done"
+  waited a 15:120.0 10:120.0 5:120.0
+  waits allow a toolu_x "for i in \$(seq 1 60); do test -f a && break; sleep 2; done"
+  waits allow a toolu_x "sleep 20"
+  waits allow b toolu_x "sleep 20; ls 2>&1"
+  [ -s "$TMP/waits/b/short-waits" ] || { fail=$((fail + 1)); printf 'FAIL short wait not recorded\n'; }
+  waited b 900:60.0 800:60.0 700:60.0
+  waits allow b toolu_x "sleep 60"
+  waited b 500:60.0 400:60.0
+  waits deny  b toolu_x "sleep 6"
+  waits allow d repl_x "sleep 240"
+  waits deny  d repl_x "sleep 301"
+  waits allow d repl_x "for i in \$(seq 1 14); do test -f a && break; sleep 20; done"
+  waits deny  d repl_x "for i in \$(seq 1 16); do test -f a && break; sleep 20; done"
+  waits deny  d repl_x "until test -f a; do sleep 5; done"
   secret_check() {
     want=$1; id=$2; cmd=$3; n=$((n + 1))
     sc_out=$(HOME="$PLAIN/fakehome" jq -cn --arg c "$cmd" --arg d "$PLAIN" --arg i "$id" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:$i,tool_input:{command:$c},cwd:$d}' | HOME="$PLAIN/fakehome" "$PRE_BASH" 2>&1); rc=$?

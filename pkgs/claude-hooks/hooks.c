@@ -1622,7 +1622,14 @@ static bool streams_convex_logs(const char *seg) {
 
 static bool offset_in_quotes(const char *s, size_t pos);
 
-enum { SLEEP_MAX_SECONDS = 60, POLL_MAX_SECONDS = 120 };
+enum {
+  SLEEP_MAX_SECONDS = 60,
+  POLL_MAX_SECONDS = 120,
+  CODE_MODE_WAIT_MAX_SECONDS = 300,
+  SHORT_WAIT_FREE_SECONDS = 5,
+  SHORT_WAITS_MAX_SECONDS = 120,
+  SHORT_WAITS_WINDOW_SECONDS = 600,
+};
 
 static bool starts_command(const char *cmd, size_t at) {
   static const char *const keywords[] = { "do", "then", "else", "if", NULL };
@@ -1684,13 +1691,13 @@ static bool ends_in_background(const char *cmd, size_t at) {
   return false;
 }
 
-static bool sleeps_too_long(const char *cmd) {
+static bool sleeps_too_long(const char *cmd, double max) {
   for (const char *p = cmd; (p = strstr(p, "sleep")) != NULL; p += 5) {
     size_t at = (size_t)(p - cmd);
     if (p[5] != ' ' && p[5] != '\t') continue;
     if (at >= 5 && strncmp(p - 5, "/bin/", 5) == 0) at -= 5;
     if (offset_in_quotes(cmd, at) || !starts_command(cmd, at)) continue;
-    if (sleep_seconds(p + 5) > SLEEP_MAX_SECONDS && !ends_in_background(cmd, at)) return true;
+    if (sleep_seconds(p + 5) > max && !ends_in_background(cmd, at)) return true;
   }
   return false;
 }
@@ -1787,12 +1794,12 @@ static double range_wait(const char *cmd, size_t from, size_t to, bool *polls) {
   return seconds;
 }
 
-static bool polls_too_long(const char *cmd) {
+static bool polls_too_long(const char *cmd, double max) {
   for (size_t i = 0; cmd[i]; i++) {
     if (cmd[i] != 'f' || !word_at(cmd, i, "for")) continue;
     bool polls = false;
     size_t end;
-    if (for_loop_wait(cmd, i, &end, &polls) > POLL_MAX_SECONDS && polls) return true;
+    if (for_loop_wait(cmd, i, &end, &polls) > max && polls) return true;
     if (end) i = end;
   }
   return false;
@@ -1808,6 +1815,76 @@ static const char *wait_advice(bool code_mode) {
   if (code_mode) return "Await the command you are waiting for with .timeout(ms), or call Poll, which returns when it ends.";
   return "Start the job with run_in_background: true, which reports when it ends, or use Monitor. "
          "If only time has to pass, run the sleep itself with run_in_background: true.";
+}
+
+static bool starts_job(const char *cmd) {
+  for (size_t i = 0; cmd[i]; i++) {
+    if (cmd[i] != '&') continue;
+    if (cmd[i + 1] == '&') {
+      i++;
+    } else if (cmd[i + 1] != '>' && (i == 0 || !strchr("<>|", cmd[i - 1])) && !offset_in_quotes(cmd, i)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static char *short_waits_path(const JVal *root) {
+  const char *transcript = jobj_str(root, "transcript_path");
+  const char *agent = jobj_str(root, "agent_id");
+  size_t len = transcript ? strlen(transcript) : 0;
+  if (len <= 6 || transcript[0] != '/' || strcmp(transcript + len - 6, ".jsonl") != 0) return NULL;
+  if (agent && strchr(agent, '/')) return NULL;
+  Buf path;
+  buf_init(&path);
+  buf_put_n(&path, transcript, len - 6);
+  if (!mkdir_p(path.data)) {
+    buf_free(&path);
+    return NULL;
+  }
+  buf_printf(&path, "/short-waits%s%s", agent ? "-" : "", agent ? agent : "");
+  return buf_take(&path);
+}
+
+static double recent_waits(const char *state, long long now) {
+  double total = 0;
+  double planned = 0;
+  long long since = 0;
+  for (const char *line = state; line && *line;) {
+    long long at;
+    double seconds;
+    if (sscanf(line, "%lld %lf", &at, &seconds) == 2 && now - at < SHORT_WAITS_WINDOW_SECONDS) {
+      total += planned < at - since ? planned : at - since;
+      planned = seconds;
+      since = at;
+    }
+    line = strchr(line, '\n');
+    if (line) line++;
+  }
+  return total + (planned < now - since ? planned : now - since);
+}
+
+static bool short_waits_add_up(const JVal *root, const char *cmd) {
+  const JVal *background = jobj_get(jobj_get(root, "tool_input"), "run_in_background");
+  if (!strstr(cmd, "sleep") || (background && background->type == J_BOOL && background->u.b)) return false;
+  char *typed = strip_heredocs(cmd);
+  bool polls = false;
+  double seconds = starts_job(typed) ? 0 : range_wait(typed, 0, strlen(typed), &polls);
+  free(typed);
+  if (seconds <= SHORT_WAIT_FREE_SECONDS) return false;
+  char *path = short_waits_path(root);
+  if (!path) return false;
+  char *state = read_file_all(path, NULL);
+  long long now = (long long)time(NULL);
+  bool over = recent_waits(state, now) + (polls ? 0 : seconds) > SHORT_WAITS_MAX_SECONDS;
+  free(state);
+  int fd = over ? -1 : open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0600);
+  if (fd >= 0) {
+    fd_printf(fd, "%lld %.1f\n", now, seconds);
+    close(fd);
+  }
+  free(path);
+  return over;
 }
 
 static bool is_cat_or_tee(const char *s) {
@@ -5953,8 +6030,10 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
       rc = 2;
       goto done;
     }
-    if (!in_background && (sleeps_too_long(cmd_no_hd) || polls_too_long(cmd_no_hd))) {
-      buf_printf(deny_out, "Waiting over 60 seconds denied. %s", wait_advice(code_mode));
+    int sleep_max = code_mode ? CODE_MODE_WAIT_MAX_SECONDS : SLEEP_MAX_SECONDS;
+    int poll_max = code_mode ? CODE_MODE_WAIT_MAX_SECONDS : POLL_MAX_SECONDS;
+    if (!in_background && (sleeps_too_long(cmd_no_hd, sleep_max) || polls_too_long(cmd_no_hd, poll_max))) {
+      buf_printf(deny_out, "Waiting over %d seconds denied. %s", sleep_max, wait_advice(code_mode));
       rc = 2;
       goto done;
     }
@@ -6828,6 +6907,11 @@ static int run_pre_bash(const JVal *root, bool codex_mode) {
   guard_bodies_fully = true;
   if (rc == 0) rc = run_shell_guard_core(root, cmd, false, codex_mode, &deny, &rewritten, &rjson);
   if (rc == 0) rc = run_pr_body_guard_cmd(rewritten ? rewritten : cmd, cwd, &deny);
+  if (rc == 0 && !codex_mode && !is_code_mode_call(root) && short_waits_add_up(root, cmd)) {
+    buf_printf(&deny, "Short waits over %d seconds in 10 minutes denied. Run the check without the sleep, or stop polling. %s",
+               SHORT_WAITS_MAX_SECONDS, wait_advice(false));
+    rc = 2;
+  }
 
   if (rc == 2 && deny.len > 0 && !codex_mode) {
     claude_deny(deny.data);
