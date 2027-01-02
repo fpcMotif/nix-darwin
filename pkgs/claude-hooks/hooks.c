@@ -1622,7 +1622,7 @@ static bool streams_convex_logs(const char *seg) {
 
 static bool offset_in_quotes(const char *s, size_t pos);
 
-enum { SLEEP_MAX_SECONDS = 60 };
+enum { SLEEP_MAX_SECONDS = 60, POLL_MAX_SECONDS = 120 };
 
 static bool starts_command(const char *cmd, size_t at) {
   static const char *const keywords[] = { "do", "then", "else", "if", NULL };
@@ -1693,6 +1693,121 @@ static bool sleeps_too_long(const char *cmd) {
     if (sleep_seconds(p + 5) > SLEEP_MAX_SECONDS && !ends_in_background(cmd, at)) return true;
   }
   return false;
+}
+
+static const char *next_word(const char *p, const char *end, size_t *len) {
+  while (p < end && (isspace((unsigned char)*p) || *p == ';')) p++;
+  const char *start = p;
+  int depth = 0;
+  char quote = '\0';
+  while (p < end && (quote || depth > 0 || (!isspace((unsigned char)*p) && !strchr(";|&", *p)))) {
+    if (quote) {
+      if (*p == quote) quote = '\0';
+    } else if (*p == '\'' || *p == '"') quote = *p;
+    else if (*p == '(') depth++;
+    else if (*p == ')' && depth-- == 0) break;
+    p++;
+  }
+  *len = (size_t)(p - start);
+  return start;
+}
+
+static double loop_word_count(const char *word, size_t len) {
+  char text[64];
+  if (len >= sizeof text) return 1;
+  memcpy(text, word, len);
+  text[len] = '\0';
+  double a, b, step;
+  char tail;
+  if (sscanf(text, "$(seq %lf %lf %lf%c", &a, &step, &b, &tail) == 4 && tail == ')' && step != 0) {
+    return b >= a ? (b - a) / step + 1 : 1;
+  }
+  if (sscanf(text, "$(seq %lf %lf%c", &a, &b, &tail) == 3 && tail == ')') return b >= a ? b - a + 1 : 1;
+  if (sscanf(text, "$(seq %lf%c", &b, &tail) == 2 && tail == ')') return b > 1 ? b : 1;
+  long first, last;
+  if (sscanf(text, "{%ld..%ld%c", &first, &last, &tail) == 3 && tail == '}') return (double)labs(last - first) + 1;
+  return 1;
+}
+
+static bool word_at(const char *cmd, size_t at, const char *word) {
+  size_t n = strlen(word);
+  if (strncmp(cmd + at, word, n) != 0) return false;
+  if (cmd[at + n] && !isspace((unsigned char)cmd[at + n]) && !strchr(";|&)", cmd[at + n])) return false;
+  return !offset_in_quotes(cmd, at) && starts_command(cmd, at);
+}
+
+static size_t loop_end(const char *cmd, size_t at) {
+  int depth = 1;
+  for (size_t i = at; cmd[i]; i++) {
+    if (!strchr("fwud", cmd[i])) continue;
+    if (word_at(cmd, i, "for") || word_at(cmd, i, "while") || word_at(cmd, i, "until")) depth++;
+    else if (word_at(cmd, i, "done") && --depth == 0) return i;
+  }
+  return 0;
+}
+
+static double range_wait(const char *cmd, size_t from, size_t to, bool *polls);
+
+static double for_loop_wait(const char *cmd, size_t at, size_t *end, bool *polls) {
+  size_t body = at + 3;
+  while (cmd[body] && !(cmd[body] == 'd' && word_at(cmd, body, "do"))) body++;
+  *end = cmd[body] ? loop_end(cmd, body + 2) : 0;
+  if (!*end) return 0;
+
+  size_t len;
+  const char *word = next_word(cmd + at + 3, cmd + body, &len);
+  word = next_word(word + len, cmd + body, &len);
+  if (len != 2 || strncmp(word, "in", 2) != 0) return 0;
+  double rounds = 0;
+  for (word = next_word(word + len, cmd + body, &len); len > 0; word = next_word(word + len, cmd + body, &len)) {
+    rounds += loop_word_count(word, len);
+  }
+
+  const char *first = next_word(cmd + body + 2, cmd + *end, &len);
+  if ((len == 5 && strncmp(first, "sleep", 5) == 0) || (len == 10 && strncmp(first, "/bin/sleep", 10) == 0)) *polls = true;
+  double seconds = range_wait(cmd, body + 2, *end, polls);
+  return ends_in_background(cmd, *end) ? 0 : rounds * seconds;
+}
+
+static double range_wait(const char *cmd, size_t from, size_t to, bool *polls) {
+  double seconds = 0;
+  for (size_t i = from; i < to; i++) {
+    size_t skip = strncmp(cmd + i, "/bin/", 5) == 0 ? 5 : 0;
+    if (cmd[i] == 'b' && word_at(cmd, i, "break")) {
+      *polls = true;
+    } else if (cmd[i] == 'f' && word_at(cmd, i, "for")) {
+      size_t end;
+      seconds += for_loop_wait(cmd, i, &end, polls);
+      if (end) i = end;
+    } else if (strncmp(cmd + i + skip, "sleep", 5) == 0 && word_at(cmd, i, skip ? "/bin/sleep" : "sleep")) {
+      if (!ends_in_background(cmd, i)) seconds += sleep_seconds(cmd + i + skip + 5);
+      i += skip + 4;
+    }
+  }
+  return seconds;
+}
+
+static bool polls_too_long(const char *cmd) {
+  for (size_t i = 0; cmd[i]; i++) {
+    if (cmd[i] != 'f' || !word_at(cmd, i, "for")) continue;
+    bool polls = false;
+    size_t end;
+    if (for_loop_wait(cmd, i, &end, &polls) > POLL_MAX_SECONDS && polls) return true;
+    if (end) i = end;
+  }
+  return false;
+}
+
+static bool guards_other_agent = false;
+
+static const char *wait_advice(bool code_mode) {
+  if (guards_other_agent) {
+    return "Start the job as 'JOB > LOG 2>&1 &', do other work, then check LOG once with a short command. "
+           "If only time has to pass, stop and tell the user when to continue.";
+  }
+  if (code_mode) return "Await the command you are waiting for with .timeout(ms), or call Poll, which returns when it ends.";
+  return "Start the job with run_in_background: true, which reports when it ends, or use Monitor. "
+         "If only time has to pass, run the sleep itself with run_in_background: true.";
 }
 
 static bool is_cat_or_tee(const char *s) {
@@ -5832,18 +5947,14 @@ static int run_shell_guard_core(const JVal *root, const char *orig_cmd, bool enf
         (strstr(cmd_no_hd, "until") != NULL || strstr(cmd_no_hd, "while") != NULL) &&
         re_match_line(cmd_no_hd,
                       "(^|[;&|(`[:space:]])(until|while)[[:space:]].*;[[:space:]]*do[[:space:]]"
-                      "(.*[;&|(`[:space:]])?sleep[[:space:]]+[0-9]",
+                      "(.*[;&|(`[:space:]])?(/bin/)?sleep[[:space:]]+[0-9]",
                       0)) {
-      buf_put(deny_out,
-              "Foreground sleep-poll denied. Use Monitor or run_in_background: true.");
+      buf_printf(deny_out, "Foreground sleep-poll denied. %s", wait_advice(code_mode));
       rc = 2;
       goto done;
     }
-    if (!in_background && sleeps_too_long(cmd_no_hd)) {
-      buf_put(deny_out,
-              code_mode
-                  ? "sleep over 60 seconds denied. Await the command you are waiting for with .timeout(ms), or call Poll, which returns when it ends."
-                  : "sleep over 60 seconds denied. Start the job with run_in_background: true, which reports when it ends, or use Monitor.");
+    if (!in_background && (sleeps_too_long(cmd_no_hd) || polls_too_long(cmd_no_hd))) {
+      buf_printf(deny_out, "Waiting over 60 seconds denied. %s", wait_advice(code_mode));
       rc = 2;
       goto done;
     }
@@ -7741,6 +7852,7 @@ static int run_agy_guard(const JVal *root, int argc, char **argv) {
 
   const char *tool = jobj_str(tc, "name");
   if (!tool) return agy_allow();
+  guards_other_agent = true;
 
   if (strcmp(tool, "read_file") == 0 || strcmp(tool, "view_file") == 0) {
     if (env_nonempty("SEARCH_GUARD_OFF")) return agy_allow();

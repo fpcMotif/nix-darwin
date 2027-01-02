@@ -261,5 +261,13 @@ if [ -e "$tmp/codedb.calls" ] ||
   fail=$((fail + 1)); printf 'FAIL SessionStart with codedb.snapshot invoked codedb: %s\n' "$ss_hit"
 fi
 
+for wait_cmd in 'sleep 300; date' 'for i in $(seq 1 25); do test -f a && break; sleep 60; done' 'until test -f a; do sleep 5; done'; do
+  check deny run_command "$wait_cmd"
+  n=$((n + 1))
+  case $LAST in
+    *run_in_background*|*Monitor*) fail=$((fail + 1)); printf 'FAIL names a Claude-only tool: %s\n' "$LAST" ;;
+  esac
+done
+
 printf '%d checks, %d failed\n' "$n" "$fail"
 [ "$fail" -eq 0 ]
