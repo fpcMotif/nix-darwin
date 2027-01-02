@@ -128,6 +128,7 @@ lib.fix (checks: {
     } ''
     bash ${../modules/home/claude/hooks/shell-guard-test.sh} ${pkgs.martin.claude-hooks}/bin/shell-guard
     bun ${./unit/shell-guard-oracle.js} ${pkgs.martin.claude-hooks}/bin/shell-guard
+    bash ${./unit/try-rules-test.sh} ${pkgs.martin.claude-hooks}/bin ${../scripts/try-rules.ts}
     touch $out
   '';
   unit-search-guard = shellTest "unit-search-guard" {
